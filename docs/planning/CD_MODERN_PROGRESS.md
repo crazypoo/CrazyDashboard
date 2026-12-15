@@ -121,6 +121,40 @@ Code checkpoint `e4ea0b0c7d8a1d781f4bc169d703349dae3beb48`. Code commits this co
 - Git recursive tree comparison: 111 protected blobs unchanged from `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`, no BLE/OBD additions/deletions/changes, no project.pbxproj, Package.swift/resolved, Podfile/lock, entitlements, Info.plist or compatibility changes. 11 paths changed since `c81369fbfe6c5bc94eff9fa62cc9c410d41bc625` including this file; 40 paths relative to original freeze baseline.
 - No Xcode environment; actual project compilation, iCloud/AMap/Watch/vehicle validation and CPU/GPU/memory measurements not performed. No claim of full 120-item closure.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch J
+
+- 048: latest-state context delivery drops superseded pending snapshots, immediate safety/maneuver/connection-degradation transitions, ordinary 20Hz budget retained. Motion presentation cannot clear an active ABS warning merely by delivering a new motion sample. Added policy XCTest; raw inputs untouched.
+- 044/045/046: dashboard off-window ordinary motion/telemetry/ride-stat rendering deferred, latest values reapplied on attachment, warnings still immediate; ArcGauge static geometry cached by size/scale, equal progress skipped; Speedometer stops detached display links and respects Reduce Motion for startup/reset, validates environment label inputs.
+- 049: Ghost route preparation moved off main actor, cancellation/generation guards, visibility stop/reload, protect warning overlay from late Ghost status. Existing overlap and route normalization algorithms retained. Actual iOS compilation and visual/ride tests pending.
+
+## Continuation batch K
+
+- 076: cooldown reservations now roll back only their own timestamp and restore the previous delivery on failure; a request without cooldown cannot erase another request's claim. Existing notification identifiers/categories/actions/trigger/ANCS and permission path unchanged. Added regression test; PTools notification center deliberately not instantiated because its initializer installs a different UNUserNotificationCenter delegate and its typed payload omits current interruption/sound policy.
+- 069/105: health and road repositories cache one vehicle's compacted read projection until mutation or retention expiry, road pending segments included during initial load. Road compaction compares only accepted segments in the existing two-second deduplication window and stops at the original cap. Health/road persistence assembles snapshots after existing debounce, encodes on a cancellable utility worker and gates writes/results by revision. No changes to capture, calibration, alert or raw sampling policy.
+
+## Continuation batch L
+
+- 074: Feedback Center observes the existing PToolsConnectivity monitor only while visible. Offline UI is advisory; submission, encryption and retry remain independent of NWPath. Own monitor per observation avoids shared monitor shutdown races.
+- 057/091/103: Feedback bootstrap single-flight, history refresh identity/cancellation, unchanged data avoids table reload, local content kept on remote failure, initial spinner and pull-to-refresh kept usable with no records. Notification permission button deduplicates user actions. No changes to CloudKit configuration, consent or submission contracts.
+- 054: Existing route thumbnail and Ride DNA caches register with PToolsMemoryWarningCoordinator (actual PTMemoryWarningCoordinator symbol). Clearing derived values cannot modify recorded history; retain revision high-water mark.
+- 049 follow-up: retain Ghost resolver monotonic progress/time origin across view detach; stop/reset only on actual disconnect. Record latest telemetry location while off-window and retain warning presentation priority without suppressing the live matching computation on visible views.
+
+## Continuation batch M
+
+- 069/113: extracted road history compaction as a pure value function used by repository and XCTest; retains original ordering, tolerance, retention and cap. Added reference comparison fixture with three vehicle identities and four limits. Independent Linux Swift 6.2.1 run: 17 context/notification policy assertions and 300 road-compaction equivalence comparisons using copied policy/compaction logic and minimal value stubs, all passed. These are not Xcode integration tests.
+
+## Cumulative implementation accounting (2026-12-15, continuation J–M)
+
+Code checkpoint `69b28f8c73369a245606f4e060d878cd6a7319f8`. Code commits this continuation: `bdcacc72c90b181bb20647d1030c7913a7995418`, `c0b4063a519a963bcc889b7ecf55940bf5d065f3`, `9105439387d6dc8cb0e057af9f3bc24858cce2d4`, `69b28f8c73369a245606f4e060d878cd6a7319f8`.
+
+- Code implementation: 34/120 (28.33%), partial 42, retained 1, pending 43. Not runtime acceptance.
+- New code implementations 045 (static ArcGauge geometry cache, existing Speedometer size cache retained), 048 (latest-state scheduling with urgent state transitions), 049 (off-main Ghost preparation and suspension preserving route state), 074 (advisory PTools connectivity in ordinary feedback UI), 076 (revision-specific notification cooldown rollback). 044 remains partial: off-window presentation guarded but visibility inside attached hierarchy and CarPlay lifecycle need review. 054 remains partial: media memory warning cache eviction added but other media surfaces not comprehensively audited. 069 remains partial: health/road compact reads and Ride DNA list summary cached, Vehicle Intelligence full recomputation still outstanding. 077 remains partial: pinned PToolsNotifications center initializer replaces UNUserNotificationCenter delegate, and typed payload omits existing interruption and sound fields; do not instantiate it or alter the ANCS path. 040 remains partial: explicit connectivity import adopted in non-frozen Feedback Center; direct product/membership audit outstanding.
+- Added XCTest cases for presentation scheduling, notification cooldown reservation and road compaction. Linux Swift 6.2.1 isolated copied-algorithm harness with minimal value stubs: 17 scheduling/reservation assertions and 300 road compaction comparisons against original dedup/retention behavior passed (317 total). Does not validate UIKit/MapKit/CarPlay, actual notification delivery, storage I/O or full project compilation. New Xcode XCTest not executed.
+- Git recursive tree check: all 111 protected blobs unchanged from `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no changes/additions/deletions under Global/BLE or Global/OBD; project.pbxproj, Package.swift/resolved, Podfile/lock, entitlements, Info.plist, PToolsCompatibility unchanged. 17 paths changed since `57f67516dc7965615591e46ba126a8238e9a59de` including this file; 50 paths compared to freeze baseline.
+- No Xcode environment; build, device tests and actual CPU/GPU/memory measurements remain unverified. Full 120-item implementation not closed. No dependency graph, raw capture or vehicle protocol changes authorized or made.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -162,16 +196,16 @@ Code checkpoint `e4ea0b0c7d8a1d781f4bc169d703349dae3beb48`. Code commits this co
 | CD-MODERN-037 | PENDING |
 | CD-MODERN-038 | PARTIAL |
 | CD-MODERN-039 | PENDING |
-| CD-MODERN-040 | PENDING |
+| CD-MODERN-040 | PARTIAL |
 | CD-MODERN-041 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-042 | PENDING |
 | CD-MODERN-043 | PARTIAL |
-| CD-MODERN-044 | PENDING |
-| CD-MODERN-045 | PENDING |
+| CD-MODERN-044 | PARTIAL |
+| CD-MODERN-045 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-046 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-047 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-048 | PENDING |
-| CD-MODERN-049 | PENDING |
+| CD-MODERN-048 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-049 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-050 | PENDING |
 | CD-MODERN-051 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-052 | CODE IMPLEMENTED — verification pending |
@@ -196,10 +230,10 @@ Code checkpoint `e4ea0b0c7d8a1d781f4bc169d703349dae3beb48`. Code commits this co
 | CD-MODERN-071 | PARTIAL |
 | CD-MODERN-072 | PENDING |
 | CD-MODERN-073 | PARTIAL |
-| CD-MODERN-074 | PENDING |
+| CD-MODERN-074 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-075 | PARTIAL |
-| CD-MODERN-076 | PENDING |
-| CD-MODERN-077 | PENDING |
+| CD-MODERN-076 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-077 | PARTIAL |
 | CD-MODERN-078 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-079 | PARTIAL |
 | CD-MODERN-080 | PARTIAL |
@@ -243,25 +277,3 @@ Code checkpoint `e4ea0b0c7d8a1d781f4bc169d703349dae3beb48`. Code commits this co
 | CD-MODERN-118 | PENDING |
 | CD-MODERN-119 | PENDING |
 | CD-MODERN-120 | PARTIAL |
-
-## Continuation batch J
-
-- 048: latest-state context delivery drops superseded pending snapshots, immediate safety/maneuver/connection-degradation transitions, ordinary 20Hz budget retained. Motion presentation cannot clear an active ABS warning merely by delivering a new motion sample. Added policy XCTest; raw inputs untouched.
-- 044/045/046: dashboard off-window ordinary motion/telemetry/ride-stat rendering deferred, latest values reapplied on attachment, warnings still immediate; ArcGauge static geometry cached by size/scale, equal progress skipped; Speedometer stops detached display links and respects Reduce Motion for startup/reset, validates environment label inputs.
-- 049: Ghost route preparation moved off main actor, cancellation/generation guards, visibility stop/reload, protect warning overlay from late Ghost status. Existing overlap and route normalization algorithms retained. Actual iOS compilation and visual/ride tests pending.
-
-## Continuation batch K
-
-- 076: cooldown reservations now roll back only their own timestamp and restore the previous delivery on failure; a request without cooldown cannot erase another request's claim. Existing notification identifiers/categories/actions/trigger/ANCS and permission path unchanged. Added regression test; PTools notification center deliberately not instantiated because its initializer installs a different UNUserNotificationCenter delegate and its typed payload omits current interruption/sound policy.
-- 069/105: health and road repositories cache one vehicle's compacted read projection until mutation or retention expiry, road pending segments included during initial load. Road compaction compares only accepted segments in the existing two-second deduplication window and stops at the original cap. Health/road persistence assembles snapshots after existing debounce, encodes on a cancellable utility worker and gates writes/results by revision. No changes to capture, calibration, alert or raw sampling policy.
-
-## Continuation batch L
-
-- 074: Feedback Center observes the existing PToolsConnectivity monitor only while visible. Offline UI is advisory; submission, encryption and retry remain independent of NWPath. Own monitor per observation avoids shared monitor shutdown races.
-- 057/091/103: Feedback bootstrap single-flight, history refresh identity/cancellation, unchanged data avoids table reload, local content kept on remote failure, initial spinner and pull-to-refresh kept usable with no records. Notification permission button deduplicates user actions. No changes to CloudKit configuration, consent or submission contracts.
-- 054: Existing route thumbnail and Ride DNA caches register with PToolsMemoryWarningCoordinator (actual PTMemoryWarningCoordinator symbol). Clearing derived values cannot modify recorded history; retain revision high-water mark.
-- 049 follow-up: retain Ghost resolver monotonic progress/time origin across view detach; stop/reset only on actual disconnect. Record latest telemetry location while off-window and retain warning presentation priority without suppressing the live matching computation on visible views.
-
-## Continuation batch M
-
-- 069/113: extracted road history compaction as a pure value function used by repository and XCTest; retains original ordering, tolerance, retention and cap. Added reference comparison fixture with three vehicle identities and four limits. Independent Linux Swift 6.2.1 run: 17 context/notification policy assertions and 300 road-compaction equivalence comparisons using copied policy/compaction logic and minimal value stubs, all passed. These are not Xcode integration tests.
