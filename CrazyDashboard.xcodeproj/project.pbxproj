@@ -3346,6 +3346,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = K7WGCAZJH8;
+				// CocoaPods rsync writes temporary framework/resource files during embedding.
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PTSpeed/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = XP400RIDE;
@@ -3454,6 +3456,8 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = K7WGCAZJH8;
+				// CocoaPods rsync writes temporary framework/resource files during embedding.
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PTSpeed/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = XP400RIDE;
