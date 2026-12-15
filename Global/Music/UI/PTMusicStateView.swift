@@ -10,7 +10,7 @@
 import UIKit
 
 @MainActor
-final class PTMusicStateView: UIView {
+final class PTOrdinaryContentStateView: UIView {
 
     var onRetry: (() -> Void)?
 
@@ -39,6 +39,11 @@ final class PTMusicStateView: UIView {
         setupView()
     }
 
+    convenience init(plainAction: Bool) {
+        self.init(frame: .zero)
+        if plainAction { retryButton.configuration = .plain() }
+    }
+
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
@@ -57,12 +62,36 @@ final class PTMusicStateView: UIView {
         retryButton.isHidden = !showsRetry
         retryButton.configuration?.title = actionTitle ?? NSLocalizedString("重试", comment: "")
 
-        if showsLoading {
-            activityIndicator.startAnimating()
+        activityIndicator.accessibilityLabel = showsLoading ? message : nil
+        updateActivity()
+    }
+
+    // Shared precedence: cached content is never covered by an ordinary
+    // refresh; without content, distinguish pending, failure and known empty.
+    func renderList(hasContent: Bool, loading: Bool, failed: Bool,
+                    emptyMessage: String, loadingMessage: String,
+                    errorMessage: String, retryTitle: String) {
+        if hasContent {
+            render(message: nil, showsRetry: false, showsLoading: false)
+        } else if loading {
+            render(message: loadingMessage, showsRetry: false, showsLoading: true)
+        } else if failed {
+            render(message: errorMessage, showsRetry: true, showsLoading: false, actionTitle: retryTitle)
         } else {
-            activityIndicator.stopAnimating()
+            render(message: emptyMessage, showsRetry: false, showsLoading: false)
         }
-        activityIndicator.isHidden = !showsLoading
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateActivity()
+    }
+
+    private func updateActivity() {
+        let loading = lastPresentation?.showsLoading == true && window != nil && !isHidden
+        if loading { activityIndicator.startAnimating() }
+        else { activityIndicator.stopAnimating() }
+        activityIndicator.isHidden = !loading
     }
 
     private func setupView() {
@@ -75,6 +104,7 @@ final class PTMusicStateView: UIView {
         retryButton.titleLabel?.adjustsFontForContentSizeCategory = true
         retryButton.titleLabel?.numberOfLines = 0
         retryButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        retryButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 88).isActive = true
 
         retryButton.configuration = .borderedProminent()
         retryButton.configuration?.title = NSLocalizedString("重试", comment: "")
@@ -94,3 +124,6 @@ final class PTMusicStateView: UIView {
         onRetry?()
     }
 }
+
+// Existing Music pages retain their source-compatible name and render API.
+typealias PTMusicStateView = PTOrdinaryContentStateView
