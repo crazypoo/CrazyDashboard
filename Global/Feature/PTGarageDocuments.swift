@@ -271,13 +271,17 @@ private extension PTGarageAttachmentStore {
 final class PTGarageDocumentsViewController: PTMotoBaseViewController,
                                               UIDocumentPickerDelegate,
                                               VNDocumentCameraViewControllerDelegate,
-                                              UITableViewDataSource,
                                               UITableViewDelegate {
     private let vehicleID: UUID
     private let store: PTGarageAttachmentStore
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
     private let emptyStateLabel = UILabel()
     private var rows: [PTGarageAttachment] = []
+    private var rowsByID: [UUID: PTGarageAttachment] = [:]
+    private lazy var dataSource = UITableViewDiffableDataSource<Int, UUID>(tableView: tableView) { [weak self] table, path, id in
+        guard let self, let attachment = self.rowsByID[id] else { return nil }
+        return self.makeCell(table, indexPath: path, attachment: attachment)
+    }
     private var importTask: Task<Void, Never>?
     private var importGeneration: UInt64 = 0
     private var acceptingPickerResults = false
@@ -325,7 +329,6 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         pt_Title = PTDashboardConfig.languageFunc(text: "garage_documents")
         view.backgroundColor = .black
         tableView.backgroundColor = .clear
-        tableView.dataSource = self
         tableView.delegate = self
         tableView.rowHeight = 64
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "PTGarageAttachmentCell")
@@ -335,6 +338,10 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         emptyStateLabel.numberOfLines = 0
         emptyStateLabel.accessibilityIdentifier = "garageDocuments.emptyState"
         tableView.backgroundView = emptyStateLabel
+        _ = dataSource
+        var initial = NSDiffableDataSourceSnapshot<Int, UUID>()
+        initial.appendSections([0])
+        dataSource.apply(initial, animatingDifferences: false)
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
             make.left.right.bottom.equalToSuperview()
@@ -359,19 +366,9 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         navigationTopConstraint?.update(inset: inset)
     }
 
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        rows.count
-    }
-
-    func tableView(_ tableView: UITableView,
-                   cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+    private func makeCell(_ tableView: UITableView, indexPath: IndexPath,
+                          attachment: PTGarageAttachment) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "PTGarageAttachmentCell", for: indexPath)
-        guard rows.indices.contains(indexPath.row) else {
-            cell.contentConfiguration = nil
-            cell.accessoryType = .none
-            return cell
-        }
-        let attachment = rows[indexPath.row]
         var content = cell.defaultContentConfiguration()
         content.text = attachment.fileName
         content.secondaryText = "\(attachment.kind.rawValue) · \(Self.byteText(attachment.byteCount))"
@@ -387,8 +384,9 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard rows.indices.contains(indexPath.row) else { return }
-        let attachment = rows[indexPath.row]
+        guard viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              presentedViewController == nil, let id = dataSource.itemIdentifier(for: indexPath),
+              let attachment = rowsByID[id] else { return }
         guard let url = store.fileURL(for: attachment) else {
             showMessage(PTDashboardConfig.languageFunc(text: "garage_document_failed"))
             return
@@ -404,12 +402,12 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     func tableView(_ tableView: UITableView,
                    trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath)
         -> UISwipeActionsConfiguration? {
-        guard rows.indices.contains(indexPath.row) else { return nil }
-        let attachment = rows[indexPath.row]
+        guard let id = dataSource.itemIdentifier(for: indexPath), let attachment = rowsByID[id] else { return nil }
         let action = UIContextualAction(style: .destructive,
                                         title: PTDashboardConfig.languageFunc(text: "garage_document_delete")) {
             [weak self] _, _, completion in
-            guard let self else {
+            guard let self, self.rowsByID[id] == attachment,
+                  self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else {
                 completion(false)
                 return
             }
@@ -602,11 +600,18 @@ private extension PTGarageDocumentsViewController {
     // EN: Keep the empty state in the table background so it never becomes a fake attachment row.
     // ES: Mantiene el estado vacío en el fondo de la tabla para no convertirlo en una fila falsa.
     // 中文：将空状态放在表格背景中，避免它被误认为资料行。
-    func refreshRows(force: Bool = false) {
-        let updated = store.attachments(for: vehicleID)
-        if force || updated != rows {
+    func refreshRows() {
+        var seen = Set<UUID>()
+        let updated = store.attachments(for: vehicleID).filter { seen.insert($0.id).inserted }
+        if updated != rows {
+            let previous = rowsByID
             rows = updated
-            tableView.reloadData()
+            rowsByID = Dictionary(uniqueKeysWithValues: updated.map { ($0.id, $0) })
+            var snapshot = NSDiffableDataSourceSnapshot<Int, UUID>()
+            snapshot.appendSections([0])
+            snapshot.appendItems(updated.map(\.id), toSection: 0)
+            snapshot.reconfigureItems(updated.filter { previous[$0.id] != nil && previous[$0.id] != $0 }.map(\.id))
+            dataSource.apply(snapshot, animatingDifferences: false)
         }
         emptyStateLabel.text = store.metadataReadable
             ? PTDashboardConfig.languageFunc(text: "garage_document_empty")
