@@ -117,6 +117,23 @@ public actor PTFeedbackUploadQueue {
         return id
     }
 
+    // Read a single committed envelope identity for history recovery. A
+    // malformed entry is not treated as absent, and never causes history to
+    // be attached to a different ciphertext.
+    func committedHash(feedbackID: UUID) throws -> String? {
+        recoverStagedEntries()
+        let base = feedbackID.uuidString.lowercased()
+        let marker = directoryURL.appendingPathComponent(base + ".json")
+        guard fileManager.fileExists(atPath: marker.path) else { return nil }
+        let stored = try JSONDecoder().decode(StoredEnvelope.self, from: Data(contentsOf: marker))
+        guard stored.feedbackID == feedbackID, stored.payloadFileName == base + ".bin",
+              PTFeedbackQueueTransaction.validPayload(directoryURL.appendingPathComponent(stored.payloadFileName),
+                                                      bytes: stored.payloadByteCount, hash: stored.payloadHash) else {
+            throw PTFeedbackError.storageFailure("Invalid committed feedback entry.")
+        }
+        return stored.payloadHash
+    }
+
     public func pending(
         limit: Int
     ) -> [PTFeedbackEnvelope] {

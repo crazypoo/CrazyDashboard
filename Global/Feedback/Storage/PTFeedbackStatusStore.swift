@@ -13,6 +13,74 @@ public actor PTFeedbackStatusStore {
     private let fileURL: URL
     private var cache: [UUID: PTFeedbackLocalRecord]?
 
+    // Local history recovery journal. Contains only the same sanitized
+    // title/preview already stored in status.json, never raw feedback,
+    // diagnostics, attachments or encryption keys. The encrypted queue
+    // continues to contain ciphertext and envelope metadata only.
+    private struct PendingHistory: Codable, Sendable {
+        let record: PTFeedbackLocalRecord
+        let payloadHash: String
+    }
+
+    private var journalDirectory: URL {
+        fileURL.deletingLastPathComponent()
+            .appendingPathComponent(fileURL.lastPathComponent + ".pending-history", isDirectory: true)
+    }
+
+    private func journalURL(_ id: UUID) -> URL {
+        journalDirectory.appendingPathComponent(id.uuidString.lowercased() + ".json")
+    }
+
+    func stageHistory(_ record: PTFeedbackLocalRecord, payloadHash: String) throws {
+        guard try load()[record.feedbackID] == nil else { return }
+        let url = journalURL(record.feedbackID)
+        if fileManager.fileExists(atPath: url.path) {
+            let old = try JSONDecoder().decode(PendingHistory.self, from: Data(contentsOf: url))
+            guard old.record.feedbackID == record.feedbackID, old.payloadHash == payloadHash else {
+                throw PTFeedbackError.storageFailure("Previous submission history requires reconciliation.")
+            }
+            return
+        }
+        try fileManager.createDirectory(at: journalDirectory, withIntermediateDirectories: true)
+        let data = try JSONEncoder().encode(PendingHistory(record: record, payloadHash: payloadHash))
+        try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    func reconcileHistory(feedbackID: UUID, payloadHash: String) throws {
+        let url = journalURL(feedbackID)
+        guard fileManager.fileExists(atPath: url.path) else { return }
+        let staged = try JSONDecoder().decode(PendingHistory.self, from: Data(contentsOf: url))
+        guard staged.record.feedbackID == feedbackID, staged.payloadHash == payloadHash else {
+            throw PTFeedbackError.storageFailure("Encrypted feedback history identity mismatch.")
+        }
+        try upsert(staged.record)
+        try fileManager.removeItem(at: url)
+    }
+
+    func stagedHistoryIDs() -> [UUID] {
+        guard let urls = try? fileManager.contentsOfDirectory(at: journalDirectory, includingPropertiesForKeys: nil) else { return [] }
+        return urls.compactMap { url in
+            guard url.pathExtension == "json", let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
+                  url.lastPathComponent == id.uuidString.lowercased() + ".json" else { return nil }
+            return id
+        }
+    }
+
+    func discardStagedHistory(feedbackID: UUID) throws {
+        let url = journalURL(feedbackID)
+        if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
+    }
+
+    func discardAllStagedHistory() throws {
+        if fileManager.fileExists(atPath: journalDirectory.path) {
+            try fileManager.removeItem(at: journalDirectory)
+        }
+    }
+
+    func contains(feedbackID: UUID) throws -> Bool {
+        try load()[feedbackID] != nil
+    }
+
     public init(fileManager: FileManager = .default, fileURL: URL? = nil) {
         self.fileManager = fileManager
         if let fileURL {
@@ -101,14 +169,23 @@ public actor PTFeedbackStatusStore {
             }
         }
 
-        try persist(values)
-        cache = values
+        if values != cache {
+            try persist(values)
+            cache = values
+        }
         return changes
     }
 
     public func removeAll() {
+        // Keep the public API compatible, but never pretend the on-disk
+        // history is empty if removing it fails.
+        do { try removeAllPersisted() } catch { cache = nil }
+    }
+
+    func removeAllPersisted() throws {
+        try discardAllStagedHistory()
+        if fileManager.fileExists(atPath: fileURL.path) { try fileManager.removeItem(at: fileURL) }
         cache = [:]
-        try? fileManager.removeItem(at: fileURL)
     }
 
     private func load() throws -> [UUID: PTFeedbackLocalRecord] {

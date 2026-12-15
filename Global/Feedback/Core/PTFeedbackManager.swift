@@ -24,6 +24,7 @@ public actor PTFeedbackManager {
     private var purgingPendingData = false
     private var activeSubmissions = Set<UUID>()
     private var localHistoryGeneration: UInt64 = 0
+    private var purgingLocalHistory = false
 
     public init(
         queue: PTFeedbackUploadQueue = .shared,
@@ -68,6 +69,7 @@ public actor PTFeedbackManager {
                 await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: true)
             }
             await queue.purgeAll()
+            try? await statusStore.discardAllStagedHistory()
         } else if didChange, defaults === UserDefaults.standard {
             // An injected defaults suite must not mutate the shared queue.
             await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: false)
@@ -88,7 +90,7 @@ public actor PTFeedbackManager {
             )
         }
 
-        guard isFeedbackEnabled(), !purgingPendingData else {
+        guard isFeedbackEnabled(), !purgingPendingData, !purgingLocalHistory else {
             throw PTFeedbackError.missingConfiguration(
                 "用户已关闭 Feedback Cloud 提交。"
             )
@@ -101,6 +103,26 @@ public actor PTFeedbackManager {
         let generation = consentGeneration
         let historyGeneration = localHistoryGeneration
         try Task.checkCancellation()
+        // Recover an interrupted earlier submission before encrypting a
+        // duplicate UUID. A deliberately cleared local history is not recreated.
+        if let existingHash = try await queue.committedHash(feedbackID: draft.feedbackID) {
+            guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration else {
+                throw CancellationError()
+            }
+            try await statusStore.reconcileHistory(feedbackID: draft.feedbackID, payloadHash: existingHash)
+            let uploaded = configuration.autoFlushAfterSubmit
+                ? await flushPendingUploads(targetFeedbackID: draft.feedbackID) : false
+            return .init(feedbackID: draft.feedbackID, uploadedImmediately: uploaded)
+        }
+        if try await statusStore.contains(feedbackID: draft.feedbackID) {
+            return .init(feedbackID: draft.feedbackID, uploadedImmediately: false)
+        }
+        guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
+              !Task.isCancelled else { throw CancellationError() }
+        // A previous attempt that never committed ciphertext cannot be recovered.
+        try await statusStore.discardStagedHistory(feedbackID: draft.feedbackID)
+        guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
+              !Task.isCancelled else { throw CancellationError() }
         let payload = try PTFeedbackPrivacySanitizer.sanitize(
             draft: draft,
             context: context,
@@ -121,28 +143,21 @@ public actor PTFeedbackManager {
             )
         }
 
+        let record = PTFeedbackLocalRecord(
+            feedbackID: draft.feedbackID, category: draft.category, module: draft.module,
+            title: payload.title, bodyPreview: String(payload.body.prefix(160))
+        )
+        // Journal first, ciphertext second, then atomically publish local history.
+        // A crash between the latter two is recoverable before upload.
+        try await statusStore.stageHistory(record, payloadHash: envelope.payloadHash)
+        guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
+              !Task.isCancelled else { throw CancellationError() }
         try await queue.enqueue(envelope)
-        // If consent changed while queueing, retain or purge the ciphertext
-        // according to the explicit purge operation, but never start upload.
-        guard canContinueUpload(generation: generation), !Task.isCancelled,
-              localHistoryGeneration == historyGeneration else { throw CancellationError() }
-
-        let preview = String(
-            payload.body.prefix(160)
-        )
-
-        try await statusStore.upsert(
-            .init(
-                feedbackID: draft.feedbackID,
-                category: draft.category,
-                module: draft.module,
-                title: payload.title,
-                bodyPreview: preview
-            )
-        )
-
-        guard canContinueUpload(generation: generation), !Task.isCancelled,
-              localHistoryGeneration == historyGeneration else { throw CancellationError() }
+        guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
+              !Task.isCancelled else { throw CancellationError() }
+        try await statusStore.reconcileHistory(feedbackID: draft.feedbackID, payloadHash: envelope.payloadHash)
+        guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
+              !Task.isCancelled else { throw CancellationError() }
         var uploadedImmediately = false
 
         if configuration.autoFlushAfterSubmit {
@@ -197,6 +212,11 @@ public actor PTFeedbackManager {
                 }
                 do {
                     try Task.checkCancellation()
+                    // Never race an in-process submit or upload an envelope
+                    // whose durable local history has not been reconciled.
+                    if activeSubmissions.contains(envelope.feedbackID), envelope.feedbackID != targetFeedbackID { continue }
+                    try await statusStore.reconcileHistory(feedbackID: envelope.feedbackID, payloadHash: envelope.payloadHash)
+                    guard canContinueUpload(generation: generation) else { throw CancellationError() }
 
                     try await repository.upload(
                         envelope,
@@ -259,8 +279,26 @@ public actor PTFeedbackManager {
         return uploadedTarget
     }
 
+    private func recoverPendingHistory() async throws {
+        let generation = localHistoryGeneration
+        guard !purgingLocalHistory, !purgingPendingData else { return }
+        for id in await statusStore.stagedHistoryIDs() {
+            guard localHistoryGeneration == generation, !purgingLocalHistory, !purgingPendingData else { return }
+            if activeSubmissions.contains(id) { continue }
+            let hash = try await queue.committedHash(feedbackID: id)
+            guard localHistoryGeneration == generation, !purgingLocalHistory, !purgingPendingData,
+                  !activeSubmissions.contains(id) else { continue }
+            if let hash {
+                try await statusStore.reconcileHistory(feedbackID: id, payloadHash: hash)
+            } else {
+                try await statusStore.discardStagedHistory(feedbackID: id)
+            }
+        }
+    }
+
     public func feedbackRecords() async throws -> [PTFeedbackLocalRecord] {
-        try await statusStore.records()
+        try await recoverPendingHistory()
+        return try await statusStore.records()
     }
 
     public func refreshStatusChanges() async throws
@@ -271,16 +309,18 @@ public actor PTFeedbackManager {
             )
         }
 
+        let generation = localHistoryGeneration
+        try await recoverPendingHistory()
         let ids = try await statusStore.feedbackIDs()
+        guard localHistoryGeneration == generation, !purgingLocalHistory else { return [] }
 
         let remote = try await repository.fetchStatuses(
             feedbackIDs: ids,
             configuration: configuration
         )
 
-        return try await statusStore.applyAndCollectChanges(
-            remote
-        )
+        guard localHistoryGeneration == generation, !purgingLocalHistory else { return [] }
+        return try await statusStore.applyAndCollectChanges(remote)
     }
 
     @discardableResult
@@ -294,7 +334,7 @@ public actor PTFeedbackManager {
     }
 
     private func canContinueUpload(generation: UInt64) -> Bool {
-        isFeedbackEnabled() && !purgingPendingData && consentGeneration == generation
+        isFeedbackEnabled() && !purgingPendingData && !purgingLocalHistory && consentGeneration == generation
     }
 
     public func purgePendingEncryptedFeedback() async {
@@ -306,10 +346,14 @@ public actor PTFeedbackManager {
             await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: true)
         }
         await queue.purgeAll()
+        try? await statusStore.discardAllStagedHistory()
     }
 
     public func purgeLocalFeedbackHistory() async {
+        guard !purgingLocalHistory else { return }
+        purgingLocalHistory = true
         localHistoryGeneration &+= 1
+        defer { purgingLocalHistory = false }
         await statusStore.removeAll()
     }
 }
