@@ -24,6 +24,7 @@ public actor PTFeedbackDraftStore {
     // Only the newest opened composer may mutate the shared local draft.
     // Do not restore an ID that another composer is already submitting.
     public func beginEditing(owner: UUID) -> PTFeedbackDraft? {
+        guard !Task.isCancelled else { return nil }
         currentOwner = owner
         guard let draft = load(), !submissions.values.contains(draft.feedbackID) else { return nil }
         return draft
