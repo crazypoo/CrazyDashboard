@@ -25,6 +25,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
     private var pendingOrdinaryNotification: (destination: OrdinaryNotificationDestination, deadline: TimeInterval)?
     private var ordinaryNotificationTask: Task<Void, Never>?
+    private var ordinaryNotificationTaskID: UUID?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         let metrics = PTOrdinaryPerformanceMetrics.shared
@@ -78,7 +79,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             do {
                 try Tips.configure()
             } catch {
-                PTLogger.warning("TipKit configuration failed", category: .init(rawValue: "startup"))
+                PTLogger.warning("startup.tipkit.configuration_failed", category: .general)
             }
         }
     }
@@ -236,26 +237,54 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     // newest tap for a short cold-start/transition window; never persist it.
     private func enqueueOrdinaryNotification(_ destination: OrdinaryNotificationDestination) {
         pendingOrdinaryNotification = (destination, ProcessInfo.processInfo.systemUptime + 60)
+        ordinaryNotificationTask?.cancel()
+        ordinaryNotificationTask = nil
+        ordinaryNotificationTaskID = nil
         retryOrdinaryNotification()
     }
 
     func ordinaryNotificationSceneDidActivate() {
         guard pendingOrdinaryNotification != nil else { return }
+        // Wake a task sleeping until expiry while no scene was active.
+        ordinaryNotificationTask?.cancel()
+        ordinaryNotificationTask = nil
+        ordinaryNotificationTaskID = nil
         retryOrdinaryNotification()
     }
 
     private func retryOrdinaryNotification() {
         if drainOrdinaryNotification() { return }
         guard ordinaryNotificationTask == nil else { return }
+        let taskID = UUID()
+        ordinaryNotificationTaskID = taskID
         ordinaryNotificationTask = Task { @MainActor [weak self] in
-            defer { self?.ordinaryNotificationTask = nil }
-            // UIKit may still be completing the transition when the callback
-            // arrives. Retry briefly, then wait for the next scene activation.
-            for _ in 0..<12 {
-                do { try await Task.sleep(for: .milliseconds(250)) }
+            defer {
+                if self?.ordinaryNotificationTaskID == taskID {
+                    self?.ordinaryNotificationTask = nil
+                    self?.ordinaryNotificationTaskID = nil
+                }
+            }
+            // Poll only while an application scene is active, and only
+            // until the original pending tap expires. A prolonged modal or
+            // navigation transition must not silently strand the route.
+            var attempts = 0
+            while !Task.isCancelled {
+                guard let deadline = self?.pendingOrdinaryNotification?.deadline else { return }
+                let remaining = deadline - ProcessInfo.processInfo.systemUptime
+                if remaining <= 0 {
+                    _ = self?.drainOrdinaryNotification()
+                    return
+                }
+                let active = PTSceneContext.connectedWindowScenes().contains {
+                    $0.session.role == .windowApplication && $0.activationState == .foregroundActive
+                }
+                let interval = active ? (attempts < 12 ? 0.25 : 1.0) : remaining
+                let milliseconds = max(1, Int(min(remaining, interval) * 1000))
+                do { try await Task.sleep(for: .milliseconds(milliseconds)) }
                 catch { return }
-                guard let self, !Task.isCancelled else { return }
+                guard !Task.isCancelled, let self else { return }
                 if self.drainOrdinaryNotification() { return }
+                attempts += 1
             }
         }
     }
