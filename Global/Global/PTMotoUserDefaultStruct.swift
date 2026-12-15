@@ -15,7 +15,7 @@ struct PTMotoUserDefaultStruct {
     @PTUserDefault(withKey: "ble_data_hex_get", defaultValue: false) public static var BleTestDataGet:Bool
     @PTUserDefault(withKey: "NavMute", defaultValue: false) public static var NavMute:Bool
     @PTUserDefault(withKey: "MotoLinkedAPP", defaultValue: false) public static var MotoLinkedAPP:Bool
-    @PTUserDefault(withKey: "CoachFirst", defaultValue: true) public static var CoachFirst:Bool
+    @PTUserDefault(withKey: PTLocalAppFlags.coachFirst.key.rawValue, defaultValue: PTLocalAppFlags.coachFirst.defaultValue) public static var CoachFirst:Bool
     @PTUserDefault(withKey: "OBDID", defaultValue: "") public static var OBDID:String
     // EN: Automatic OBD connection is opt-in so app launch never starts a scan implicitly.
     // ES: La conexión OBD automática requiere activación explícita para que el lanzamiento no inicie un escaneo.
@@ -40,7 +40,7 @@ struct PTMotoUserDefaultStruct {
     // EN: Album-art dashboard decoration is enabled by default and never changes semantic vehicle colors.
     // ES: La decoración del tablero basada en la portada está activada por defecto y nunca cambia colores semánticos del vehículo.
     // 中文：专辑封面仪表盘装饰默认开启，但绝不改变车辆语义颜色。
-    @PTUserDefault(withKey: "PTDashboardArtworkThemeEnabled", defaultValue: true) public static var PTDashboardArtworkThemeEnabled:Bool
+    @PTUserDefault(withKey: PTLocalAppFlags.dashboardArtwork.key.rawValue, defaultValue: PTLocalAppFlags.dashboardArtwork.defaultValue) public static var PTDashboardArtworkThemeEnabled:Bool
 
     // EN: The Pit Wall is opt-in and only starts while the iPhone scene is active.
     // ES: El Pit Wall requiere activación explícita y solo arranca mientras la escena del iPhone está activa.
@@ -75,10 +75,35 @@ nonisolated struct PTLocalAppFlag: Sendable {
 }
 
 nonisolated enum PTLocalAppFlags {
+    // Legacy PTUserDefault consumers retain their exact cast/default and lock semantics.
+    static let coachFirst = PTLocalAppFlag("CoachFirst", defaultValue: true)
+    static let dashboardArtwork = PTLocalAppFlag("PTDashboardArtworkThemeEnabled", defaultValue: true)
     static let onlineLyrics = PTLocalAppFlag("lyrics_online_lookup_enabled", defaultValue: false)
     static let lyricsConsentPrompted = PTLocalAppFlag("lyrics_online_lookup_consent_prompted", defaultValue: false)
     static let spotlightIndexing = PTLocalAppFlag("pt_moto_spotlight_enabled", defaultValue: true)
     static let localPerformanceMetrics = PTLocalAppFlag("CrazyDashboard.Performance.LocalMetricsEnabled", defaultValue: false)
     // Preserve the existing feedback setting's historical default, not a new grant.
     static let feedbackSubmission = PTLocalAppFlag("CrazyDashboard.Feedback.Consent", defaultValue: true)
+}
+
+// A typed local presentation preference that preserves the historical native
+// String representation. No Codable migration, remote source or App Group.
+nonisolated struct PTLocalRawStringPreference<Value: RawRepresentable & Sendable>: Sendable where Value.RawValue == String {
+    let key: PTStorageKey<String>
+    let defaultValue: Value
+
+    init(_ name: String, defaultValue: Value) {
+        key = PTStorageKey<String>(name)
+        self.defaultValue = defaultValue
+    }
+
+    func value(in defaults: UserDefaults) -> Value {
+        guard let raw = defaults.string(forKey: key.rawValue),
+              let result = Value(rawValue: raw) else { return defaultValue }
+        return result
+    }
+
+    func set(_ value: Value, in defaults: UserDefaults) {
+        defaults.set(value.rawValue, forKey: key.rawValue)
+    }
 }
