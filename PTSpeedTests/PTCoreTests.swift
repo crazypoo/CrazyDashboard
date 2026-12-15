@@ -297,6 +297,41 @@ final class PTCoreTests: XCTestCase {
         XCTAssertEqual(v3.clearedAt, Date(timeIntervalSinceReferenceDate: 50))
     }
 
+    func testFeedbackQueuesSkipMissingOrTruncatedCiphertextBeforeBatchLimit() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let input = root.appendingPathComponent("synthetic.bin")
+        let bytes = Data([1, 2, 3, 4])
+        try bytes.write(to: input)
+        let bodyDirectory = root.appendingPathComponent("body", isDirectory: true)
+        let attachmentDirectory = root.appendingPathComponent("attachments", isDirectory: true)
+        let body = PTFeedbackUploadQueue(directoryURL: bodyDirectory)
+        let attachments = PTFeedbackAttachmentQueue(directory: attachmentDirectory)
+        let brokenID = UUID()
+        let validID = UUID()
+        for id in [brokenID, validID] {
+            _ = try await body.enqueue(.init(schemaVersion: 1, feedbackID: id, appBuild: "test",
+                cryptoVersion: 1, ephemeralPublicKey: Data(), nonce: Data(), tag: Data(),
+                payloadHash: "synthetic", payloadByteCount: bytes.count, payloadFileURL: input))
+            try await attachments.enqueue(.init(attachmentID: id, feedbackID: id,
+                kind: .screenshot, mimeType: "image/jpeg", cryptoVersion: 1,
+                ephemeralPublicKey: Data(), nonce: Data(), tag: Data(),
+                payloadHash: "synthetic", payloadByteCount: bytes.count, payloadFileURL: input))
+        }
+        let brokenFile = brokenID.uuidString.lowercased() + ".bin"
+        try FileManager.default.removeItem(at: bodyDirectory.appendingPathComponent(brokenFile))
+        try Data([1]).write(to: attachmentDirectory.appendingPathComponent(brokenFile))
+        let pendingBody = await body.pending(limit: 1)
+        let pendingAttachments = await attachments.pending(limit: 1)
+        XCTAssertEqual(pendingBody.map(\.feedbackID), [validID])
+        XCTAssertEqual(pendingAttachments.map(\.attachmentID), [validID])
+        let bodyCount = await body.pendingCount()
+        let attachmentCount = await attachments.pendingCount()
+        XCTAssertEqual(bodyCount, 2) // preserve unresolved metadata
+        XCTAssertEqual(attachmentCount, 2)
+    }
+
     func testWidgetCloudRetryRequiresCurrentGenerationAndRevision() {
         XCTAssertTrue(PTWidgetDataManager.canRetryCloud(generation: 3, currentGeneration: 3, revision: 42, currentRevision: 42))
         XCTAssertFalse(PTWidgetDataManager.canRetryCloud(generation: 2, currentGeneration: 3, revision: 42, currentRevision: 42))

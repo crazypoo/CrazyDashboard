@@ -130,23 +130,26 @@ public actor PTFeedbackUploadQueue {
                       ) else {
                     return nil
                 }
+                let base = item.feedbackID.uuidString.lowercased()
+                guard url.lastPathComponent == base + ".json",
+                      item.payloadFileName == base + ".bin" else { return nil }
                 return item
             }
             .sorted { $0.createdAt < $1.createdAt }
-            .prefix(max(1, limit))
 
-        return stored.compactMap { item in
+        // A missing/corrupt old payload must not consume the entire upload batch.
+        // Keep its metadata for diagnosis; do not delete evidence or upload a partial file.
+        var result: [PTFeedbackEnvelope] = []
+        for item in stored {
             let payloadURL = directoryURL.appendingPathComponent(
                 item.payloadFileName
             )
 
-            guard fileManager.fileExists(
-                atPath: payloadURL.path
-            ) else {
-                return nil
-            }
+            guard let values = try? payloadURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true,
+                  values.fileSize == item.payloadByteCount else { continue }
 
-            return PTFeedbackEnvelope(
+            result.append(PTFeedbackEnvelope(
                 schemaVersion: item.schemaVersion,
                 feedbackID: item.feedbackID,
                 appBuild: item.appBuild,
@@ -157,8 +160,10 @@ public actor PTFeedbackUploadQueue {
                 payloadHash: item.payloadHash,
                 payloadByteCount: item.payloadByteCount,
                 payloadFileURL: payloadURL
-            )
+            ))
+            if result.count >= max(1, limit) { break }
         }
+        return result
     }
 
     public func markUploaded(

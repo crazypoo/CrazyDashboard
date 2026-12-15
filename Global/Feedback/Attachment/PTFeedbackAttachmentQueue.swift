@@ -74,13 +74,22 @@ public actor PTFeedbackAttachmentQueue {
         }
         let decoder = JSONDecoder()
         let values = urls.filter { $0.pathExtension == "json" }
-            .compactMap { try? decoder.decode(Stored.self, from: Data(contentsOf: $0)) }
+            .compactMap { url -> Stored? in
+                guard let data = try? Data(contentsOf: url),
+                      let item = try? decoder.decode(Stored.self, from: data) else { return nil }
+                let base = item.attachmentID.uuidString.lowercased()
+                guard url.lastPathComponent == base + ".json",
+                      item.fileName == base + ".bin" else { return nil }
+                return item
+            }
             .sorted { $0.createdAt < $1.createdAt }
-            .prefix(max(1, limit))
-        return values.compactMap { item in
+        var result: [PTFeedbackAttachmentEnvelope] = []
+        for item in values {
             let file = directory.appendingPathComponent(item.fileName)
-            guard fm.fileExists(atPath: file.path) else { return nil }
-            return .init(
+            guard let attributes = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  attributes.isRegularFile == true,
+                  attributes.fileSize == item.payloadByteCount else { continue }
+            result.append(.init(
                 attachmentID: item.attachmentID,
                 feedbackID: item.feedbackID,
                 kind: item.kind,
@@ -92,8 +101,10 @@ public actor PTFeedbackAttachmentQueue {
                 payloadHash: item.payloadHash,
                 payloadByteCount: item.payloadByteCount,
                 payloadFileURL: file
-            )
+            ))
+            if result.count >= max(1, limit) { break }
         }
+        return result
     }
 
     public func remove(attachmentID: UUID) {
