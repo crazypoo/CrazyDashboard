@@ -13,6 +13,7 @@ import EventKitUI
 @preconcurrency import CoreSpotlight
 import UniformTypeIdentifiers
 import PooTools
+import PToolsLogging
 
 // EN: Spotlight identifiers contain only local record IDs and are safe to route back into the app.
 // ES: Los identificadores de Spotlight solo contienen IDs locales y se pueden enrutar de forma segura a la app.
@@ -215,6 +216,14 @@ public final class PTMotoSpotlightIndexer: NSObject {
     // 中文：合并连续的路线更新，并使旧索引任务的回调失效。
     private var reindexTask: Task<Void, Never>?
     private var reindexGeneration = 0
+    private var bootstrapTask: Task<Void, Never>?
+    private var didBootstrap = false
+    private var indexTask: Task<Void, Never>?
+    private struct IndexIntent {
+        let generation: Int
+        let rebuild: Bool
+    }
+    private var pendingIntent: IndexIntent?
 
     private override init() {
         super.init()
@@ -248,24 +257,28 @@ public final class PTMotoSpotlightIndexer: NSObject {
     public var isEnabled: Bool {
         get { UserDefaults.standard.bool(forKey: Self.enabledKey) }
         set {
-            reindexGeneration &+= 1
-            reindexTask?.cancel()
-            reindexTask = nil
+            guard newValue != isEnabled else { return }
             UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
             if newValue {
-                reindexAll()
+                if didBootstrap { reindexAll() } else { bootstrap() }
             } else {
+                bootstrapTask?.cancel()
+                bootstrapTask = nil
+                didBootstrap = false
                 deleteAll()
             }
         }
     }
 
     public func bootstrap() {
-        guard isEnabled else { return }
+        guard isEnabled, !didBootstrap else { return }
+        didBootstrap = true
         reindexAll()
-        Task { @MainActor [weak self] in
+        bootstrapTask = Task { @MainActor [weak self] in
             _ = try? await PTCustomRouteManager.shared.loadRoadbooks()
-            self?.scheduleReindex()
+            guard !Task.isCancelled, let self, self.isEnabled else { return }
+            self.bootstrapTask = nil
+            self.scheduleReindex()
         }
     }
 
@@ -299,37 +312,54 @@ public final class PTMotoSpotlightIndexer: NSObject {
     }
 
     private func reindexAll(generation: Int) {
-        guard isEnabled, CSSearchableIndex.isIndexingAvailable() else { return }
-        let items = makeItems()
-        let searchableIndex = index
-        searchableIndex.deleteSearchableItems(withDomainIdentifiers: [PTMotoSpotlightIdentifier.domain]) { [weak self] error in
-            let errorDescription = error?.localizedDescription
-            Task { @MainActor [weak self] in
-                guard let self, self.isEnabled, generation == self.reindexGeneration else { return }
-                if let errorDescription {
-                    PTNSLogConsole("⚠️ [Spotlight] 清理旧索引失败: \(errorDescription)")
-                    return
+        guard isEnabled, generation == reindexGeneration else { return }
+        enqueueIndexIntent(IndexIntent(generation: generation, rebuild: true))
+    }
+
+    public func deleteAll() {
+        reindexGeneration &+= 1
+        reindexTask?.cancel()
+        reindexTask = nil
+        enqueueIndexIntent(IndexIntent(generation: reindexGeneration, rebuild: false))
+    }
+
+    // CoreSpotlight does not expose cancellation of an already submitted
+    // index operation. Keep one worker until the OS acknowledges it, then
+    // apply the newest intent. A disable/purge cannot be overtaken by a late
+    // write from a preceding rebuild.
+    private func enqueueIndexIntent(_ intent: IndexIntent) {
+        pendingIntent = intent
+        guard indexTask == nil else { return }
+        indexTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.indexTask = nil }
+            while let next = self.pendingIntent {
+                self.pendingIntent = nil
+                guard CSSearchableIndex.isIndexingAvailable() else { continue }
+                let error = await self.deleteDomain()
+                if error {
+                    PTLogger.warning("Spotlight domain cleanup failed", category: .init(rawValue: "spotlight"))
+                    continue
                 }
-                guard !items.isEmpty else { return }
+                guard next.rebuild, self.isEnabled,
+                      next.generation == self.reindexGeneration else { continue }
+                let items = self.makeItems()
+                guard !items.isEmpty else { continue }
                 do {
-                    try await searchableIndex.indexSearchableItems(items)
+                    try await self.index.indexSearchableItems(items)
                 } catch {
-                    guard self.isEnabled, generation == self.reindexGeneration else { return }
-                    PTNSLogConsole("⚠️ [Spotlight] 写入索引失败: \(error.localizedDescription)")
+                    PTLogger.warning("Spotlight index write failed", category: .init(rawValue: "spotlight"))
                 }
+                // Do not release this worker between submission and completion.
+                // A pending purge/rebuild runs next even if the OS call was late.
             }
         }
     }
 
-    public func deleteAll() {
-        guard CSSearchableIndex.isIndexingAvailable() else { return }
-        index.deleteSearchableItems(withDomainIdentifiers: [PTMotoSpotlightIdentifier.domain]) { [weak self] error in
-            let errorDescription = error?.localizedDescription
-            Task { @MainActor [weak self] in
-                guard let self, !self.isEnabled else { return }
-                if let errorDescription {
-                    PTNSLogConsole("⚠️ [Spotlight] 删除索引失败: \(errorDescription)")
-                }
+    private func deleteDomain() async -> Bool {
+        await withCheckedContinuation { continuation in
+            index.deleteSearchableItems(withDomainIdentifiers: [PTMotoSpotlightIdentifier.domain]) { error in
+                continuation.resume(returning: error != nil)
             }
         }
     }
