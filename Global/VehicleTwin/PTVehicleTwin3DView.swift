@@ -29,6 +29,9 @@ final class PTXP400Twin3DView: UIView {
     private var currentSnapshot = PTVehicleTwinSnapshot.empty
     private var lastSnapshotDate: Date?
     private var wheelRotation: Float = 0
+    private var isPresentationActive = true
+    private var renderedLampStates: [ObjectIdentifier: Bool] = [:]
+    private var renderedTheme: PTDashboardThemeTokens?
     private(set) var cameraPreset: PTVehicleTwin3DCameraPreset = .follow
     private(set) var fallbackReason: PTVehicleTwin3DFallbackReason?
     private(set) var isRendererAvailable = false
@@ -58,7 +61,10 @@ final class PTXP400Twin3DView: UIView {
         case .xp400, .xp400GT:
             activeConfiguration = .xp400
         }
+        guard sceneView.scene == nil || !isRendererAvailable || self.configuration != activeConfiguration else { return }
         self.configuration = activeConfiguration
+        renderedLampStates.removeAll()
+        renderedTheme = nil
         let asset = PTVehicleTwin3DAssetFactory.makeScene(configuration: activeConfiguration)
         sceneView.scene = asset.scene
         nodeReferences = asset.nodes
@@ -69,11 +75,18 @@ final class PTXP400Twin3DView: UIView {
         update(snapshot: currentSnapshot, animated: false)
     }
 
+    func setPresentationActive(_ active: Bool) {
+        guard isPresentationActive != active else { return }
+        isPresentationActive = active
+        lastSnapshotDate = nil
+        if !active { sceneView.isPlaying = false }
+    }
+
     func update(snapshot: PTVehicleTwinSnapshot, animated: Bool = true) {
         currentSnapshot = snapshot
         refreshFallbackState()
 
-        guard isRendererAvailable, let nodeReferences else { return }
+        guard isPresentationActive, isRendererAvailable, fallbackReason == nil, let nodeReferences else { return }
 
         let duration: CFTimeInterval = UIAccessibility.isReduceMotionEnabled || !animated ? 0 : 0.12
         SCNTransaction.begin()
@@ -137,6 +150,8 @@ final class PTXP400Twin3DView: UIView {
     // ES: El tema solo cambia el fondo de SceneKit, el tinte ambiental y la decoración de la tarjeta.
     // 中文：主题只改变 SceneKit 背景、环境光色调和信息卡装饰。
     func applyDashboardTheme(_ tokens: PTDashboardThemeTokens) {
+        guard renderedTheme != tokens else { return }
+        renderedTheme = tokens
         let opacity = CGFloat(tokens.decorationOpacity)
         backgroundColor = tokens.backgroundColor
         sceneView.backgroundColor = tokens.backgroundColor
@@ -275,8 +290,12 @@ final class PTXP400Twin3DView: UIView {
     }
 
     private func updateLamp(_ node: SCNNode, isOn: Bool, color: UIColor, snapshot: PTVehicleTwinSnapshot) {
-        node.opacity = isOn ? CGFloat(opacity(for: snapshot.freshness)) : 0.22
-        guard let material = node.geometry?.firstMaterial else { return }
+        let targetOpacity = isOn ? CGFloat(opacity(for: snapshot.freshness)) : 0.22
+        if node.opacity != targetOpacity { node.opacity = targetOpacity }
+        let identity = ObjectIdentifier(node)
+        guard renderedLampStates[identity] != isOn,
+              let material = node.geometry?.firstMaterial else { return }
+        renderedLampStates[identity] = isOn
         material.emission.contents = isOn ? color : UIColor.clear
         material.diffuse.contents = isOn ? color : color.withAlphaComponent(0.32)
     }
@@ -284,27 +303,33 @@ final class PTXP400Twin3DView: UIView {
     private func updateState(snapshot: PTVehicleTwinSnapshot, nodes: PTVehicleTwin3DNodeReferences) {
         let rpm = snapshot.rpm?.value ?? 0
         let rpmRatio = Float(max(0, min(1, rpm / 12_000)))
-        rpmProgress.setProgress(rpmRatio, animated: !UIAccessibility.isReduceMotionEnabled)
+        if rpmProgress.progress != rpmRatio {
+            rpmProgress.setProgress(rpmRatio, animated: !UIAccessibility.isReduceMotionEnabled)
+        }
         nodes.rpmIndicator.opacity = CGFloat(0.24 + (0.76 * rpmRatio)) * CGFloat(opacity(for: snapshot.freshness))
 
         let kickstandDown = snapshot.kickstandDown?.value == true
         nodes.kickstand.eulerAngles.z = kickstandDown ? -0.35 : -0.04
         nodes.kickstand.opacity = snapshot.kickstandDown == nil ? 0.22 : CGFloat(opacity(for: snapshot.freshness))
 
-        speedLabel.text = metricText(snapshot.speedKmh) { value in
+        let speedText = metricText(snapshot.speedKmh) { value in
             String(format: "%.1f %@", PTDashboardConfig.shared.appShowMileage(value), PTDashboardConfig.shared.appShowUniLabel)
         }
-        fuelLabel.text = metricText(snapshot.fuelPercent) { value in
+        if speedLabel.text != speedText { speedLabel.text = speedText }
+        let fuelText = metricText(snapshot.fuelPercent) { value in
             String(format: "%.0f%%", value)
         }
-        voltageLabel.text = metricText(snapshot.voltage) { value in
+        if fuelLabel.text != fuelText { fuelLabel.text = fuelText }
+        let voltageText = metricText(snapshot.voltage) { value in
             String(format: "%.2f V", value)
         }
-        stateLabel.text = [
+        if voltageLabel.text != voltageText { voltageLabel.text = voltageText }
+        let stateTextValue = [
             stateText(snapshot.engineState?.value.rawValue),
             "TCS \(stateText(snapshot.tcsState?.value.rawValue))",
             "ABS \(stateText(snapshot.absState?.value.rawValue))"
         ].joined(separator: " · ")
+        if stateLabel.text != stateTextValue { stateLabel.text = stateTextValue }
         overlay.alpha = CGFloat(opacity(for: snapshot.freshness))
     }
 

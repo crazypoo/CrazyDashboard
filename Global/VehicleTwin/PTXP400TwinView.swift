@@ -44,6 +44,7 @@ final class PTXP400TwinView: UIView {
     private var lastSnapshotDate: Date?
     private var configuration = PTVehicleTwinConfiguration.xp400
     private var usesXP400Assets = false
+    private var lastGeometryBounds: CGRect?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -73,8 +74,11 @@ final class PTXP400TwinView: UIView {
         // EN: Build 76 uses the verified XP400 asset set for both 2D and 3D surfaces.
         // ES: Build 76 usa el conjunto de recursos XP400 verificado para las superficies 2D y 3D.
         // 中文：Build 76 的 2D 和 3D 页面统一使用已验证的 XP400 素材集。
-        self.configuration = configuration.model == .xp400 ? configuration : .xp400
+        let next = configuration.model == .xp400 ? configuration : .xp400
+        guard self.configuration != next else { return }
+        self.configuration = next
         loadXP400Assets()
+        lastGeometryBounds = nil
         setNeedsLayout()
     }
 
@@ -93,7 +97,7 @@ final class PTXP400TwinView: UIView {
     func update(snapshot: PTVehicleTwinSnapshot, animated: Bool = true) {
         currentSnapshot = snapshot
         updateWheelRotation(snapshot: snapshot)
-        if animated {
+        if animated && !UIAccessibility.isReduceMotionEnabled {
             UIView.animate(
                 withDuration: 0.12,
                 delay: 0,
@@ -336,6 +340,8 @@ final class PTXP400TwinView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard lastGeometryBounds != bounds else { return }
+        lastGeometryBounds = bounds
         let canvasFrame = xp400AssetCanvasFrame()
         xp400ShadowImageView.frame = canvasFrame
         xp400AssetContainer.bounds = CGRect(origin: .zero, size: canvasFrame.size)

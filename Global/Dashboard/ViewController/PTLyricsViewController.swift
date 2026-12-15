@@ -28,6 +28,8 @@ final class PTLyricsViewController: PTMotoBaseViewController {
     private var lyricLabels: [UILabel] = []
     private var playbackTimer: Timer?
     private var activeLineIndex = -1
+    private var observingPlayback = false
+    private var hasStyledLyrics = false
 
     var isFullLyricsAllowed: (() -> Bool)?
 
@@ -46,6 +48,11 @@ final class PTLyricsViewController: PTMotoBaseViewController {
         super.viewDidLoad()
         setupUI()
         populateLyrics()
+    }
+
+    private func beginPlaybackObservation() {
+        guard !observingPlayback else { return }
+        observingPlayback = true
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(nowPlayingItemDidChange),
@@ -55,12 +62,20 @@ final class PTLyricsViewController: PTMotoBaseViewController {
         musicPlayer.beginGeneratingPlaybackNotifications()
     }
 
+    private func endPlaybackObservation() {
+        guard observingPlayback else { return }
+        observingPlayback = false
+        NotificationCenter.default.removeObserver(self, name: .MPMusicPlayerControllerNowPlayingItemDidChange, object: musicPlayer)
+        musicPlayer.endGeneratingPlaybackNotifications()
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         guard isFullLyricsAllowed?() ?? false else {
             dismiss(animated: true)
             return
         }
+        beginPlaybackObservation()
         startPlaybackTimer()
         updateActiveLine()
     }
@@ -68,6 +83,7 @@ final class PTLyricsViewController: PTMotoBaseViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         stopPlaybackTimer()
+        endPlaybackObservation()
     }
 
     private func setupUI() {
@@ -199,13 +215,12 @@ final class PTLyricsViewController: PTMotoBaseViewController {
 
     private func startPlaybackTimer() {
         stopPlaybackTimer()
-        let timer = Timer(
-            timeInterval: 0.5,
-            target: self,
-            selector: #selector(playbackTimerFired(_:)),
-            userInfo: nil,
-            repeats: true
-        )
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                self.playbackTimerFired(timer)
+            }
+        }
         playbackTimer = timer
         RunLoop.main.add(timer, forMode: .common)
     }
@@ -215,6 +230,8 @@ final class PTLyricsViewController: PTMotoBaseViewController {
     // 中文：UIKit 会在主运行循环中调用定时器，保持页面状态的主线程隔离。
     @objc private func playbackTimerFired(_ timer: Timer) {
         guard isFullLyricsAllowed?() ?? false else {
+            stopPlaybackTimer()
+            endPlaybackObservation()
             dismiss(animated: true)
             return
         }
@@ -234,11 +251,15 @@ final class PTLyricsViewController: PTMotoBaseViewController {
             guard let startTime = $0.startTime else { return false }
             return startTime <= currentTime
         } ?? -1
-        guard newIndex != activeLineIndex else { return }
+        guard !hasStyledLyrics || newIndex != activeLineIndex else { return }
+        let previousIndex = activeLineIndex
         activeLineIndex = newIndex
+        let indices = hasStyledLyrics ? Array(Set([previousIndex, newIndex])) : Array(lyricLabels.indices)
+        hasStyledLyrics = true
 
         UIView.performWithoutAnimation {
-            for (index, label) in lyricLabels.enumerated() {
+            for index in indices where lyricLabels.indices.contains(index) {
+                let label = lyricLabels[index]
                 let isActive = index == newIndex
                 label.textColor = isActive ? PTDashboardConfig.shared.appMainColor : UIColor.white.withAlphaComponent(0.62)
                 label.font = .systemFont(ofSize: isActive ? 21 : 18, weight: isActive ? .bold : .regular)
@@ -251,7 +272,7 @@ final class PTLyricsViewController: PTMotoBaseViewController {
         let rect = label.convert(label.bounds, to: scrollView)
         let targetY = max(0, rect.midY - scrollView.bounds.height / 2)
         let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
-        scrollView.setContentOffset(CGPoint(x: 0, y: min(targetY, maxY)), animated: true)
+        scrollView.setContentOffset(CGPoint(x: 0, y: min(targetY, maxY)), animated: !UIAccessibility.isReduceMotionEnabled)
     }
 
     @objc private func nowPlayingItemDidChange() {

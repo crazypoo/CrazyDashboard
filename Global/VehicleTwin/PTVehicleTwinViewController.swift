@@ -24,6 +24,9 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private let displayModeControl = UISegmentedControl()
     private let cameraControl = UISegmentedControl()
     private let metricsStack = UIStackView()
+    private var metricLabels: [String: (title: UILabel, value: UILabel)] = [:]
+    private var isPresentingTwin = false
+    private var roadImpactHideTask: Task<Void, Never>?
     private let healthSummaryLabel = UILabel()
     private let roadSurfaceLabel = UILabel()
     private let intelligenceSummaryLabel = UILabel()
@@ -40,8 +43,8 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         let view = PTBaseButton(type:.custom)
         view.setImage(UIImage(.stop.fill).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            self.stopReplayTapped()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.stopReplayTapped()
         })
         return view
     }()
@@ -50,8 +53,8 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         let view = PTBaseButton(type:.custom)
         view.setImage(UIImage(.square.andArrowDownFill).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            self.importTraceTapped()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.importTraceTapped()
         })
         return view
     }()
@@ -108,13 +111,21 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         dashboardThemeEngine.acquire(owner: dashboardEngineOwner)
         applyDashboardContext(dashboardContextEngine.snapshot)
         applyDashboardTheme(dashboardThemeEngine.tokens)
+        isPresentingTwin = true
         store.start()
         store.refresh()
+        render(store.snapshot)
         setCustomRightButtons(buttons: [importButton,stopButton], buttonSpacing: CGFloat.GlobalItemSpacing)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        isPresentingTwin = false
+        twin3DView.setPresentationActive(false)
+        roadImpactHideTask?.cancel()
+        roadImpactHideTask = nil
+        roadSurfaceImpactID = nil
+        roadSurfaceLabel.isHidden = true
         dashboardContextEngine.release(owner: dashboardEngineOwner)
         dashboardThemeEngine.release(owner: dashboardEngineOwner)
         store.stop()
@@ -175,11 +186,10 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         modeHintLabel.textColor = .systemOrange
         modeHintLabel.numberOfLines = 2
 
-        twin2DView.configure(.xp400)
         twin2DView.backgroundColor = UIColor(white: 0.08, alpha: 1)
         twin2DView.layer.cornerRadius = 18
 
-        twin3DView.configure(.xp400)
+        twin3DView.setPresentationActive(false)
         twin3DView.onFallbackSuggested = { [weak self] reason in
             self?.modeHintLabel.text = PTVehicleTwinCopy.text(reason.localizationKey)
         }
@@ -338,15 +348,17 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     // ES: Muestra brevemente el último impacto de carretera de solo lectura sin abrir comandos del vehículo.
     // 中文：短暂显示最新的只读道路冲击提示，不会打开任何车辆指令通道。
     @objc private func roadSurfaceImpactDidDetect(_ notification: Notification) {
-        guard let segment = notification.userInfo?["segment"] as? PTRoadSurfaceSegment else { return }
+        guard isPresentingTwin, let segment = notification.userInfo?["segment"] as? PTRoadSurfaceSegment else { return }
+        roadImpactHideTask?.cancel()
         roadSurfaceImpactID = segment.id
         roadSurfaceLabel.text = "\(PTDashboardConfig.languageFunc(text: "road_surface_impact")) · \(String(format: "%.2f G", segment.maxVerticalImpactG))"
         roadSurfaceLabel.isHidden = false
         let expectedID = segment.id
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            guard let self, self.roadSurfaceImpactID == expectedID else { return }
+        roadImpactHideTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            guard let self, self.isPresentingTwin, self.roadSurfaceImpactID == expectedID else { return }
             self.roadSurfaceLabel.isHidden = true
+            self.roadImpactHideTask = nil
         }
     }
 
@@ -402,10 +414,8 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
 
     private func render(_ snapshot: PTVehicleTwinSnapshot) {
         currentSnapshot = snapshot
+        guard isPresentingTwin else { return }
         twin3DView.refreshFallbackState()
-        if selectedMode != .twoD, !twin3DView.shouldFallbackTo2D {
-            twin3DView.update(snapshot: snapshot)
-        }
 
         let effectiveMode: PTVehicleTwinDisplayMode = selectedMode == .twoD || twin3DView.shouldFallbackTo2D
             ? .twoD
@@ -413,7 +423,10 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         if effectiveMode == .threeD {
             twin3DView.isHidden = false
             twin2DView.isHidden = true
+            twin3DView.setPresentationActive(true)
+            twin3DView.update(snapshot: snapshot)
         } else {
+            twin3DView.setPresentationActive(false)
             twin3DView.isHidden = true
             twin2DView.isHidden = false
             twin2DView.update(snapshot: snapshot)
@@ -435,8 +448,10 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         let obd = snapshot.obdConnected
             ? "OBD " + PTDashboardConfig.languageFunc(text: "connect_success")
             : "OBD " + PTDashboardConfig.languageFunc(text: "ride_not_available")
-        statusLabel.text = "\(dashboard) · \(obd)"
-        freshnessLabel.text = "\(PTDashboardConfig.languageFunc(text: "State")): \(freshnessText(snapshot.freshness))"
+        let status = "\(dashboard) · \(obd)"
+        if statusLabel.text != status { statusLabel.text = status }
+        let freshness = "\(PTDashboardConfig.languageFunc(text: "State")): \(freshnessText(snapshot.freshness))"
+        if freshnessLabel.text != freshness { freshnessLabel.text = freshness }
         rebuildMetricRows(snapshot: snapshot)
         refreshHealthSummary()
         refreshVehicleIntelligenceSummary()
@@ -565,49 +580,51 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
 
     private func rebuildMetricRows(snapshot: PTVehicleTwinSnapshot? = nil) {
         let snapshot = snapshot ?? .empty
-        metricsStack.arrangedSubviews.forEach { view in
-            metricsStack.removeArrangedSubview(view)
-            view.removeFromSuperview()
-        }
-        metricsStack.addArrangedSubview(metricRow(
+        updateMetricRow(
             title: "Speed",
             value: metricText(snapshot.speedKmh) { value in
                 "\(String(format: "%.1f", PTDashboardConfig.shared.appShowMileage(value))) \(PTDashboardConfig.shared.appShowUniLabel)"
             }
-        ))
-        metricsStack.addArrangedSubview(metricRow(
+        )
+        updateMetricRow(
             title: "RPM",
             value: metricText(snapshot.rpm) { value in "\(String(format: "%.0f", value)) \(RPMUnit)" }
-        ))
-        metricsStack.addArrangedSubview(metricRow(
+        )
+        updateMetricRow(
             title: "Fuel",
             value: metricText(snapshot.fuelPercent) { value in "\(String(format: "%.0f", value))%" }
-        ))
-        metricsStack.addArrangedSubview(metricRow(
+        )
+        updateMetricRow(
             title: "Voltage",
             value: metricText(snapshot.voltage) { value in "\(String(format: "%.2f", value)) V" }
-        ))
-        metricsStack.addArrangedSubview(metricRow(
+        )
+        updateMetricRow(
             title: "Engine",
             value: statusText(snapshot.engineState?.value.rawValue)
-        ))
-        metricsStack.addArrangedSubview(metricRow(
+        )
+        updateMetricRow(
             title: "TCS / ABS",
             value: "\(statusText(snapshot.tcsState?.value.rawValue)) / \(statusText(snapshot.absState?.value.rawValue))"
-        ))
-        metricsStack.addArrangedSubview(metricRow(
+        )
+        updateMetricRow(
             title: "Motion",
             value: motionText(snapshot)
-        ))
-        metricsStack.addArrangedSubview(metricRow(
+        )
+        updateMetricRow(
             title: "Stand / Light",
             value: "\(standText(snapshot.kickstandDown?.value)) / \(lightText(snapshot))"
-        ))
+        )
     }
 
-    private func metricRow(title: String, value: String) -> UIView {
+    private func updateMetricRow(title: String, value: String) {
+        let localizedTitle = PTDashboardConfig.languageFunc(text: title)
+        if let labels = metricLabels[title] {
+            if labels.title.text != localizedTitle { labels.title.text = localizedTitle }
+            if labels.value.text != value { labels.value.text = value }
+            return
+        }
         let titleLabel = UILabel()
-        titleLabel.text = PTDashboardConfig.languageFunc(text: title)
+        titleLabel.text = localizedTitle
         titleLabel.textColor = .lightGray
         titleLabel.font = .appfont(size: 13)
         let valueLabel = UILabel()
@@ -626,7 +643,8 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         row.layer.cornerRadius = 10
         valueLabel.setContentHuggingPriority(.required, for: .horizontal)
         valueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
-        return row
+        metricLabels[title] = (titleLabel, valueLabel)
+        metricsStack.addArrangedSubview(row)
     }
 
     private func metricText<Value>(_ metric: PTVehicleTwinMetric<Value>?, transform: (Value) -> String) -> String {

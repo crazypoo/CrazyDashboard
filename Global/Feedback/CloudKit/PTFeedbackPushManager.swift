@@ -17,6 +17,7 @@ extension Notification.Name {
 final class PTFeedbackPushManager {
     static let shared = PTFeedbackPushManager()
     private init() {}
+    private var foregroundRefreshTask: Task<Void, Never>?
 
     func registerForRemoteNotifications() {
         UIApplication.shared.registerForRemoteNotifications()
@@ -39,10 +40,19 @@ final class PTFeedbackPushManager {
     }
 
     func refreshOnForeground() async {
-        _ = await PTFeedbackNotificationCoordinator.shared.refresh(
-            trigger: .foreground
-        )
-        await PTCommunityPushCoordinator.shared.refreshOnForeground()
-        await PTFeedbackAttachmentManager.shared.flushPendingUploads()
+        // Several iPhone scenes can activate together. Share one app-level reconciliation,
+        // without coupling an existing consented upload to any particular UI scene.
+        if let task = foregroundRefreshTask {
+            await task.value
+            return
+        }
+        let task = Task { @MainActor in
+            _ = await PTFeedbackNotificationCoordinator.shared.refresh(trigger: .foreground)
+            await PTCommunityPushCoordinator.shared.refreshOnForeground()
+            await PTFeedbackAttachmentManager.shared.flushPendingUploads()
+        }
+        foregroundRefreshTask = task
+        await task.value
+        foregroundRefreshTask = nil
     }
 }

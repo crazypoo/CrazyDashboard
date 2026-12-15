@@ -161,3 +161,11 @@ Scope = code changes and static checks only. No Xcode build or UIKit XCTest has 
 | CD-MODERN-118 | PENDING |
 | CD-MODERN-119 | PENDING |
 | CD-MODERN-120 | PARTIAL |
+
+## Continuation batch A
+
+- 029: foreground feedback reconciliation is single-flight across scenes; scene-specific update presentation retains the previous generation guard.
+- 033: existing PTools adaptive tab bar receives updated title/icon metadata via the parent configure API, while retaining five cached navigation controllers and restoring the selected index. Native/custom appearance and small-screen checks pending. No new drag/fluid defaults.
+- 043, 051–055: Twin metric labels and rows are reused; eliminate duplicate XP400 asset configuration; offscreen 3D presentation gate, clock reset, material/label differential updates, static 2D geometry invalidation on bounds/configuration change. Preserve renderer source and warning semantics. SceneKit and visual validation pending.
+- 080, 103: lyric playback observation balanced to visibility; weak timer callback, only previous/current line restyled after initial render, Reduce Motion respected. Permission/track-change regression pending.
+- 091: feedback coordinator already layered; only app-level refresh coalescing changed, consent, CloudKit and upload interfaces unchanged.

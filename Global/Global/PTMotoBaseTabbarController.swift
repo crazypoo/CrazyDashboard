@@ -77,11 +77,9 @@ class PTMotoBaseTabbarController: PTBaseTabBarViewController {
         
         NotificationCenter.default.addObserver(self, selector: #selector(dashBoardReload), name: MotorcycleDashBoardChange, object: nil)
         
-        pt_observerLanguage {
-            if self.vcLoaded {
-                PTAppBaseConfig.share.tabSelectedColor = PTDashboardConfig.shared.appMainColor
-                self.setCenter(items: self.tabbarItems())
-            }
+        pt_observerLanguage { [weak self] in
+            guard let self, self.vcLoaded else { return }
+            self.refreshTabMetadata()
         }
         vcLoaded = true
     }
@@ -96,8 +94,17 @@ class PTMotoBaseTabbarController: PTBaseTabBarViewController {
         ptCustomBar.setup(configs: items,layoutStyle: .normal)
     }
     
-    @objc func dashBoardReload() {
+    private func refreshTabMetadata() {
         PTAppBaseConfig.share.tabSelectedColor = PTDashboardConfig.shared.appMainColor
-        ptCustomBar.setup(configs: tabbarItems())
+        let previousIndex = selectedIndex
+        // Refresh both the adaptive system metadata and the custom bar, not just its visuals.
+        configure(items: tabbarItems())
+        if let viewControllers, viewControllers.indices.contains(previousIndex) {
+            selectedIndex = previousIndex
+        }
+    }
+
+    @objc func dashBoardReload() {
+        refreshTabMetadata()
     }
 }
