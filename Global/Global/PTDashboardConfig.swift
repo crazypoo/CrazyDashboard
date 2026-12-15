@@ -28,6 +28,26 @@ extension CGFloat {
 }
 
 extension PTProgressHUD {
+    // Ordinary UI feedback belongs to an attached owner; never fall back
+    // to another scene. Keep the legacy callback API for frozen callers.
+    @MainActor
+    class func show(text: String, in owner: UIView, delay: TimeInterval = 1.5) {
+        guard let window = owner.window, let scene = PTSceneContext.windowScene(for: owner),
+              scene.session.role == .windowApplication,
+              scene.activationState == .foregroundActive,
+              !owner.isHidden, !window.isHidden else { return }
+        let hud = PTProgressHUD.show(addedTo: owner)
+        hud.titleFont = .appfont(size: 14)
+        hud.title = text
+        hud.titleColor = .white
+        hud.mode = .text
+        hud.dimBackground = false
+        hud.blurEffectStyle = .dark
+        hud.bezelColor = .black.withAlphaComponent(0.6)
+        let duration = delay.isFinite ? min(max(delay, 0.1), 10) : 1.5
+        hud.hide(animated: !UIAccessibility.isReduceMotionEnabled, afterDelay: duration)
+    }
+
     class func show(text:String,delay: TimeInterval = 1.5,showedFinish:PTActionTask? = nil) {
         let hud = PTProgressHUD.showOnWindow()
         hud?.titleFont = .appfont(size: 14)
