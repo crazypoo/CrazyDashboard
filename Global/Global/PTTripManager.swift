@@ -473,6 +473,8 @@ public class PTTripManager: NSObject {
     private var blackBoxRecoveryTask: Task<Void, Never>?
 
     private var historyWriteRevision: Int64 = 0
+    private var historyCloudTask: Task<Void, Never>?
+    private var pendingHistoryCloudRevision: Int64?
     private var historyClearGeneration: UInt64 = 0
     private var historyLoadTask: Task<Void, Never>?
     private var historyHasLoaded = false
@@ -815,32 +817,8 @@ public class PTTripManager: NSObject {
                     self.lastPersistenceError = self.lastHistoryCloudError
                 }
                 guard !isInitialLoad else { return }
-                for attempt in 0...1 {
-                    if attempt > 0 { try await Task.sleep(for: .seconds(2)) }
-                    let isCurrent = await MainActor.run { [weak self] in self?.historyWriteRevision == revision }
-                    guard isCurrent else { return }
-                    let reconciled = try await PTDataPersistenceActor.shared.reconcileCloudRevision(
-                        fileName: fileName, revision: revision
-                    ) { local, remote in
-                        let current = try Self.decodeHistory(local)
-                        guard let remote else { return local }
-                        let cloud = try Self.decodeHistory(remote)
-                        return try Self.encodeHistory(Self.mergeHistory(local: current, remote: cloud) ?? current)
-                    }
-                    guard !reconciled.result.didSkipStaleWrite else { return }
-                    let merged = try reconciled.mergedData.map { try Self.decodeHistory($0) }
-                    await MainActor.run { [weak self] in
-                        guard let self, self.historyWriteRevision == revision else { return }
-                        self.lastHistoryCloudError = reconciled.result.cloudErrorDescription
-                        self.lastPersistenceError = reconciled.result.cloudErrorDescription
-                        if let merged {
-                            self.historyDeletedTripIDs = merged.deletedTripIDs
-                            self.historyClearedAt = merged.clearedAt
-                            self.tripHistory = merged.trips
-                            NotificationCenter.default.post(name: MotorcycleTripHistoryLoaded, object: self)
-                        }
-                    }
-                    if reconciled.result.cloudErrorDescription == nil { break }
+                await MainActor.run { [weak self] in
+                    self?.enqueueHistoryCloudSync(revision: revision)
                 }
             } catch {
                 await MainActor.run { [weak self] in
@@ -853,6 +831,62 @@ public class PTTripManager: NSObject {
         }
     }
     
+    // Critical end-of-ride/delete/clear mutations still write local data
+    // immediately. Only the ordinary cloud publication is latest-slot single-flight.
+    private func enqueueHistoryCloudSync(revision: Int64) {
+        guard historyWriteRevision == revision else { return }
+        pendingHistoryCloudRevision = revision
+        guard historyCloudTask == nil else { return }
+        historyCloudTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.historyCloudTask = nil }
+            while !Task.isCancelled, let revision = self.pendingHistoryCloudRevision {
+                self.pendingHistoryCloudRevision = nil
+                await self.syncHistoryCloud(revision: revision)
+            }
+        }
+    }
+
+    private func syncHistoryCloud(revision: Int64) async {
+        let fileName = historyFileName
+        for attempt in 0...1 {
+            do {
+                guard historyWriteRevision == revision, !Task.isCancelled else { return }
+                if attempt > 0 { try await Task.sleep(for: .seconds(2)) }
+                guard historyWriteRevision == revision, !Task.isCancelled else { return }
+                let reconciled = try await PTDataPersistenceActor.shared.reconcileCloudRevision(
+                    fileName: fileName, revision: revision
+                ) { local, remote in
+                    let current = try Self.decodeHistory(local)
+                    guard let remote else { return local }
+                    let cloud = try Self.decodeHistory(remote)
+                    return try Self.encodeHistory(Self.mergeHistory(local: current, remote: cloud) ?? current)
+                }
+                guard !reconciled.result.didSkipStaleWrite, historyWriteRevision == revision else { return }
+                let merged: PTTripHistorySnapshot?
+                if let data = reconciled.mergedData {
+                    merged = try await Task.detached(priority: .utility) {
+                        try Self.decodeHistory(data)
+                    }.value
+                } else { merged = nil }
+                guard historyWriteRevision == revision, !Task.isCancelled else { return }
+                lastHistoryCloudError = reconciled.result.cloudErrorDescription
+                lastPersistenceError = lastHistoryLocalError ?? lastHistoryCloudError
+                if let merged {
+                    historyDeletedTripIDs = merged.deletedTripIDs
+                    historyClearedAt = merged.clearedAt
+                    tripHistory = merged.trips
+                    NotificationCenter.default.post(name: MotorcycleTripHistoryLoaded, object: self)
+                }
+                if reconciled.result.cloudErrorDescription == nil { return }
+            } catch {
+                guard historyWriteRevision == revision, !Task.isCancelled else { return }
+                lastHistoryCloudError = error.localizedDescription
+                lastPersistenceError = lastHistoryLocalError ?? lastHistoryCloudError
+            }
+        }
+    }
+
     /// 提供给外部：清空所有历史记录 (可绑定到 UI 上的"清空记录"按钮)
     public func clearAllTrips() {
         markHistoryMutation()

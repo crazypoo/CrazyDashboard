@@ -247,7 +247,8 @@ public actor PTDataPersistenceActor {
                   localMutationGeneration[name, default: 0] == generation else { return (stale(), nil) }
             // An unavailable or unreadable remote is not an empty document.
             return (.init(fileName: name, localURL: localURL, didWriteLocal: true,
-                          didWriteCloud: false, cloudErrorDescription: error.localizedDescription), nil)
+                          didWriteCloud: false, cloudErrorDescription: error.localizedDescription),
+                    try? Data(contentsOf: localURL))
         }
         try Task.checkCancellation()
         guard committedRevisionByFileName[name] == revision,
@@ -258,7 +259,7 @@ public actor PTDataPersistenceActor {
             combined = try merge(local, remote)
         } catch {
             return (.init(fileName: name, localURL: localURL, didWriteLocal: true,
-                          didWriteCloud: false, cloudErrorDescription: error.localizedDescription), nil)
+                          didWriteCloud: false, cloudErrorDescription: error.localizedDescription), local)
         }
         if combined != local {
             _ = try writeData(combined, fileName: name, revision: revision, syncToICloud: false)
