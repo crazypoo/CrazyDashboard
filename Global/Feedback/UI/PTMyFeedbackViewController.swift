@@ -33,8 +33,11 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
     }
     private var refreshTask: Task<Void, Never>?
     private var generation: UInt64 = 0
-    private var didLoadLocal = false
-    private let loadingIndicator = UIActivityIndicatorView(style: .medium)
+    private var visible = false
+    private var didFinishRefresh = false
+    private var didFailRefresh = false
+    private var renderedLanguage: String?
+    private let stateView = PTOrdinaryContentStateView(plainAction: true)
 
     private lazy var tableView: UITableView = {
         let view = UITableView(
@@ -61,20 +64,6 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
         return view
     }()
 
-    private lazy var emptyLabel: UILabel = {
-        let view = UILabel()
-        view.numberOfLines = 0
-        view.textAlignment = .center
-        view.textColor = .secondaryLabel
-        view.font = .preferredFont(forTextStyle: .body)
-        view.adjustsFontForContentSizeCategory = true
-        view.text = PTFeedbackPresentation.text(
-            "feedback_empty",
-            fallback: "还没有提交过反馈"
-        )
-        return view
-    }()
-
     override func viewDidLoad() {
         super.viewDidLoad()
 
@@ -83,11 +72,9 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
             fallback: "我的反馈"
         )
         
-        view.addSubviews([
-            tableView,
-            emptyLabel,
-            loadingIndicator
-        ])
+        view.addSubview(tableView)
+        tableView.backgroundView = stateView
+        stateView.onRetry = { [weak self] in self?.refreshRequested() }
 
         _ = dataSource
         var initial = NSDiffableDataSourceSnapshot<Int, UUID>()
@@ -99,15 +86,7 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
             make.left.right.bottom.equalToSuperview()
         }
 
-        emptyLabel.snp.makeConstraints { make in
-            make.center.equalToSuperview()
-            make.left.right.equalToSuperview().inset(40)
-        }
-
-        loadingIndicator.snp.makeConstraints { $0.center.equalToSuperview() }
-        emptyLabel.isHidden = true
-        emptyLabel.isUserInteractionEnabled = false
-        loadingIndicator.accessibilityLabel = PTFeedbackPresentation.text("alert_loading", fallback: "Loading")
+        renderState()
     }
 
     override func viewDidLayoutSubviews() {
@@ -121,73 +100,81 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        visible = true
         refreshRequested()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        visible = false
         generation &+= 1
         refreshTask?.cancel()
         refreshTask = nil
-        loadingIndicator.stopAnimating()
+        stateView.render(message: nil, showsRetry: false, showsLoading: false)
         tableView.refreshControl?.endRefreshing()
     }
 
+    deinit { refreshTask?.cancel() }
+
     @objc
     private func refreshRequested() {
-        guard refreshTask == nil else {
-            tableView.refreshControl?.endRefreshing()
-            return
-        }
+        guard visible else { tableView.refreshControl?.endRefreshing(); return }
+        guard refreshTask == nil else { return }
         generation &+= 1
         let revision = generation
-        if records.isEmpty && !didLoadLocal {
-            emptyLabel.isHidden = true
-            loadingIndicator.startAnimating()
-        }
+        didFailRefresh = false
         refreshTask = Task { @MainActor [weak self] in
             let local = try? await PTFeedbackManager.shared.feedbackRecords()
-            guard let self, !Task.isCancelled, self.generation == revision else { return }
-            if let local {
-                self.didLoadLocal = true
-                self.applyRecords(local)
-            }
+            guard !Task.isCancelled, self?.generation == revision, self?.visible == true else { return }
+            if let local { self?.applyRecords(local) }
             let remote = try? await PTFeedbackManager.shared.refreshStatuses()
-            guard !Task.isCancelled, self.generation == revision else { return }
-            if let remote {
-                self.didLoadLocal = true
-                self.applyRecords(remote)
-            }
-            self.loadingIndicator.stopAnimating()
-            self.tableView.refreshControl?.endRefreshing()
+            guard !Task.isCancelled, let self, self.visible, self.generation == revision else { return }
             self.refreshTask = nil
-            self.emptyLabel.isHidden = !self.records.isEmpty
-            if self.records.isEmpty {
-                self.emptyLabel.text = self.didLoadLocal
-                    ? PTFeedbackPresentation.text("feedback_empty", fallback: "还没有提交过反馈")
-                    : PTFeedbackPresentation.text("feedback_submit_failed", fallback: "读取反馈失败")
-            }
+            self.didFinishRefresh = true
+            self.didFailRefresh = remote == nil
+            if let remote { self.applyRecords(remote) }
+            self.tableView.refreshControl?.endRefreshing()
+            self.renderState()
         }
+        renderState()
+    }
+
+    private func renderState() {
+        guard visible else {
+            stateView.render(message: nil, showsRetry: false, showsLoading: false)
+            return
+        }
+        let error = PTFeedbackPresentation.text("feedback_load_failed", fallback: "读取反馈失败，请重试")
+        stateView.renderList(
+            hasContent: !records.isEmpty,
+            loading: refreshTask != nil || !didFinishRefresh,
+            failed: didFailRefresh,
+            emptyMessage: PTFeedbackPresentation.text("feedback_empty", fallback: "还没有提交过反馈"),
+            loadingMessage: PTFeedbackPresentation.text("alert_loading", fallback: "正在加载"),
+            errorMessage: error,
+            retryTitle: PTFeedbackPresentation.text("button_retry", fallback: "重试")
+        )
+        tableView.refreshControl?.accessibilityHint = didFailRefresh && !records.isEmpty ? error : nil
     }
 
     private func applyRecords(_ next: [PTFeedbackLocalRecord]) {
-        if records != next {
+        var seen = Set<UUID>()
+        let unique = next.filter { seen.insert($0.feedbackID).inserted }
+        let language = PTDashboardConfig.selectedLanguageIdentifier
+        if records != unique || renderedLanguage != language {
             let previous = recordsByID
-            var unique: [PTFeedbackLocalRecord] = []
-            var seen = Set<UUID>()
-            for record in next where seen.insert(record.feedbackID).inserted { unique.append(record) }
+            let languageChanged = renderedLanguage != language
+            renderedLanguage = language
             records = unique
             recordsByID = Dictionary(uniqueKeysWithValues: unique.map { ($0.feedbackID, $0) })
             var snapshot = NSDiffableDataSourceSnapshot<Int, UUID>()
             snapshot.appendSections([0])
             snapshot.appendItems(unique.map(\.feedbackID), toSection: 0)
-            let changed = unique.filter { previous[$0.feedbackID] != nil && previous[$0.feedbackID] != $0 }.map(\.feedbackID)
+            let changed = unique.filter { previous[$0.feedbackID] != nil && (languageChanged || previous[$0.feedbackID] != $0) }.map(\.feedbackID)
             snapshot.reconfigureItems(changed)
             dataSource.apply(snapshot, animatingDifferences: !UIAccessibility.isReduceMotionEnabled && view.window != nil)
         }
-        // Keep the table available for pull-to-refresh even with no records.
-        tableView.isHidden = false
-        emptyLabel.isHidden = !records.isEmpty
+        renderState()
     }
 }
 
@@ -201,7 +188,7 @@ extension PTMyFeedbackViewController: UITableViewDelegate {
             animated: true
         )
 
-        guard let id = dataSource.itemIdentifier(for: indexPath),
+        guard visible, let id = dataSource.itemIdentifier(for: indexPath),
               let record = recordsByID[id] else { return }
         let controller = PTFeedbackDetailViewController(record: record)
 
