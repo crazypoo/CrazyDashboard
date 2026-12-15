@@ -210,6 +210,7 @@ nonisolated public enum PTCrazyTracePackageWriter {
             encoder: encoder
         )
         for event in exportedDocument.events {
+            try Task.checkCancellation()
             try streamWriter.append(event, to: "timeline.jsonl")
             if let streamName = streamName(for: event.domain) {
                 try streamWriter.append(event, to: streamName)
@@ -261,6 +262,7 @@ nonisolated public enum PTCrazyTracePackageWriter {
         let manifestData = try encoder.encode(manifest)
         try manifestData.write(to: stagingURL.appendingPathComponent("manifest.json"), options: .atomic)
 
+        try Task.checkCancellation()
         if fileManager.fileExists(atPath: targetURL.path) {
             _ = try fileManager.replaceItemAt(
                 targetURL,
@@ -315,6 +317,7 @@ nonisolated public enum PTCrazyTracePackageWriter {
         defer { handle.closeFile() }
         var hasher = SHA256()
         while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+            try Task.checkCancellation()
             hasher.update(data: chunk)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
@@ -521,10 +524,19 @@ nonisolated public enum PTCrazyTracePackageReader {
         }
         let timelineURL = try packageFileURL(named: "timeline.jsonl", in: rootURL)
         guard fileManager.fileExists(atPath: timelineURL.path) else { throw PTCrazyTracePackageError.missingFile("timeline.jsonl") }
-        let events = try decodeLines(Data(contentsOf: timelineURL), decoder: decoder)
-        let eventDomains = events.map(\.domain).map(\.rawValue).reduce(into: [String]()) { result, domain in
-            if !result.contains(domain) { result.append(domain) }
-        }.sorted()
+        // The compatibility API still returns the complete replay document,
+        // but no longer retains the full JSONL Data and UTF-8 String copies.
+        var events: [PTCrazyTraceEvent] = []
+        var domains = Set<String>()
+        _ = try streamEvents(from: rootURL, fileManager: fileManager) { batch in
+            events.append(contentsOf: batch)
+            for event in batch { domains.insert(event.domain.rawValue) }
+        }
+        let eventDomains = domains.sorted()
+        // Do not publish a document if the timeline changed since validation.
+        guard try sha256(fileURL: timelineURL) == manifest.checksums["timeline.jsonl"] else {
+            throw PTCrazyTracePackageError.checksumMismatch("timeline.jsonl")
+        }
         let manifestDomains = manifest.domains.map(\.rawValue).sorted()
         guard eventDomains == manifestDomains else {
             throw PTCrazyTracePackageError.metadataMismatch
@@ -559,43 +571,60 @@ nonisolated public enum PTCrazyTracePackageReader {
 
         let safeBatchSize = min(max(batchSize, 1), 2_048)
         let maximumLineLength = 4 * 1024 * 1024
+        let maximumBatchBytes = 8 * 1024 * 1024
         let handle = try FileHandle(forReadingFrom: timelineURL)
-        defer { handle.closeFile() }
+        defer { try? handle.close() }
         let decoder = JSONDecoder.crazyTraceDecoder
         var pending = Data()
         var batch: [PTCrazyTraceEvent] = []
         batch.reserveCapacity(safeBatchSize)
         var eventCount = 0
+        var batchBytes = 0
 
-        while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
-            pending.append(chunk)
-            guard pending.count <= maximumLineLength || pending.contains(0x0A) else {
+        func flush() throws {
+            guard !batch.isEmpty else { return }
+            try Task.checkCancellation()
+            try onBatch(batch)
+            batch.removeAll(keepingCapacity: true)
+            batchBytes = 0
+        }
+
+        func consume(_ line: Data) throws {
+            try Task.checkCancellation()
+            guard line.count <= maximumLineLength else {
                 throw PTCrazyTracePackageError.invalidEvent("timeline line exceeds 4 MB")
             }
-            while let newlineIndex = pending.firstIndex(of: 0x0A) {
-                guard newlineIndex <= maximumLineLength else {
-                    throw PTCrazyTracePackageError.invalidEvent("timeline line exceeds 4 MB")
-                }
-                let line = pending.subdata(in: 0..<newlineIndex)
-                pending.removeSubrange(0...newlineIndex)
-                if let event = try decodeEvent(line, decoder: decoder) {
-                    batch.append(event)
-                    eventCount += 1
-                    if batch.count == safeBatchSize {
-                        try onBatch(batch)
-                        batch.removeAll(keepingCapacity: true)
-                    }
-                }
+            if let event = try decodeEvent(line, decoder: decoder) {
+                if batchBytes + line.count > maximumBatchBytes { try flush() }
+                batch.append(event)
+                batchBytes += line.count
+                eventCount += 1
+                if batch.count == safeBatchSize { try flush() }
             }
         }
 
-        if !pending.isEmpty, let event = try decodeEvent(pending, decoder: decoder) {
-            batch.append(event)
-            eventCount += 1
+        while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+            try Task.checkCancellation()
+            // Scan each chunk once. Do not repeatedly shift a large Data
+            // buffer or assume its startIndex is zero after removing bytes.
+            var start = chunk.startIndex
+            while let newline = chunk[start...].firstIndex(of: 0x0A) {
+                let count = chunk.distance(from: start, to: newline)
+                guard pending.count + count <= maximumLineLength else {
+                    throw PTCrazyTracePackageError.invalidEvent("timeline line exceeds 4 MB")
+                }
+                pending.append(contentsOf: chunk[start..<newline])
+                try consume(pending)
+                pending.removeAll(keepingCapacity: true)
+                start = chunk.index(after: newline)
+            }
+            guard pending.count + chunk.distance(from: start, to: chunk.endIndex) <= maximumLineLength else {
+                throw PTCrazyTracePackageError.invalidEvent("timeline line exceeds 4 MB")
+            }
+            pending.append(contentsOf: chunk[start...])
         }
-        if !batch.isEmpty {
-            try onBatch(batch)
-        }
+        if !pending.isEmpty { try consume(pending) }
+        try flush()
         return eventCount
     }
 
@@ -606,19 +635,6 @@ nonisolated public enum PTCrazyTracePackageReader {
             throw PTCrazyTracePackageError.invalidPackage
         }
         return candidate
-    }
-
-    private static func decodeLines(_ data: Data, decoder: JSONDecoder) throws -> [PTCrazyTraceEvent] {
-        guard let text = String(data: data, encoding: .utf8) else {
-            throw PTCrazyTracePackageError.invalidPackage
-        }
-        return try text.split(whereSeparator: \.isNewline).map { line in
-            do {
-                return try decoder.decode(PTCrazyTraceEvent.self, from: Data(line.utf8))
-            } catch {
-                throw PTCrazyTracePackageError.invalidEvent(error.localizedDescription)
-            }
-        }
     }
 
     private static func decodeEvent(_ data: Data, decoder: JSONDecoder) throws -> PTCrazyTraceEvent? {
@@ -639,6 +655,7 @@ nonisolated public enum PTCrazyTracePackageReader {
         defer { handle.closeFile() }
         var hasher = SHA256()
         while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+            try Task.checkCancellation()
             hasher.update(data: chunk)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
