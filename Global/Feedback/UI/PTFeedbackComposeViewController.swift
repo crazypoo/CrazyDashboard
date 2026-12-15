@@ -153,6 +153,10 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         setupUI()
         rebuildMenus()
         refreshAttachmentUI()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(sceneDidActivate(_:)),
+            name: UIScene.didActivateNotification, object: nil
+        )
 
         draftLoadTask = Task { @MainActor [weak self] in
             let saved = await PTFeedbackDraftStore.shared.load()
@@ -489,6 +493,12 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
               window.windowScene?.activationState == .foregroundActive,
               presentedViewController == nil else { return false }
         return navigationController?.topViewController === self || navigationController == nil
+    }
+
+    @objc private func sceneDidActivate(_ notification: Notification) {
+        guard let scene = notification.object as? UIScene,
+              viewIfLoaded?.window?.windowScene === scene else { return }
+        showPendingSuccessIfPossible()
     }
 
     private func showPendingSuccessIfPossible() {
