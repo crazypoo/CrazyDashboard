@@ -221,3 +221,8 @@ Code checkpoint: `72066e79cddec38d2967c17fe18e160feaf50058`. Continuation commit
 - 062: history analysis controller now consumes the vehicle-indexed comparison pool; existing builder filters still apply. Date filtering is available over vehicle-indexed entries.
 - 091/092/093/103: feedback draft load cannot overwrite typed UI; screenshot selection is generation-gated, preserves previous selection on cancel/failure and blocks submit while preparing. Sanitizer actually tries the lower-quality JPEG within existing 2 MiB and 2048px limit. Existing limited PHPicker consent, redraw and CloudKit encryption/upload unchanged. Background sanitation and upload queue test closure pending.
 - 095: use existing PToolsLogging for sanitized route-thumbnail error categories; no file name, path, coordinates or diagnostic contents in these new logs. No logger global configuration changed.
+
+## Continuation batch H
+
+- 020/063/064: critical mutations before initial history load completes use a synchronous actor read/merge/atomic-local-write transaction. No incomplete startup array overwrites the prior local document or writes to cloud before reconciliation. Old revisions are rejected before transform; decode failure leaves original bytes intact. After an empty initial read, pending mutation is republished. No debounce of critical finish/delete/clear. Added fixture for merge, stale revision and transform failure. Cross-device cloud conflict, corrupt-load policy and crash-injection validation remain open.
+- 091/103: presentation transitions no longer save untouched UI over an unresolved existing draft.

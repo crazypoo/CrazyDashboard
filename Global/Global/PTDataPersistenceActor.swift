@@ -187,6 +187,32 @@ public actor PTDataPersistenceActor {
         return writeCloudCopy(data, fileName: validFileName, localURL: localURL)
     }
 
+    // Read/transform/write stays on this actor without a suspension point.
+    // Used by cold-start history mutations to preserve the older local snapshot
+    // while the app's initial local/cloud history load is still in progress.
+    public func mergeAndWriteLocalData(fileName: String,
+                                       revision: Int64,
+                                       merge: @Sendable (Data?) throws -> Data) throws -> PTDataPersistenceWriteResult {
+        let name = try validatedFileName(fileName)
+        let url = localDirectoryURL.appendingPathComponent(name, isDirectory: false)
+        if let latest = latestRevisionByFileName[name], revision < latest {
+            return PTDataPersistenceWriteResult(fileName: name, localURL: url,
+                                                didWriteLocal: false, didWriteCloud: false,
+                                                didSkipStaleWrite: true)
+        }
+        try Task.checkCancellation()
+        let existing: Data?
+        if fileManager.fileExists(atPath: url.path) {
+            do { existing = try Data(contentsOf: url) }
+            catch { throw PTDataPersistenceError.localReadFailed(error.localizedDescription) }
+        } else {
+            existing = nil
+        }
+        // A decoding/merge failure propagates without replacing the original.
+        let data = try merge(existing)
+        return try writeData(data, fileName: name, revision: revision, syncToICloud: false)
+    }
+
     // Retry the already committed local revision only. Never rewrite local data
     // or upload an obsolete snapshot after a newer local mutation or deletion.
     public func retryCloudWrite(fileName: String, revision: Int64) throws -> PTDataPersistenceWriteResult {

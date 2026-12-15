@@ -661,7 +661,13 @@ public class PTTripManager: NSObject {
             historyHasLoaded = true
             let hadPendingMutation = historyMutationPendingBeforeLoad
             resetPendingHistoryMutations()
-            if !hadPendingMutation { lastPersistenceError = nil }
+            if hadPendingMutation {
+                // Pre-load writes commit locally; publish the reconciled state
+                // only once the initial local/cloud read has finished.
+                saveHistory()
+            } else {
+                lastPersistenceError = nil
+            }
             PTNSLogConsole("ℹ️ [行程记录] 本地与云端无已读取历史，保留当前内存记录")
         case .corrupt(let message):
             historyHasLoaded = true
@@ -702,36 +708,46 @@ public class PTTripManager: NSObject {
     /// EN: Encode and persist a snapshot in a utility task; the actor serializes writes and rejects stale snapshots.
     /// ES: Codifica y guarda una instantánea en una tarea de utilidad; el actor serializa las escrituras y rechaza instantáneas obsoletas.
     /// 中文：在后台任务编码并保存快照，由 actor 串行写入并拒绝过期快照。
+    nonisolated private static func encodeHistory(_ snapshot: PTTripHistorySnapshot) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(
+            positiveInfinity: "INF", negativeInfinity: "-INF", nan: "NaN"
+        )
+        return try encoder.encode(PTTripHistoryDocument(
+            schemaVersion: 3, trips: snapshot.trips, deletedTripIDs: snapshot.deletedTripIDs,
+            clearedAt: snapshot.clearedAt, modifiedAt: snapshot.modifiedAt
+        ))
+    }
+
     private func saveHistory() {
         markHistoryMutation()
         historyWriteRevision &+= 1
         let revision = historyWriteRevision
-        let trips = tripHistory
-        let deletedTripIDs = historyDeletedTripIDs
-        let clearedAt = historyClearedAt
-        let count = trips.count
+        let snapshot = PTTripHistorySnapshot(trips: tripHistory, deletedTripIDs: historyDeletedTripIDs,
+                                             clearedAt: historyClearedAt, modifiedAt: Date())
+        let count = snapshot.trips.count
         let fileName = historyFileName
+        let isInitialLoad = !historyHasLoaded
 
         Task.detached(priority: .utility) {
             do {
-                let encoder = JSONEncoder()
-                encoder.nonConformingFloatEncodingStrategy = .convertToString(
-                    positiveInfinity: "INF",
-                    negativeInfinity: "-INF",
-                    nan: "NaN"
-                )
-                let data = try encoder.encode(PTTripHistoryDocument(
-                    schemaVersion: 3,
-                    trips: trips,
-                    deletedTripIDs: deletedTripIDs,
-                    clearedAt: clearedAt
-                ))
-                let result = try await PTDataPersistenceActor.shared.writeData(
-                    data,
-                    fileName: fileName,
-                    revision: revision,
-                    syncToICloud: true
-                )
+                let result: PTDataPersistenceWriteResult
+                if isInitialLoad {
+                    // Never replace the previous local/cloud history with the
+                    // incomplete in-memory array during asynchronous restoration.
+                    result = try await PTDataPersistenceActor.shared.mergeAndWriteLocalData(
+                        fileName: fileName, revision: revision
+                    ) { previousData in
+                        let previous = try previousData.map { try Self.decodeHistory($0) }
+                        let merged = Self.mergeHistory(local: previous, remote: snapshot) ?? snapshot
+                        return try Self.encodeHistory(merged)
+                    }
+                } else {
+                    let data = try Self.encodeHistory(snapshot)
+                    result = try await PTDataPersistenceActor.shared.writeData(
+                        data, fileName: fileName, revision: revision, syncToICloud: true
+                    )
+                }
 
                 await MainActor.run { [weak self] in
                     guard let self, self.historyWriteRevision == revision,

@@ -20,6 +20,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     private var attachmentGeneration: UInt64 = 0
     private var draftLoadTask: Task<Void, Never>?
     private var hasEditedDraft = false
+    private var didResolveInitialDraft = false
     private var isLoadingAttachments = false
 
     private lazy var scrollView: UIScrollView = {
@@ -156,6 +157,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
                 self.draft = saved
                 self.applyDraft()
             }
+            self.didResolveInitialDraft = true
             await self.refreshTelemetryAvailability()
             self.draftLoadTask = nil
         }
@@ -169,10 +171,10 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
             attachmentGeneration &+= 1
             isLoadingAttachments = false
             attachmentTask = nil
-            // A not-yet-loaded draft must not be replaced by untouched empty UI.
-            guard hasEditedDraft else { return }
         }
-        guard !isSubmitting else { return }
+        // A presentation transition (including PHPicker) must not replace
+        // an existing draft with untouched UI before its initial read completes.
+        guard !isSubmitting, didResolveInitialDraft || hasEditedDraft else { return }
         updateDraftFromUI()
         let snapshot = draft
         Task { await PTFeedbackDraftStore.shared.save(snapshot) }

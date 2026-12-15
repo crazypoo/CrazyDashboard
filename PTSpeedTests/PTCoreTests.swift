@@ -1728,6 +1728,34 @@ final class PTCoreTests: XCTestCase {
         XCTAssertEqual(restored, newest)
     }
 
+    func testColdStartLocalMergePreservesPriorBytesAndRejectsStaleRevision() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PTColdMerge-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = PTDataPersistenceActor(localDirectoryURL: directory)
+        let prior = Data("old".utf8)
+        _ = try await store.writeData(prior, fileName: "history.json", revision: 1, syncToICloud: false)
+        let result = try await store.mergeAndWriteLocalData(fileName: "history.json", revision: 2) { data in
+            (data ?? Data()) + Data("+new".utf8)
+        }
+        XCTAssertTrue(result.didWriteLocal)
+        XCTAssertFalse(result.didWriteCloud)
+        let rejected = try await store.mergeAndWriteLocalData(fileName: "history.json", revision: 1) { _ in
+            throw PTDataPersistenceError.invalidFileName
+        }
+        XCTAssertTrue(rejected.didSkipStaleWrite)
+        do {
+            _ = try await store.mergeAndWriteLocalData(fileName: "history.json", revision: 3) { _ in
+                throw PTDataPersistenceError.invalidFileName
+            }
+            XCTFail("Merge failure must propagate")
+        } catch let error as PTDataPersistenceError {
+            XCTAssertEqual(error, .invalidFileName)
+        }
+        let restored = try await store.readData(fileName: "history.json", restoreFromICloud: false)
+        XCTAssertEqual(restored, Data("old+new".utf8))
+    }
+
     func testCloudRetryUsesOnlyCurrentCommittedRevision() async throws {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("PTCloudRetry-\(UUID().uuidString)", isDirectory: true)
