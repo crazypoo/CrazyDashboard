@@ -7,6 +7,7 @@
 
 import UIKit
 import PooTools
+import PToolsStorageCore
 
 struct PTMotoUserDefaultStruct {
     @PTUserDefault(withKey: "PTAppFirst", defaultValue: true) public static var appFirst:Bool
@@ -47,4 +48,35 @@ struct PTMotoUserDefaultStruct {
     @PTUserDefault(withKey: "PTPitWallEnabled", defaultValue: false) public static var PTPitWallEnabled:Bool
     
     @PTUserDefault(withKey: "PTMotoSafteyMileValue", defaultValue: 2500) public static var PTMotoSafteyMileValue:Double
+}
+
+
+// Only local app presentation/submission choices belong here. Vehicle
+// configuration, BLE/OBD, PTT transport, shared widget keys and Keychain
+// continue to use their original storage. PTStorageKey supplies the typed
+// key contract, but the existing native Bool representation is retained:
+/// PTStorage's namespaced Codable Data would not be readable by older builds.
+nonisolated struct PTLocalAppFlag: Sendable {
+    let key: PTStorageKey<Bool>
+    let defaultValue: Bool
+
+    init(_ key: String, defaultValue: Bool) {
+        self.key = PTStorageKey<Bool>(key)
+        self.defaultValue = defaultValue
+    }
+
+    func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: key.rawValue) == nil ? defaultValue : defaults.bool(forKey: key.rawValue)
+    }
+
+    func set(_ enabled: Bool, in defaults: UserDefaults = .standard) {
+        defaults.set(enabled, forKey: key.rawValue)
+    }
+}
+
+nonisolated enum PTLocalAppFlags {
+    static let onlineLyrics = PTLocalAppFlag("lyrics_online_lookup_enabled", defaultValue: false)
+    static let lyricsConsentPrompted = PTLocalAppFlag("lyrics_online_lookup_consent_prompted", defaultValue: false)
+    // Preserve the existing feedback setting's historical default, not a new grant.
+    static let feedbackSubmission = PTLocalAppFlag("CrazyDashboard.Feedback.Consent", defaultValue: true)
 }

@@ -6,7 +6,7 @@
 import Foundation
 
 nonisolated public struct PTFeedbackConfiguration: Sendable, Equatable {
-    public static let consentDefaultsKey = "CrazyDashboard.Feedback.Consent"
+    public static let consentDefaultsKey = PTLocalAppFlags.feedbackSubmission.key.rawValue
     public static let recordType = "FeedbackEnvelope"
     public static let envelopeSchemaVersion = 1
     public static let payloadSchemaVersion = 2
@@ -16,9 +16,7 @@ nonisolated public struct PTFeedbackConfiguration: Sendable, Equatable {
     // Both encrypted queues must respect the same existing local switch.
     // Preserve the historical default for an unset preference.
     public static func isSubmissionEnabled(defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: consentDefaultsKey) == nil
-            ? true
-            : defaults.bool(forKey: consentDefaultsKey)
+        PTLocalAppFlags.feedbackSubmission.isEnabled(in: defaults)
     }
 
     public let cloudKit: PTCloudKitConfiguration

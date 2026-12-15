@@ -55,10 +55,7 @@ public actor PTFeedbackManager {
     ) async {
         let didChange = enabled != isFeedbackEnabled()
         if didChange { consentGeneration &+= 1 }
-        defaults.set(
-            enabled,
-            forKey: PTFeedbackConfiguration.consentDefaultsKey
-        )
+        PTLocalAppFlags.feedbackSubmission.set(enabled, in: defaults)
 
         // Establish the local purge barrier before any await so an immediate
         // re-enable cannot start a new submission while this purge is running.

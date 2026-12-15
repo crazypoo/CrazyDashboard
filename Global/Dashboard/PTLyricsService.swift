@@ -77,20 +77,20 @@ enum PTLyricsDisplayState: Equatable {
 }
 
 enum PTLyricsSettings {
-    static let onlineLookupEnabledKey = "lyrics_online_lookup_enabled"
-    static let consentPromptedKey = "lyrics_online_lookup_consent_prompted"
+    static let onlineLookupEnabledKey = PTLocalAppFlags.onlineLyrics.key.rawValue
+    static let consentPromptedKey = PTLocalAppFlags.lyricsConsentPrompted.key.rawValue
 
     static var onlineLookupEnabled: Bool {
-        UserDefaults.standard.bool(forKey: onlineLookupEnabledKey)
+        PTLocalAppFlags.onlineLyrics.isEnabled()
     }
 
     static var consentPrompted: Bool {
-        UserDefaults.standard.bool(forKey: consentPromptedKey)
+        PTLocalAppFlags.lyricsConsentPrompted.isEnabled()
     }
 
     static func setOnlineLookupEnabled(_ enabled: Bool) {
-        UserDefaults.standard.set(enabled, forKey: onlineLookupEnabledKey)
-        UserDefaults.standard.set(true, forKey: consentPromptedKey)
+        PTLocalAppFlags.onlineLyrics.set(enabled)
+        PTLocalAppFlags.lyricsConsentPrompted.set(true)
     }
 }
 
