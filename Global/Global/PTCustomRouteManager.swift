@@ -9,6 +9,7 @@ import Foundation
 import CoreLocation
 import AMapLocationKit
 import PooTools
+import PToolsLogging
 
 // EN: Posted whenever the active Roadbook session changes.
 // ES: Se publica cada vez que cambia la sesión activa de Roadbook.
@@ -397,8 +398,8 @@ public class PTCustomRouteManager: NSObject {
             revision: Int64(Date().timeIntervalSince1970 * 1_000),
             syncToICloud: true
         )
-        if let cloudErrorDescription = result.cloudErrorDescription {
-            PTNSLogConsole("⚠️ [Roadbook] 本地保存成功，但 iCloud 同步失败: \(cloudErrorDescription)")
+        if result.cloudErrorDescription != nil {
+            PTLogger.warning("roadbook.save.cloud_failed", category: .general)
         }
         roadbooks = candidateRoadbooks
         NotificationCenter.default.post(name: PTRoadbookLibraryDidChange, object: self)
@@ -463,8 +464,8 @@ public class PTCustomRouteManager: NSObject {
             revision: Int64(Date().timeIntervalSince1970 * 1_000),
             syncToICloud: true
         )
-        if let cloudErrorDescription = result.cloudErrorDescription {
-            PTNSLogConsole("⚠️ [Roadbook] 删除已写入本地，但 iCloud 同步失败: \(cloudErrorDescription)")
+        if result.cloudErrorDescription != nil {
+            PTLogger.warning("roadbook.delete.cloud_failed", category: .general)
         }
         roadbooks = candidateRoadbooks
         NotificationCenter.default.post(name: PTRoadbookLibraryDidChange, object: self)
@@ -474,8 +475,8 @@ public class PTCustomRouteManager: NSObject {
                 fileName: sourceFileName,
                 deleteFromICloud: true
             )
-            if let cloudErrorDescription = sourceResult?.cloudErrorDescription {
-                PTNSLogConsole("⚠️ [Roadbook] 路线已删除，但 GPX 云端文件删除失败: \(cloudErrorDescription)")
+            if sourceResult?.cloudErrorDescription != nil {
+                PTLogger.warning("roadbook.source_delete.cloud_failed", category: .general)
             }
         }
     }
