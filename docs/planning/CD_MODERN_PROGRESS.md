@@ -222,6 +222,26 @@ Historical table superseded by the cumulative table below.
 - Complete recursive Git tree comparison at code checkpoint: 111 protected blobs unchanged against `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`, no BLE/OBD tree diff; project.pbxproj, lockfiles, package declarations, compatibility directory, entitlements and Info.plist unchanged.
 - No new XCTest execution, full Xcode build, simulator, device, vehicle or performance measurements this batch. No changes to vehicle logic, dependencies or PTools repository.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch U
+
+- 082: independent local/cloud error state, generation plus revision gating of completed cloud results, single delayed retry of current committed revision using existing persistence actor. New publication cancels pending retry. No new local rewrite, data scope, watch payload, timeline policy, or position refresh frequency.
+- 093: body/attachment queue metadata must match stable ID filename; missing/nonregular/wrong-size ciphertext is skipped before applying batch limit, preserving unresolved metadata. Added fixture with synthetic body and attachment files. Attachment manager remembers a flush requested while busy and does not retry immediately on errors. Duplicate overwrite, full ciphertext hash validation, durable two-file transaction, crash recovery, and CloudKit integration remain open.
+- 094: both managers use the same existing local consent preference (including original default), recheck before queued work, and body flush captures consent generation. Successful already-sent requests are acknowledged. No claim that in-flight CloudKit work can be recalled; account-check suspension, attachment purge parity, and complete research privacy audit remain open. No telemetry-research or protocol source modified.
+- 057/059/105: garage document rows use one stable sorted snapshot; selection and deletion verify stored document/vehicle identity, resolve the stored filename, and reject unsafe local paths. Import reads a regular file in bounded chunks off main, checks 20 MiB limit even if the source grows, balances security scope, and preserves the native picker. Scan PDF renderer no longer accumulates all page images in an array. The scan rendering still runs on main and the import owner task is not a complete scene-cancellation design. No document data uploaded or schema changed.
+- 083: retained flat App Group keys and shared status. Pinned [PTWidgetSharedStore](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/PToolsWidgetCore/PTWidgetCore.swift) uses namespaced PTStorage Codable values, not the existing flat key contract read by older Watch/Widget versions; a new write path requires explicit compatibility and extension dependency testing. No project changes.
+- 098: [PToolsFeedback](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/PToolsFeedback/PTFeedback.swift) exposes semantic haptics/feedback policy, not feedback forms, encryption, durable queue or CloudKit business submission. Retain the app subsystem; no additional tactile effects introduced.
+- Pinned [PToolsDocuments](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/PToolsDocuments/PTDocuments.swift) provides picker, security scope and export utilities; not a substitute for bounded reading and garage persistence. No new dependency before compatibility audit.
+
+## Cumulative implementation accounting (2026-12-15, continuation U)
+
+- Code checkpoint `635270629fbdad29e6ad7a9136a5f9ef9f4ef313`. Code commits `ddfc06706c6f801e247a1800797f2f9c6e764e90`, `7e114c91fd6cfdcf94ef13a3239cd63316acfb8d`, `efa36c14219c569c32f8a3b67c67725335583778`, `635270629fbdad29e6ad7a9136a5f9ef9f4ef313`.
+- Code implemented: 39/120 (32.50%); partial 43; retained 5; documented 2; pending 31. Code + retained + documented = 46/120 (38.33%), not runtime acceptance. 082 advanced to implemented, 083/098 retained, 059/094 advanced to partial.
+- Linux Swift 6.2.1: 23 isolated assertions passed using extracted bounded-file-read, Widget retry gate, and consent-default logic with synthetic files/defaults. Not full project tests. New XCTest queue fixture and Widget policy test authored, not executed here.
+- Complete recursive tree comparison: 111 protected blobs unchanged against `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; zero BLE/OBD diff; project, dependency pins, compatibility package, Info.plist and entitlements unchanged. Eight source/test paths changed in this batch before progress update.
+- No Xcode build, UIKit/CloudKit/Watch integration test, real vehicle run, or Instruments measurements. No PTools repository changes. Remaining tasks are not merely device acceptance; 74 still lack complete code/decision/document closure.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -280,9 +300,9 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-054 | PARTIAL |
 | CD-MODERN-055 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-056 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-057 | PARTIAL |
+| CD-MODERN-057 | PARTIAL — garage stable attachment row snapshot and identity-safe deletion added |
 | CD-MODERN-058 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-059 | PENDING |
+| CD-MODERN-059 | PARTIAL — bounded local document import and per-page scan rendering; PTools picker/other media audit pending |
 | CD-MODERN-060 | PENDING |
 | CD-MODERN-061 | PENDING |
 | CD-MODERN-062 | CODE IMPLEMENTED — verification pending |
@@ -305,8 +325,8 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-079 | PARTIAL |
 | CD-MODERN-080 | PARTIAL |
 | CD-MODERN-081 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-082 | PARTIAL |
-| CD-MODERN-083 | PENDING |
+| CD-MODERN-082 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-083 | RETAINED — pinned WidgetCore namespaced Codable store does not preserve legacy flat App Group schema; device verification pending |
 | CD-MODERN-084 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-085 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-086 | RETAINED — native ActivityKit serialization improved; pinned PTools coordinator lacks recovery parity; acceptance pending |
@@ -316,12 +336,12 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-090 | PENDING |
 | CD-MODERN-091 | PARTIAL |
 | CD-MODERN-092 | PARTIAL |
-| CD-MODERN-093 | PARTIAL |
-| CD-MODERN-094 | PENDING |
+| CD-MODERN-093 | PARTIAL — broken ciphertext entries isolated and attachment flush wakeup/consent improved; duplicate/crash recovery pending |
+| CD-MODERN-094 | PARTIAL — feedback body and attachment upload entry checks share existing consent; full research/privacy audit pending |
 | CD-MODERN-095 | PARTIAL |
 | CD-MODERN-096 | PARTIAL |
 | CD-MODERN-097 | PENDING |
-| CD-MODERN-098 | PENDING |
+| CD-MODERN-098 | RETAINED — pinned PToolsFeedback is semantic haptics, not the encrypted feedback subsystem; no new haptic policy |
 | CD-MODERN-099 | PENDING |
 | CD-MODERN-100 | PENDING |
 | CD-MODERN-101 | PARTIAL — target Swift language/isolation settings recorded; compiler diagnostics pending |
