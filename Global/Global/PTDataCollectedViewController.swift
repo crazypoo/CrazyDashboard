@@ -28,6 +28,9 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
     var listEmptyConfig:PTEmptyDataViewConfig!
     private var snapshotRequestsInFlight = Set<String>()
     private var contentRevision = 0
+    private var renderedHistoryRevision: UInt64?
+    private var renderedLanguage: String?
+    private var renderedMetric: Bool?
     lazy var detailCollection:PTCollectionView = {
         let collectionConfig = PTDashboardConfig.baseCollectionConfig(emptyConfig:self.listEmptyConfig)
         collectionConfig.viewType = .Custom
@@ -78,9 +81,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                               senderView.window === window,
                               window.windowScene?.activationState == .foregroundActive,
                               owner.presentedViewController == nil,
-                              PTTripManager.shared.tripHistory.contains(where: {
-                                  $0.id == report.id && $0.gpxFileName == gpxFileName
-                              }) else { return }
+                              PTTripManager.shared.historyReport(id: report.id)?.gpxFileName == gpxFileName else { return }
                         guard let url = localURL else {
                             PTProgressHUD.show(text: PTDashboardConfig.languageFunc(text: "alert_title"))
                             return
@@ -117,9 +118,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                         DispatchQueue.main.async { [weak owner] in
                             guard let owner else { return }
                             guard owner.viewIfLoaded?.window != nil,
-                                  PTTripManager.shared.tripHistory.contains(where: {
-                                      $0.id == report.id && $0.gpxFileName == gpxFileName
-                                  }) else {
+                                  PTTripManager.shared.historyReport(id: report.id)?.gpxFileName == gpxFileName else {
                                 owner.snapshotRequestsInFlight.remove(key)
                                 return
                             }
@@ -128,9 +127,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                                     guard let owner else { return }
                                     owner.snapshotRequestsInFlight.remove(key)
                                     guard newURL != nil, owner.viewIfLoaded?.window != nil,
-                                          PTTripManager.shared.tripHistory.contains(where: {
-                                              $0.id == report.id && $0.gpxFileName == gpxFileName
-                                          }),
+                                          PTTripManager.shared.historyReport(id: report.id)?.gpxFileName == gpxFileName,
                                           let row = owner.detailCollection.getAllRows(in: 0).first(where: { $0.diffId == report.id })
                                     else { return }
                                     owner.detailCollection.reloadRows([row], in: 0)
@@ -148,8 +145,9 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                 guard let owner else { return }
                 Task { @MainActor in
                     guard owner.viewIfLoaded?.window != nil,
-                          PTTripManager.shared.tripHistory.contains(where: { $0.id == report.id }) else { return }
-                    owner.presentReplay(for: report)
+                          let latest = PTTripManager.shared.historyReport(id: report.id),
+                          latest.vehicleID == report.vehicleID else { return }
+                    owner.presentReplay(for: latest)
                 }
             }
             return cell
@@ -161,7 +159,8 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             guard let self, let rows = section.rows, rows.indices.contains(indexPath.row),
                   let box = rows[indexPath.row].dataModel as? PTTripHistoryRowBox else { return }
             let reports = PTTripManager.shared.tripHistory
-            guard let report = reports.first(where: { $0.id == box.report.id && $0.vehicleID == box.report.vehicleID }) else { return }
+            guard let report = PTTripManager.shared.historyReport(id: box.report.id),
+                  report.vehicleID == box.report.vehicleID else { return }
             let analysis = PTRideAnalysisViewController(report: report, comparisonPool: reports)
             self.navigationController?.pushViewController(analysis, animated: true)
         }
@@ -171,6 +170,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         setLeftButtons(views: [appLogo])
+        listSet()
     }
     
     override func viewDidLoad() {
@@ -188,7 +188,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
 
         view.backgroundColor = .black
         
-        setEmptyConfig(empty: .Normal)
+        setEmptyConfig(empty: PTTripManager.shared.isHistoryLoading ? .Loading : .Empty)
         let collectionInset:CGFloat = CGFloat.kTabbarHeight_Total
         detailCollection.contentCollectionView.contentInsetAdjustmentBehavior = .never
         detailCollection.contentCollectionView.contentInset.bottom = collectionInset
@@ -204,13 +204,24 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
 
     @objc private func handleTripHistoryLoaded() {
         guard isViewLoaded else { return }
+        setEmptyConfig(empty: PTTripManager.shared.isHistoryLoading ? .Loading : .Empty)
         listSet()
     }
 
     func listSet(finishTask:PTCollectionCallback? = nil) {
+        let manager = PTTripManager.shared
+        let language = PTDashboardConfig.selectedLanguageIdentifier
+        let metric = PTDashboardConfig.shared.appUniIsMetric
+        // Avoid an entire diffable snapshot for an unchanged history/locale/unit.
+        // A caller requesting completion still gets the original apply contract.
+        if finishTask == nil, renderedHistoryRevision == manager.tripHistoryRevision,
+           renderedLanguage == language, renderedMetric == metric { return }
+        renderedHistoryRevision = manager.tripHistoryRevision
+        renderedLanguage = language
+        renderedMetric = metric
         var sections = [PTSection]()
         contentRevision &+= 1
-        let rowsTrip = PTTripManager.shared.tripHistory.map { value in
+        let rowsTrip = manager.tripHistory.map { value in
             PTRows(ID: PTTripDataCell.ID, diffId: value.id,
                    diffHash: contentRevision, dataModel: PTTripHistoryRowBox(value))
         }
@@ -223,7 +234,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
     // ES: Confirma el borrado mediante el ID estable para que fechas iguales y celdas reutilizadas no eliminen otra ruta.
     // 中文：使用稳定报告 ID 确认删除，避免相同时间戳或复用索引误删其他骑行记录。
     private func requestDeleteTrip(reportID: String) {
-        guard let selected = PTTripManager.shared.tripHistory.first(where: { $0.id == reportID }) else { return }
+        guard let selected = PTTripManager.shared.historyReport(id: reportID) else { return }
         let vehicleID = selected.vehicleID
         UIAlertController.base_alertVC(
             title: PTDashboardConfig.languageFunc(text: "Delete") + "?",
@@ -231,9 +242,8 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             cancelBtn: PTDashboardConfig.languageFunc(text: "button_cancel"),
             moreBtn: { [weak self] _, _ in
                 guard let self,
-                      let report = PTTripManager.shared.tripHistory.first(where: {
-                          $0.id == reportID && $0.vehicleID == vehicleID
-                      }) else { return }
+                      let report = PTTripManager.shared.historyReport(id: reportID),
+                      report.vehicleID == vehicleID else { return }
                 PTTripManager.shared.deleteTrip(report)
                 self.listSet()
             }
@@ -242,15 +252,15 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
 
     override func handleMotorcycleDisconnect() {
         super.handleMotorcycleDisconnect()
-        detailCollection.clearAllData { _ in
-            self.listSet()
-        }
+        // The history is a persistent business list; disconnect does not erase it.
+        listSet()
     }
     
     func setEmptyConfig(empty:PTCollectionEmptyType) {
-        self.listEmptyConfig = PTDashboardConfig.setEmptyConfig(empty: empty) {
-            PTGCDManager.shared.runOnMain {
-                self.listSet()
+        self.listEmptyConfig = PTDashboardConfig.setEmptyConfig(empty: empty) { [weak self] in
+            PTGCDManager.shared.runOnMain { [weak self] in
+                self?.renderedHistoryRevision = nil
+                self?.listSet()
             }
         }
         detailCollection.viewConfig.emptyViewConfig = self.listEmptyConfig

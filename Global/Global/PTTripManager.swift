@@ -188,7 +188,7 @@ private nonisolated struct PTTripHistoryDocument: Codable, Sendable {
     }
 }
 
-private struct PTTripHistorySnapshot: Sendable {
+nonisolated struct PTTripHistorySnapshot: Sendable {
     let trips: [PTTripReport]
     let deletedTripIDs: [String: Date]
     let clearedAt: Date?
@@ -289,7 +289,24 @@ public class PTTripManager: NSObject {
     }
 
     // 🚨 升级 3：对外暴露的历史记录数组，你的 UI 将直接读取这个属性！
-    public private(set) var tripHistory: [PTTripReport] = []
+    private var historyIndexByID: [String: Int] = [:]
+    public private(set) var tripHistoryRevision: UInt64 = 0
+    public private(set) var tripHistory: [PTTripReport] = [] {
+        didSet {
+            historyIndexByID.removeAll(keepingCapacity: true)
+            for (index, report) in tripHistory.enumerated() where historyIndexByID[report.id] == nil {
+                historyIndexByID[report.id] = index
+            }
+            tripHistoryRevision &+= 1
+        }
+    }
+
+    @nonobjc func historyReport(id: String) -> PTTripReport? {
+        guard let index = historyIndexByID[id], tripHistory.indices.contains(index) else { return nil }
+        return tripHistory[index]
+    }
+
+    var isHistoryLoading: Bool { !historyHasLoaded }
     public private(set) var lastPersistenceError: String?
 
     // EN: The latest read-only engine timing metadata aligns OBD runtime with the active trip.
@@ -441,7 +458,7 @@ public class PTTripManager: NSObject {
     /// EN: Decode history off the main thread and keep legacy array files readable.
     /// ES: Decodifica el historial fuera del hilo principal y conserva la lectura de archivos heredados en forma de array.
     /// 中文：在后台解码历史记录，并继续兼容旧版数组格式文件。
-    nonisolated private static func decodeHistory(_ data: Data) throws -> PTTripHistorySnapshot {
+    nonisolated static func decodeHistory(_ data: Data) throws -> PTTripHistorySnapshot {
         let decoder = JSONDecoder()
         decoder.nonConformingFloatDecodingStrategy = .convertFromString(
             positiveInfinity: "INF",
@@ -468,29 +485,30 @@ public class PTTripManager: NSObject {
     // EN: Merge local and cloud snapshots by stable ID, keeping the newer copy and honoring tombstones.
     // ES: Fusiona instantáneas locales y de nube por ID estable, conserva la copia más nueva y respeta las lápidas.
     // 中文：按稳定 ID 合并本地和云端快照，保留较新副本并尊重删除墓碑。
-    nonisolated private static func mergeHistory(
+    nonisolated static func mergeHistory(
         local: PTTripHistorySnapshot?,
         remote: PTTripHistorySnapshot?
     ) -> PTTripHistorySnapshot? {
-        guard let local else { return remote }
-        guard let remote else { return local }
+        let sources = [local, remote].compactMap { $0 }
+        guard !sources.isEmpty else { return nil }
 
-        var tripsByID = Dictionary(uniqueKeysWithValues: local.trips.map { ($0.id, $0) })
-        for remoteTrip in remote.trips {
-            guard let localTrip = tripsByID[remoteTrip.id] else {
-                tripsByID[remoteTrip.id] = remoteTrip
-                continue
+        // A malformed legacy snapshot may repeat an ID. Do not trap in
+        // Dictionary(uniqueKeysWithValues:); keep the newest end time, local first on ties.
+        var tripsByID: [String: PTTripReport] = [:]
+        var deletedTripIDs: [String: Date] = [:]
+        var clearedAt: Date?
+        var modifiedAt = Date.distantPast
+        for source in sources {
+            for trip in source.trips {
+                if let previous = tripsByID[trip.id], previous.endTime >= trip.endTime { continue }
+                tripsByID[trip.id] = trip
             }
-            if remoteTrip.endTime > localTrip.endTime {
-                tripsByID[remoteTrip.id] = remoteTrip
+            for (id, date) in source.deletedTripIDs where date > (deletedTripIDs[id] ?? .distantPast) {
+                deletedTripIDs[id] = date
             }
+            clearedAt = maxDate(clearedAt, source.clearedAt)
+            modifiedAt = max(modifiedAt, source.modifiedAt)
         }
-
-        var deletedTripIDs = local.deletedTripIDs
-        for (id, date) in remote.deletedTripIDs where date > (deletedTripIDs[id] ?? .distantPast) {
-            deletedTripIDs[id] = date
-        }
-        let clearedAt = maxDate(local.clearedAt, remote.clearedAt)
         let visibleTrips = tripsByID.values.filter { trip in
             guard let deletedAt = deletedTripIDs[trip.id] else {
                 return clearedAt.map { $0 < trip.endTime } ?? true
@@ -498,10 +516,13 @@ public class PTTripManager: NSObject {
             return deletedAt < trip.endTime && (clearedAt.map { $0 < trip.endTime } ?? true)
         }
         return PTTripHistorySnapshot(
-            trips: visibleTrips.sorted { $0.startTime > $1.startTime },
+            trips: visibleTrips.sorted {
+                if $0.startTime == $1.startTime { return $0.id < $1.id }
+                return $0.startTime > $1.startTime
+            },
             deletedTripIDs: deletedTripIDs,
             clearedAt: clearedAt,
-            modifiedAt: max(local.modifiedAt, remote.modifiedAt)
+            modifiedAt: modifiedAt
         )
     }
 
@@ -588,7 +609,9 @@ public class PTTripManager: NSObject {
             historyClearedAt = Self.maxDate(historyClearedAt, snapshot.clearedAt)
 
             if historyMutationPendingBeforeLoad {
-                var mergedTrips = historyWasClearedBeforeLoad ? [] : tripHistory
+                // clearAllTrips already removed pre-clear records. Keep new records
+                // completed after clear while the original history was still loading.
+                var mergedTrips = tripHistory
                 let existingTripIDs = Set(mergedTrips.map(\.id))
                 if !historyWasClearedBeforeLoad {
                     for savedTrip in snapshot.trips where
@@ -615,8 +638,10 @@ public class PTTripManager: NSObject {
             }
         case .empty:
             historyHasLoaded = true
-            lastPersistenceError = nil
-            PTNSLogConsole("ℹ️ [行程记录] 本地与云端均无数据，初始化为空列表")
+            let hadPendingMutation = historyMutationPendingBeforeLoad
+            resetPendingHistoryMutations()
+            if !hadPendingMutation { lastPersistenceError = nil }
+            PTNSLogConsole("ℹ️ [行程记录] 本地与云端无已读取历史，保留当前内存记录")
         case .corrupt(let message):
             historyHasLoaded = true
             lastPersistenceError = "历史数据损坏：\(message)"

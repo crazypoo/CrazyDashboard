@@ -170,6 +170,44 @@ final class PTCoreTests: XCTestCase {
         )
     }
 
+    func testHistoryMergeHandlesDuplicateIDsAndSingleSourceTombstones() throws {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let first = makeTripReport(start: base, id: "same")
+        let newer = makeTripReport(start: base.addingTimeInterval(3_600), id: "same")
+        let deleted = makeTripReport(start: base, id: "deleted")
+        let source = PTTripHistorySnapshot(
+            trips: [first, newer, deleted], deletedTripIDs: [deleted.id: deleted.endTime],
+            clearedAt: nil, modifiedAt: base.addingTimeInterval(10_000)
+        )
+        let merged = try XCTUnwrap(PTTripManager.mergeHistory(local: source, remote: nil))
+        XCTAssertEqual(merged.trips.map(\.id), ["same"])
+        XCTAssertEqual(merged.trips.first?.endTime, newer.endTime)
+        let remote = PTTripHistorySnapshot(trips: [first], deletedTripIDs: [:],
+                                           clearedAt: newer.endTime, modifiedAt: newer.endTime)
+        let cleared = try XCTUnwrap(PTTripManager.mergeHistory(local: source, remote: remote))
+        XCTAssertTrue(cleared.trips.isEmpty)
+        XCTAssertEqual(cleared.clearedAt, newer.endTime)
+    }
+
+    func testHistoryLegacyArrayAndV3DocumentPreserveIdentity() throws {
+        let report = makeTripReport(start: Date(timeIntervalSince1970: 1_700_000_000), id: "legacy")
+        let encoder = JSONEncoder()
+        let legacy = try encoder.encode([report])
+        let legacySnapshot = try PTTripManager.decodeHistory(legacy)
+        XCTAssertEqual(legacySnapshot.trips.first?.id, "legacy")
+        let jsonTrips = try JSONSerialization.jsonObject(with: legacy)
+        let doc: [String: Any] = [
+            "schemaVersion": 3, "trips": jsonTrips,
+            "deletedTripIDs": ["removed": 100.0],
+            "clearedAt": 50.0, "modifiedAt": 200.0
+        ]
+        let data = try JSONSerialization.data(withJSONObject: doc)
+        let v3 = try PTTripManager.decodeHistory(data)
+        XCTAssertEqual(v3.trips.first?.id, report.id)
+        XCTAssertEqual(v3.deletedTripIDs["removed"], Date(timeIntervalSinceReferenceDate: 100))
+        XCTAssertEqual(v3.clearedAt, Date(timeIntervalSinceReferenceDate: 50))
+    }
+
     func testWidgetContentComparisonIgnoresOnlyTimestamp() {
         let first = PTWidgetSharedStatus(fuelLevel: 42, tripKm: 10, isConnected: true,
                                          parkedLat: 1, parkedLon: 2, address: "A",

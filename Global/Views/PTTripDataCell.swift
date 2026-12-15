@@ -23,6 +23,9 @@ class PTTripDataCell: PTBaseSwipeCell {
     }()
     private var thumbnailTask: Task<Void, Never>?
     private var thumbnailRequestID = UUID()
+    private var statLabels: [(value: UILabel, unit: UILabel)] = []
+    private lazy var startFormatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm"; return f }()
+    private lazy var endFormatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
     
     static let MapHeight: CGFloat = 140
     
@@ -84,8 +87,8 @@ class PTTripDataCell: PTBaseSwipeCell {
         view.backgroundColor = UIColor(white: 0.15, alpha: 1.0) // 默认占位底色
         view.isUserInteractionEnabled = true
         
-        let tap = UITapGestureRecognizer { sender in
-            self.mapImageTapAction?()
+        let tap = UITapGestureRecognizer { [weak self] sender in
+            self?.mapImageTapAction?()
         }
         view.addGestureRecognizer(tap)
         return view
@@ -129,6 +132,7 @@ class PTTripDataCell: PTBaseSwipeCell {
         super.init(frame: frame)
         setupUI()
         setupConstraints()
+        buildStatsGrid()
     }
     
     required init?(coder: NSCoder) {
@@ -212,10 +216,14 @@ class PTTripDataCell: PTBaseSwipeCell {
     // MARK: - 🧠 数据绑定与更新逻辑
     private func bindData() {
         // 时间标题
-        let startFormatter = DateFormatter()
-        startFormatter.dateFormat = "MM-dd HH:mm"
-        let endFormatter = DateFormatter()
-        endFormatter.dateFormat = "HH:mm"
+        guard cellModel != nil else {
+            timeTitleLabel.text = nil
+            reviewSummaryLabel.text = nil
+            dnaSummaryLabel.text = nil
+            for labels in statLabels { labels.value.text = nil; labels.unit.text = nil }
+            loadThumbnailImage()
+            return
+        }
         let startTime = startFormatter.string(from: cellModel.startTime)
         let endTime = endFormatter.string(from: cellModel.endTime)
         timeTitleLabel.text = "🏁 \(startTime) -> \(endTime)"
@@ -238,37 +246,38 @@ class PTTripDataCell: PTBaseSwipeCell {
     }
     
     // 🚀 构建现代化网格 UI
+    private func buildStatsGrid() {
+        guard statLabels.isEmpty else { return }
+        let icons = [
+            UIImage(systemName: "road.lanes") ?? UIImage(),
+            UIImage(systemName: "gauge.with.dots.needle.100percent") ?? UIImage(),
+            UIImage(systemName: "gauge.with.dots.needle.50percent") ?? UIImage(),
+            UIImage(.arrow.counterclockwiseCircle),
+            UIImage(systemName: "fuelpump") ?? UIImage()
+        ]
+        let items = icons.map { createStatItem(icon: $0, value: "", unit: "") }
+        for views in [[items[0], items[1]], [items[2], items[3]], [items[4], UIView()]] {
+            let row = UIStackView(arrangedSubviews: views)
+            row.axis = .horizontal
+            row.distribution = .fillEqually
+            statsGridStackView.addArrangedSubview(row)
+        }
+    }
+
     private func updateStatsGrid() {
-        // 清理旧视图
-        statsGridStackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        
-        // 第一行：里程 & 极速
-        let row1 = UIStackView(arrangedSubviews: [
-            createStatItem(icon: UIImage(systemName: "road.lanes") ?? UIImage(), value: PTDashboardConfig.shared.appShowMileageValueString(cellModel.distanceKm), unit: PTDashboardConfig.shared.appShowUniLabel),
-            createStatItem(icon: UIImage(systemName: "gauge.with.dots.needle.100percent") ?? UIImage(), value: PTDashboardConfig.shared.appShowMileageValueString(cellModel.maxSpeedKmh), unit: PTDashboardConfig.shared.appShowUniLabel + "/h")
-        ])
-        row1.axis = .horizontal
-        row1.distribution = .fillEqually
-        
-        // 第二行：均速 & 最大转速
-        let row2 = UIStackView(arrangedSubviews: [
-            createStatItem(icon: UIImage(systemName: "gauge.with.dots.needle.50percent") ?? UIImage(), value: PTDashboardConfig.shared.appShowMileageValueString(cellModel.gpsAvgSpeedKmh), unit: PTDashboardConfig.shared.appShowUniLabel + "/h"),
-            createStatItem(icon: UIImage(.arrow.counterclockwiseCircle), value: "\(cellModel.maxRpm)", unit: "rpm")
-        ])
-        row2.axis = .horizontal
-        row2.distribution = .fillEqually
-        
-        // 第三行：油耗
-        let row3 = UIStackView(arrangedSubviews: [
-            createStatItem(icon: UIImage(systemName: "fuelpump") ?? UIImage(), value: String(format: "%.1f", cellModel.avgConsumption), unit: "L/100" + PTDashboardConfig.shared.appShowUniLabel),
-            UIView() // 占位空 View，保持网格对齐
-        ])
-        row3.axis = .horizontal
-        row3.distribution = .fillEqually
-        
-        statsGridStackView.addArrangedSubview(row1)
-        statsGridStackView.addArrangedSubview(row2)
-        statsGridStackView.addArrangedSubview(row3)
+        let config = PTDashboardConfig.shared
+        let unit = config.appShowUniLabel
+        let values: [(String, String)] = [
+            (config.appShowMileageValueString(cellModel.distanceKm), unit),
+            (config.appShowMileageValueString(cellModel.maxSpeedKmh), unit + "/h"),
+            (config.appShowMileageValueString(cellModel.gpsAvgSpeedKmh), unit + "/h"),
+            ("\(cellModel.maxRpm)", "rpm"),
+            (String(format: "%.1f", cellModel.avgConsumption), "L/100" + unit)
+        ]
+        for (labels, content) in zip(statLabels, values) {
+            if labels.value.text != content.0 { labels.value.text = content.0 }
+            if labels.unit.text != content.1 { labels.unit.text = content.1 }
+        }
     }
 
     // EN: Keep the compact list summary localized while the detailed analyzer owns the full event presentation.
@@ -324,6 +333,7 @@ class PTTripDataCell: PTBaseSwipeCell {
             make.bottom.equalToSuperview()
         }
         
+        statLabels.append((valLabel, unitLabel))
         return container
     }
     

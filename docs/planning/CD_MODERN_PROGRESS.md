@@ -169,3 +169,10 @@ Scope = code changes and static checks only. No Xcode build or UIKit XCTest has 
 - 043, 051–055: Twin metric labels and rows are reused; eliminate duplicate XP400 asset configuration; offscreen 3D presentation gate, clock reset, material/label differential updates, static 2D geometry invalidation on bounds/configuration change. Preserve renderer source and warning semantics. SceneKit and visual validation pending.
 - 080, 103: lyric playback observation balanced to visibility; weak timer callback, only previous/current line restyled after initial render, Reduce Motion respected. Permission/track-change regression pending.
 - 091: feedback coordinator already layered; only app-level refresh coalescing changed, consent, CloudKit and upload interfaces unchanged.
+
+## Continuation batch B
+
+- 020/065: merge duplicate stable IDs without Dictionary trap, honor tombstones even if only one snapshot loads, preserve rides created after a pre-load clear. Added legacy-array/v3 and duplicate/tombstone XCTest cases. Full pending-write durability/blackbox clear race and cloud failure injection remain open; no schema change.
+- 062: index trip history by stable ID; update index/revision on every history mutation; use indexed identity for deletion/selection/GPX completion.
+- 036/057: distinguish initial history loading from empty; keep history on disconnect; avoid submitting an unchanged diffable snapshot when history, units and language are unchanged. Static identity and visual tests pending. Per-item content versioning and other lists still pending.
+- 043/047/069: reuse history card stat grid and date formatters; nil model fallback and weak gesture capture. Ride DNA computation is still synchronous; cache/off-main analysis not completed.
