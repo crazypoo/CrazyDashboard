@@ -118,6 +118,30 @@ class PTPTTViewController: PTMotoBaseViewController {
     private var peerViews: [MCPeerID: PTPeerAvatarView] = [:]
     private var peerOrder: [MCPeerID] = []
     private var speakingPeers = Set<MCPeerID>()
+    private var peerSignals: [MCPeerID: (latency: Int, level: PTNetworkSignalLevel)] = [:]
+    private var pageVisible = false
+    private var localGlow: Bool?
+
+    // Read-only UI projection; the manager remains the sole owner of audio,
+    // membership and the existing PTT command/connection lifecycle.
+    private struct Presentation {
+        let status: String
+        let peers: [MCPeerID]
+        let isRunning: Bool
+        let handsFree: Bool
+        let needsAudioResume: Bool
+        let hasConnectedPeers: Bool
+        let localSpeaking: Bool
+    }
+
+    private func currentPresentation() -> Presentation {
+        let manager = PTLocalIntercomManager.shared
+        return Presentation(status: manager.currentStatusText, peers: manager.activePeers,
+                            isRunning: manager.isRunning, handsFree: manager.isHandsFreeMode,
+                            needsAudioResume: manager.needsAudioResume,
+                            hasConnectedPeers: manager.connectedPeersCount > 0,
+                            localSpeaking: manager.isLocalUserSpeaking)
+    }
 
     private var connectFriend:Int = 0
     // MARK: - UI 组件
@@ -177,7 +201,8 @@ class PTPTTViewController: PTMotoBaseViewController {
         let view = PTBaseButton(type: .custom)
         view.setImage(UIImage(.pencil.line).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
+        view.addActionHandlers(handler: { [weak self] _ in
+            guard let self, self.pageVisible, self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
             UIAlertController.base_textfield_alertVC(title:PTDashboardConfig.languageFunc(text: "Edit name"),okBtn: PTDashboardConfig.languageFunc(text: "button_confirm"), cancelBtn: PTDashboardConfig.languageFunc(text: "button_cancel"), placeHolders: ["Name"], textFieldTexts: [PTLocalIntercomManager.shared.customUserName], keyboardType: [.default], textFieldDelegate: self) { result in
                 if let resultValue = result["Name"] {
                     if PTLocalIntercomManager.shared.customUserName != resultValue {
@@ -221,11 +246,11 @@ class PTPTTViewController: PTMotoBaseViewController {
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        pageVisible = true
         setLeftButtons(views: [appLogo])
         setCustomRightButtons(buttons: [pencilButton,avatarButton],buttonSpacing: CGFloat.GlobalItemSpacing)
 
         refreshPeerUI()
-        self.statusLabel.text = PTLocalIntercomManager.shared.currentStatusText
     }
 
     public override func viewDidLoad() {
@@ -238,9 +263,17 @@ class PTPTTViewController: PTMotoBaseViewController {
     
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        updateUIState()
+        refreshPeerUI()
     }
     
+    public override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        pageVisible = false
+        pttButton.layer.removeAllAnimations()
+        for avatar in peerViews.values { avatar.layer.removeAllAnimations() }
+        localGlow = nil
+    }
+
     public override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         // 不因页面切换改变 PTT 状态；是否运行由用户开关和组网状态决定。
@@ -338,8 +371,8 @@ class PTPTTViewController: PTMotoBaseViewController {
             make.height.equalTo(44)
         }
 
-        pt_observerLanguage {
-            if self.vcDidLoad {
+        pt_observerLanguage { [weak self] in
+            if let self, self.vcDidLoad {
                 self.statusLabel.text = PTDashboardConfig.languageFunc(text: "ptt_ready_connect")
                 self.updatePeerCount(self.connectFriend)
                 self.pttButton.setTitle(PTDashboardConfig.languageFunc(text: "ptt_push"), for: .normal)
@@ -357,19 +390,30 @@ class PTPTTViewController: PTMotoBaseViewController {
     // ES: Renderizar el contador y las tarjetas desde una sola instantánea actual.
     // 中文：使用同一份当前成员快照渲染人数和成员头像。
     private func refreshPeerUI() {
-        refreshPeerUI(with: PTLocalIntercomManager.shared.activePeers)
-    }
-
-    private func refreshPeerUI(with peers: [MCPeerID]) {
-        updatePeerCount(peers.count)
-        renderPeerList(peers)
-        updateUIState()
+        let snapshot = currentPresentation()
+        let members = Set(snapshot.peers)
+        speakingPeers.formIntersection(members)
+        peerSignals = peerSignals.filter { members.contains($0.key) }
+        guard pageVisible else { return }
+        if statusLabel.text != snapshot.status { statusLabel.text = snapshot.status }
+        updatePeerCount(snapshot.peers.count)
+        renderPeerList(snapshot.peers)
+        for (peer, avatar) in peerViews {
+            avatar.setSpeakingGlow(speakingPeers.contains(peer))
+            if let signal = peerSignals[peer] {
+                avatar.updateSignal(latency: signal.latency, signal: signal.level)
+            }
+        }
+        updateUIState(snapshot)
+        renderLocalGlow(snapshot.localSpeaking)
     }
 
     private func updatePeerCount(_ count: Int) {
         connectFriend = count
-        peersCountLabel.text = PTDashboardConfig.language(key: "ptt_ready_connect_count", count)
-        peersCountLabel.textColor = count > 0 ? .systemGreen : .gray
+        let title = PTDashboardConfig.language(key: "ptt_ready_connect_count", count)
+        if peersCountLabel.text != title { peersCountLabel.text = title }
+        let color: UIColor = count > 0 ? .systemGreen : .gray
+        if peersCountLabel.textColor != color { peersCountLabel.textColor = color }
     }
 
     private func renderPeerList(_ peers: [MCPeerID]) {
@@ -475,17 +519,19 @@ class PTPTTViewController: PTMotoBaseViewController {
         PTLocalIntercomManager.shared.stopTalking()
     }
     
-    private func updateUIState() {
-        let isRunning = PTLocalIntercomManager.shared.isRunning
-        let isHandsFree = PTLocalIntercomManager.shared.isHandsFreeMode
-        let hasConnectedPeers = PTLocalIntercomManager.shared.connectedPeersCount > 0
+    private func updateUIState(_ presentation: Presentation? = nil) {
+        guard pageVisible else { return }
+        let snapshot = presentation ?? currentPresentation()
+        let isRunning = snapshot.isRunning
+        let isHandsFree = snapshot.handsFree
+        let hasConnectedPeers = snapshot.hasConnectedPeers
         
         if isRunning {
             powerButton.setTitle(PTDashboardConfig.languageFunc(text: "ptt_out"), for: .normal)
             powerButton.backgroundColor = .systemRed
             modeSwitchButton.isHidden = false
             pttButton.isHidden = false
-            let needsAudioResume = PTLocalIntercomManager.shared.needsAudioResume
+            let needsAudioResume = snapshot.needsAudioResume
             resumeAudioButton.isHidden = !needsAudioResume
             modeSwitchButton.isEnabled = !needsAudioResume
             pttButton.isEnabled = !needsAudioResume && hasConnectedPeers
@@ -517,68 +563,68 @@ class PTPTTViewController: PTMotoBaseViewController {
 }
 
 extension PTPTTViewController: PTLocalIntercomDelegate {
-    
+
     public func intercomManager(_ manager: PTLocalIntercomManager, didChangeStatus status: String) {
-        // 确保在主线程更新 UI
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            if self.statusLabel.text != status { self.statusLabel.text = status }
-            self.updateUIState()
-        }
+        DispatchQueue.main.async { [weak self] in self?.refreshPeerUI() }
     }
-    
+
     public func intercomManager(_ manager: PTLocalIntercomManager, didUpdatePeers count: Int) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.updatePeerCount(count)
-            self.updateUIState()
-        }
+        DispatchQueue.main.async { [weak self] in self?.refreshPeerUI() }
     }
-    
+
     public func intercomManager(_ manager: PTLocalIntercomManager, didUpdatePeerList peers: [MCPeerID]) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.refreshPeerUI(with: peers)
-        }
+        DispatchQueue.main.async { [weak self] in self?.refreshPeerUI() }
     }
-    
+
     public func intercomManager(_ manager: PTLocalIntercomManager, speakingPeersChanged speakingPeers: [MCPeerID]) {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            let next = Set(speakingPeers)
+            let members = Set(PTLocalIntercomManager.shared.activePeers)
+            let next = Set(speakingPeers).intersection(members)
             guard next != self.speakingPeers else { return }
             self.speakingPeers = next
-            for (peer, avatarView) in self.peerViews {
-                avatarView.setSpeakingGlow(next.contains(peer))
-            }
+            guard self.pageVisible else { return }
+            for (peer, avatar) in self.peerViews { avatar.setSpeakingGlow(next.contains(peer)) }
         }
     }
-    
+
     public func intercomManager(_ manager: PTLocalIntercomManager, localUserIsSpeaking: Bool) {
         DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            if localUserIsSpeaking {
-                // 🗣️ 正在说话：为 PTT 按钮添加向外发散的强烈光晕
-                UIView.animate(withDuration: 0.2) {
-                    // 使用鲜艳的颜色作为光晕（如果是按压状态本身是红色，用红色阴影会非常有冲击力）
-                    self.pttButton.layer.shadowColor = UIColor.systemRed.cgColor
-                    self.pttButton.layer.shadowRadius = 25    // 光晕扩散的范围
-                    self.pttButton.layer.shadowOpacity = 1.0  // 光晕的亮度 (0.0 ~ 1.0)
-                    self.pttButton.layer.shadowOffset = .zero // 居中发散，不偏移
-                    self.pttButton.layer.masksToBounds = false // 🚨 核心：允许阴影渲染到按钮外部
-                }
-            } else {
-                // 🔇 停止说话：平滑地收起光晕
-                UIView.animate(withDuration: 0.3) {
-                    self.pttButton.layer.shadowOpacity = 0.0
-                }
-            }
+            self?.renderLocalGlow(PTLocalIntercomManager.shared.isLocalUserSpeaking)
         }
     }
-    
+
+    private func renderLocalGlow(_ speaking: Bool) {
+        guard pageVisible, localGlow != speaking else { return }
+        localGlow = speaking
+        let changes = {
+            if speaking {
+                self.pttButton.layer.shadowColor = UIColor.systemRed.cgColor
+                self.pttButton.layer.shadowRadius = 25
+                self.pttButton.layer.shadowOffset = .zero
+                self.pttButton.layer.masksToBounds = false
+            }
+            self.pttButton.layer.shadowOpacity = speaking ? 1 : 0
+        }
+        let policy = PTMotionPolicy(baseDuration: speaking ? 0.2 : 0.3,
+            environment: PTMotionEnvironment(reduceMotion: UIAccessibility.isReduceMotionEnabled,
+                lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                isVisible: viewIfLoaded?.window != nil,
+                isAppActive: viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive))
+        switch policy.decision() {
+        case .animated(let duration):
+            UIView.animate(withDuration: duration, delay: 0, options: [.beginFromCurrentState], animations: changes)
+        case .staticOnly, .disabled:
+            UIView.performWithoutAnimation(changes)
+        }
+    }
+
     public func intercomManager(_ manager: PTLocalIntercomManager, didUpdateNetworkStatusFor peer: MCPeerID, latency: Int, signal: PTNetworkSignalLevel) {
         DispatchQueue.main.async { [weak self] in
-            self?.peerViews[peer]?.updateSignal(latency: latency, signal: signal)
+            guard let self, PTLocalIntercomManager.shared.activePeers.contains(peer) else { return }
+            self.peerSignals[peer] = (latency, signal)
+            guard self.pageVisible else { return }
+            self.peerViews[peer]?.updateSignal(latency: latency, signal: signal)
         }
     }
 }
