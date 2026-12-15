@@ -31,6 +31,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
 
     var listEmptyConfig:PTEmptyDataViewConfig!
     private var snapshotRequestsInFlight = Set<String>()
+    private var shareGeneration: UInt64 = 0
     private var contentRevision = 0
     private var renderedHistoryRevision: UInt64?
     private var renderedLanguage: String?
@@ -54,7 +55,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             guard let rows = sectionModel.rows, rows.indices.contains(indexPath.row),
                   let box = rows[indexPath.row].dataModel as? PTTripHistoryRowBox else { return [] }
             let deleteAction = PTSwipeAction(name: PTDashboardConfig.languageFunc(text: "Delete"),image: nil, nameColor:.white,nameFont:.appfont(size: 14), backgroundColor: .systemRed) { sender in
-                self?.requestDeleteTrip(reportID: box.report.id)
+                self?.requestDeleteTrip(reportID: box.report.id, vehicleID: box.report.vehicleID)
             }
             return [deleteAction]
         }
@@ -72,20 +73,29 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             cell.configure(report: report, historyRevision: box.historyRevision)
             cell.trashAction = { [weak owner] in
                 Task { @MainActor [weak owner] in
-                    owner?.requestDeleteTrip(reportID: report.id)
+                    owner?.requestDeleteTrip(reportID: report.id, vehicleID: report.vehicleID)
                 }
             }
 
             // 处理 GPX 导出交互
             cell.gpxExportAction = { [weak owner, weak cell] (gpxFileName, senderView) in
+                guard let owner, owner.canPresentHistoryShare else { return }
+                owner.shareGeneration &+= 1
+                let generation = owner.shareGeneration
                 PTiCloudFileManager.shared.fetchCloudFileIfNeeded(fileName: gpxFileName) { [weak owner, weak cell, weak senderView] localURL in
                     DispatchQueue.main.async {
-                        guard let owner, let senderView, cell?.cellModel?.id == report.id,
+                        guard let owner, owner.shareGeneration == generation,
+                              owner.canPresentHistoryShare,
+                              let senderView, cell?.cellModel?.id == report.id,
                               let window = owner.viewIfLoaded?.window,
                               senderView.window === window,
                               window.windowScene?.activationState == .foregroundActive,
                               owner.presentedViewController == nil,
-                              PTTripManager.shared.historyReport(id: report.id)?.gpxFileName == gpxFileName else { return }
+                              let latest = PTTripManager.shared.historyReport(id: report.id),
+                              latest.vehicleID == report.vehicleID,
+                              latest.gpxFileName == gpxFileName else { return }
+                        // Consume the generation before either terminal presentation.
+                        owner.shareGeneration &+= 1
                         guard let url = localURL else {
                             PTProgressHUD.show(text: PTDashboardConfig.languageFunc(text: "alert_title"))
                             return
@@ -179,6 +189,24 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         listSet()
     }
     
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        shareGeneration &+= 1
+    }
+
+    private var canPresentHistoryShare: Bool {
+        guard let window = viewIfLoaded?.window,
+              window.windowScene?.activationState == .foregroundActive,
+              presentedViewController == nil,
+              !isBeingDismissed, !isMovingFromParent else { return false }
+        if let navigationController, navigationController.topViewController !== self { return false }
+        if let tabBarController {
+            let selected = tabBarController.selectedViewController
+            if selected !== self && selected !== navigationController { return false }
+        }
+        return true
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
 
@@ -241,9 +269,9 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
     // EN: Confirm deletion by stable report ID so equal timestamps and reused index paths cannot remove the wrong ride.
     // ES: Confirma el borrado mediante el ID estable para que fechas iguales y celdas reutilizadas no eliminen otra ruta.
     // 中文：使用稳定报告 ID 确认删除，避免相同时间戳或复用索引误删其他骑行记录。
-    private func requestDeleteTrip(reportID: String) {
-        guard let selected = PTTripManager.shared.historyReport(id: reportID) else { return }
-        let vehicleID = selected.vehicleID
+    private func requestDeleteTrip(reportID: String, vehicleID: UUID?) {
+        guard let selected = PTTripManager.shared.historyReport(id: reportID),
+              selected.vehicleID == vehicleID else { return }
         UIAlertController.base_alertVC(
             title: PTDashboardConfig.languageFunc(text: "Delete") + "?",
             okBtns: [PTDashboardConfig.languageFunc(text: "button_confirm")],
