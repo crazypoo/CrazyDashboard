@@ -30,6 +30,40 @@ final class PTLyricsViewController: PTMotoBaseViewController {
     private var activeLineIndex = -1
     private var observingPlayback = false
     private var hasStyledLyrics = false
+    // Prefix maximum preserves the previous lastIndex(where:) rule even
+    // for a decoded document with unsorted or equal timestamps.
+    private lazy var timedLineIndex: [(time: TimeInterval, line: Int)] = {
+        let entries: [(time: TimeInterval, line: Int)] = document.lines.enumerated().compactMap { index, lyric in
+            guard let time = lyric.startTime, time.isFinite else { return nil }
+            return (time, index)
+        }
+        var last = -1
+        return entries.sorted {
+            $0.time == $1.time ? $0.line < $1.line : $0.time < $1.time
+        }.map { entry in
+            last = max(last, entry.line)
+            return (entry.time, last)
+        }
+    }()
+
+    private func lineIndex(at time: TimeInterval) -> Int {
+        guard time.isFinite else { return -1 }
+        var low = 0
+        var high = timedLineIndex.count
+        while low < high {
+            let mid = low + (high - low) / 2
+            if timedLineIndex[mid].time <= time { low = mid + 1 }
+            else { high = mid }
+        }
+        return low == 0 ? -1 : timedLineIndex[low - 1].line
+    }
+
+    private func lyricFont(active: Bool) -> UIFont {
+        UIFontMetrics(forTextStyle: .body).scaledFont(
+            for: .systemFont(ofSize: active ? 21 : 18, weight: active ? .bold : .regular),
+            compatibleWith: traitCollection
+        )
+    }
 
     var isFullLyricsAllowed: (() -> Bool)?
 
@@ -94,7 +128,8 @@ final class PTLyricsViewController: PTMotoBaseViewController {
         artworkImageView.clipsToBounds = true
         artworkImageView.alpha = 0.18
 
-        let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterialDark))
+        let blurView = UIVisualEffectView(effect: UIAccessibility.isReduceTransparencyEnabled
+                                          ? nil : UIBlurEffect(style: .systemChromeMaterialDark))
         blurView.isUserInteractionEnabled = false
 
         let overlayView = UIView()
@@ -160,7 +195,7 @@ final class PTLyricsViewController: PTMotoBaseViewController {
         closeButton.snp.makeConstraints { make in
             make.top.equalTo(view.safeAreaLayoutGuide).offset(12)
             make.trailing.equalToSuperview().inset(18)
-            make.size.equalTo(36)
+            make.size.equalTo(44)
         }
         titleLabel.snp.makeConstraints { make in
             make.top.equalTo(view.safeAreaLayoutGuide).offset(18)
@@ -205,7 +240,7 @@ final class PTLyricsViewController: PTMotoBaseViewController {
         let label = UILabel()
         label.text = text
         label.textColor = UIColor.white.withAlphaComponent(0.72)
-        label.font = .systemFont(ofSize: 18, weight: .regular)
+        label.font = lyricFont(active: false)
         label.textAlignment = .center
         label.numberOfLines = 0
         label.adjustsFontForContentSizeCategory = true
@@ -249,13 +284,10 @@ final class PTLyricsViewController: PTMotoBaseViewController {
     }
 
     private func updateActiveLine() {
-        guard document.isSynced, !document.lines.isEmpty else { return }
-
-        let currentTime = max(0, musicPlayer.currentPlaybackTime)
-        let newIndex = document.lines.lastIndex {
-            guard let startTime = $0.startTime else { return false }
-            return startTime <= currentTime
-        } ?? -1
+        guard !timedLineIndex.isEmpty, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
+        let currentTime = musicPlayer.currentPlaybackTime
+        guard currentTime.isFinite else { return }
+        let newIndex = lineIndex(at: max(0, currentTime))
         guard !hasStyledLyrics || newIndex != activeLineIndex else { return }
         let previousIndex = activeLineIndex
         activeLineIndex = newIndex
@@ -267,7 +299,7 @@ final class PTLyricsViewController: PTMotoBaseViewController {
                 let label = lyricLabels[index]
                 let isActive = index == newIndex
                 label.textColor = isActive ? PTDashboardConfig.shared.appMainColor : UIColor.white.withAlphaComponent(0.62)
-                label.font = .systemFont(ofSize: isActive ? 21 : 18, weight: isActive ? .bold : .regular)
+                label.font = lyricFont(active: isActive)
                 label.alpha = isActive ? 1 : 0.82
             }
         }

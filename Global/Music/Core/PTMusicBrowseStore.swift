@@ -10,6 +10,7 @@
 import Combine
 import Foundation
 import MusicKit
+import PToolsLogging
 
 public nonisolated protocol PTMusicLibraryServing: Sendable {
     func songs(limit: Int, offset: Int) async throws -> [Song]
@@ -688,24 +689,25 @@ public final class PTMusicBrowseStore: ObservableObject {
         timeout: Bool = false,
         error: PTMusicUIError? = nil
     ) {
-        var fields = [
-            "event=\(event)",
-            "surface=\(key.surface.rawValue)",
-            "source=\(key.source.rawValue)",
-            "category=\(key.category.rawValue)",
-            "keywordLength=\(key.keywordLength)",
-            "generation=\(generation)",
-            "requestID=\(requestID.uuidString)",
-            "offset=\(offset)",
-            "limit=\(limit)",
-            "cacheHit=\(cacheHit)",
-            "cancelled=\(cancelled)",
-            "staleDropped=\(staleDropped)",
-            "timeout=\(timeout)"
+        // Ordinary UI diagnostics must not enter the frozen protocol log.
+        // Use bounded, non-identifying values; omit request UUID and query.
+        var fields: PTLogMetadata = [
+            "surface": key.surface.rawValue,
+            "source": key.source.rawValue,
+            "category": String(key.category.rawValue),
+            "keywordLength": String(key.keywordLength),
+            "offset": String(offset),
+            "limit": String(limit),
+            "cacheHit": String(cacheHit),
+            "cancelled": String(cancelled),
+            "staleDropped": String(staleDropped),
+            "timeout": String(timeout)
         ]
-        if let resultCount { fields.append("resultCount=\(resultCount)") }
-        if let elapsed { fields.append("elapsedMs=\(Int(elapsed * 1_000))") }
-        if let error { fields.append("errorType=\(error.rawValue)") }
-        PTOBDLogger.shared.ptLog("[Music] " + fields.joined(separator: " "))
+        if let resultCount { fields["resultCount"] = String(resultCount) }
+        if let elapsed, elapsed.isFinite {
+            fields["elapsedMs"] = String(Int(min(max(elapsed, 0), 86_400) * 1_000))
+        }
+        if let error { fields["errorType"] = error.rawValue }
+        PTLogger.debug("music.browse." + event, category: .media, metadata: fields)
     }
 }
