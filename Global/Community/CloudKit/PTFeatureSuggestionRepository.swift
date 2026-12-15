@@ -48,7 +48,7 @@ public actor PTFeatureSuggestionRepository {
 
     public func isVoted(suggestionID: String) async throws -> Bool {
         guard let (database, recordID) = try await voteContext(suggestionID: suggestionID) else {
-            return false
+            throw PTFeedbackError.cloudAccountUnavailable
         }
         do {
             _ = try await database.record(for: recordID)
