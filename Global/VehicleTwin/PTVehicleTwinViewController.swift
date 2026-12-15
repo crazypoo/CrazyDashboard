@@ -415,6 +415,8 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private func render(_ snapshot: PTVehicleTwinSnapshot) {
         currentSnapshot = snapshot
         guard isPresentingTwin else { return }
+        let signpost = PTPerformanceMonitor.shared.begin("TwinPresentation")
+        defer { PTPerformanceMonitor.shared.end("TwinPresentation", identifier: signpost) }
         twin3DView.refreshFallbackState()
 
         let effectiveMode: PTVehicleTwinDisplayMode = selectedMode == .twoD || twin3DView.shouldFallbackTo2D

@@ -216,6 +216,8 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         // A caller requesting completion still gets the original apply contract.
         if finishTask == nil, renderedHistoryRevision == manager.tripHistoryRevision,
            renderedLanguage == language, renderedMetric == metric { return }
+        let signpost = PTPerformanceMonitor.shared.begin("TripListPrepare")
+        defer { PTPerformanceMonitor.shared.end("TripListPrepare", identifier: signpost) }
         renderedHistoryRevision = manager.tripHistoryRevision
         renderedLanguage = language
         renderedMetric = metric

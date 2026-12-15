@@ -13,81 +13,49 @@ final class PTAppUpdatePresenter {
 
     static let shared = PTAppUpdatePresenter()
 
-    private var isPresenting = false
+    private weak var activeAlert: UIAlertController?
+    private var activeScope: PTSceneContext.Scope?
 
     private init() {}
 
     // MARK: - Public
 
-    func present(_ result: PTAppUpdateResult) {
+    func present(_ result: PTAppUpdateResult, in scene: UIWindowScene) {
+        guard scene.activationState == .foregroundActive else { return }
+        if let alert = activeAlert,
+           alert.presentingViewController != nil || alert.viewIfLoaded?.window != nil { return }
+        activeAlert = nil
+        activeScope = nil
+
+        let manifest: PTAppUpdateManifest
+        let required: Bool
         switch result {
-
-        case .latest,
-             .unavailable:
-            return
-
-        case .optional(let manifest):
-            presentOptionalUpdate(manifest)
-
-        case .required(let manifest):
-            presentRequiredUpdate(manifest)
+        case .latest, .unavailable: return
+        case .optional(let value): manifest = value; required = false
+        case .required(let value): manifest = value; required = true
         }
+
+        guard let scope = PTSceneContext.scope(for: scene),
+              let controller = PTSceneContext.currentViewController(in: scene),
+              controller.viewIfLoaded?.window?.windowScene === scene,
+              !(controller is UIAlertController),
+              controller.presentedViewController == nil,
+              !controller.isBeingDismissed, !controller.isBeingPresented else { return }
+        let alert = makeAlert(
+            title: updateTitle(required: required),
+            message: updateMessage(manifest: manifest, required: required),
+            required: required, manifest: manifest
+        )
+        activeAlert = alert
+        activeScope = scope
+        controller.present(alert, animated: true)
     }
 
-    // MARK: - Optional
-
-    private func presentOptionalUpdate(
-        _ manifest: PTAppUpdateManifest
-    ) {
-        guard !isPresenting else { return }
-
-        isPresenting = true
-
-        let title = updateTitle(
-            required: false
-        )
-
-        let message = updateMessage(
-            manifest: manifest,
-            required: false
-        )
-
-        let alert = makeAlert(
-            title: title,
-            message: message,
-            required: false,
-            manifest: manifest
-        )
-
-        presentAlert(alert)
-    }
-
-    // MARK: - Required
-
-    private func presentRequiredUpdate(
-        _ manifest: PTAppUpdateManifest
-    ) {
-        guard !isPresenting else { return }
-
-        isPresenting = true
-
-        let title = updateTitle(
-            required: true
-        )
-
-        let message = updateMessage(
-            manifest: manifest,
-            required: true
-        )
-
-        let alert = makeAlert(
-            title: title,
-            message: message,
-            required: true,
-            manifest: manifest
-        )
-
-        presentAlert(alert)
+    func sceneDidDisconnect(_ scene: UIWindowScene) {
+        guard activeScope == PTSceneContext.scope(for: scene) else { return }
+        activeAlert?.dismiss(animated: false)
+        activeAlert = nil
+        activeScope = nil
     }
 
     // MARK: - Alert
@@ -112,7 +80,8 @@ final class PTAppUpdatePresenter {
                 style: .cancel
             ) { [weak self] _ in
 
-                self?.isPresenting = false
+                self?.activeAlert = nil
+                self?.activeScope = nil
             }
 
             alert.addAction(later)
@@ -125,7 +94,8 @@ final class PTAppUpdatePresenter {
 
             guard let self else { return }
 
-            self.isPresenting = false
+            self.activeAlert = nil
+            self.activeScope = nil
 
             self.openTestFlight(
                 manifest
@@ -137,29 +107,6 @@ final class PTAppUpdatePresenter {
         alert.preferredAction = update
 
         return alert
-    }
-
-    // MARK: - Present
-
-    private func presentAlert(
-        _ alert: UIAlertController
-    ) {
-        guard let controller = topViewController() else {
-            isPresenting = false
-            return
-        }
-
-        guard controller.presentedViewController == nil
-                || controller.presentedViewController is UIAlertController == false
-        else {
-            isPresenting = false
-            return
-        }
-
-        controller.present(
-            alert,
-            animated: true
-        )
     }
 
     // MARK: - TestFlight
@@ -319,64 +266,4 @@ final class PTAppUpdatePresenter {
         return text
     }
 
-    // MARK: - Top VC
-
-    private func topViewController(
-        from controller: UIViewController? = nil
-    ) -> UIViewController? {
-
-        let root: UIViewController?
-
-        if let controller {
-            root = controller
-        } else {
-            root = UIApplication.shared
-                .connectedScenes
-                .compactMap {
-                    $0 as? UIWindowScene
-                }
-                .filter {
-                    $0.activationState == .foregroundActive
-                }
-                .flatMap {
-                    $0.windows
-                }
-                .first(
-                    where: {
-                        $0.isKeyWindow
-                    }
-                )?
-                .rootViewController
-        }
-
-        guard let root else {
-            return nil
-        }
-
-        if let presented =
-            root.presentedViewController {
-
-            return topViewController(
-                from: presented
-            )
-        }
-
-        if let navigation =
-            root as? UINavigationController {
-
-            return topViewController(
-                from: navigation.visibleViewController
-            )
-        }
-
-        if let tabBar =
-            root as? UITabBarController {
-
-            return topViewController(
-                from: tabBar.selectedViewController
-            )
-        }
-
-        return root
-    }
 }

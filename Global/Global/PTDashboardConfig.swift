@@ -199,7 +199,7 @@ class PTDashboardConfig: NSObject,@unchecked Sendable  {
         cn.keyName = "zh"
         cn.localozableName = "zh-Hans"
         cn.isSelected = PTMotoUserDefaultStruct.userSetLanguage == cn.keyName
-        cn.flag = Flag(countryCode: "CN")!.originalImage
+        cn.flag = Flag(countryCode: "CN")?.originalImage ?? UIImage(systemName: "globe") ?? UIImage()
         cn.voiceValue = "zh-CN"
         
         let cn_tw = PTLanguageModel()
@@ -207,7 +207,7 @@ class PTDashboardConfig: NSObject,@unchecked Sendable  {
         cn_tw.keyName = "tw"
         cn_tw.localozableName = "zh-Hant"
         cn_tw.isSelected = PTMotoUserDefaultStruct.userSetLanguage == cn_tw.keyName
-        cn_tw.flag = Flag(countryCode: "TW")!.originalImage
+        cn_tw.flag = Flag(countryCode: "TW")?.originalImage ?? UIImage(systemName: "globe") ?? UIImage()
         cn_tw.voiceValue = "zh-TW"
 
         let en = PTLanguageModel()
@@ -215,7 +215,7 @@ class PTDashboardConfig: NSObject,@unchecked Sendable  {
         en.keyName = "en"
         en.localozableName = "en"
         en.isSelected = PTMotoUserDefaultStruct.userSetLanguage == en.keyName
-        en.flag = Flag(countryCode: "US")!.originalImage
+        en.flag = Flag(countryCode: "US")?.originalImage ?? UIImage(systemName: "globe") ?? UIImage()
         en.voiceValue = "en-US"
 
         let tr = PTLanguageModel()
@@ -223,7 +223,7 @@ class PTDashboardConfig: NSObject,@unchecked Sendable  {
         tr.keyName = "tr"
         tr.localozableName = "tr"
         tr.isSelected = PTMotoUserDefaultStruct.userSetLanguage == tr.keyName
-        tr.flag = Flag(countryCode: "TR")!.originalImage
+        tr.flag = Flag(countryCode: "TR")?.originalImage ?? UIImage(systemName: "globe") ?? UIImage()
         tr.voiceValue = "tr-TR"
 
         let fr = PTLanguageModel()
@@ -231,7 +231,7 @@ class PTDashboardConfig: NSObject,@unchecked Sendable  {
         fr.keyName = "fr"
         fr.localozableName = "fr"
         fr.isSelected = PTMotoUserDefaultStruct.userSetLanguage == fr.keyName
-        fr.flag = Flag(countryCode: "FR")!.originalImage
+        fr.flag = Flag(countryCode: "FR")?.originalImage ?? UIImage(systemName: "globe") ?? UIImage()
         fr.voiceValue = "fr-FR"
 
         let de = PTLanguageModel()
@@ -239,7 +239,7 @@ class PTDashboardConfig: NSObject,@unchecked Sendable  {
         de.keyName = "de"
         de.localozableName = "de"
         de.isSelected = PTMotoUserDefaultStruct.userSetLanguage == de.keyName
-        de.flag = Flag(countryCode: "DE")!.originalImage
+        de.flag = Flag(countryCode: "DE")?.originalImage ?? UIImage(systemName: "globe") ?? UIImage()
         de.voiceValue = "de-DE"
 
         let es = PTLanguageModel()
@@ -247,7 +247,7 @@ class PTDashboardConfig: NSObject,@unchecked Sendable  {
         es.keyName = "es"
         es.localozableName = "es"
         es.isSelected = PTMotoUserDefaultStruct.userSetLanguage == es.keyName
-        es.flag = Flag(countryCode: "ES")!.originalImage
+        es.flag = Flag(countryCode: "ES")?.originalImage ?? UIImage(systemName: "globe") ?? UIImage()
         es.voiceValue = "es-ES"
 
         let it = PTLanguageModel()
@@ -255,7 +255,7 @@ class PTDashboardConfig: NSObject,@unchecked Sendable  {
         it.keyName = "it"
         it.localozableName = "it"
         it.isSelected = PTMotoUserDefaultStruct.userSetLanguage == it.keyName
-        it.flag = Flag(countryCode: "IT")!.originalImage
+        it.flag = Flag(countryCode: "IT")?.originalImage ?? UIImage(systemName: "globe") ?? UIImage()
         it.voiceValue = "it-IT"
 
         // EN: Japanese and Russian complete the ten-language app selector without changing the BLE protocol.
@@ -266,7 +266,7 @@ class PTDashboardConfig: NSObject,@unchecked Sendable  {
         ja.keyName = "ja"
         ja.localozableName = "ja"
         ja.isSelected = PTMotoUserDefaultStruct.userSetLanguage == ja.keyName
-        ja.flag = Flag(countryCode: "JP")!.originalImage
+        ja.flag = Flag(countryCode: "JP")?.originalImage ?? UIImage(systemName: "globe") ?? UIImage()
         ja.voiceValue = "ja-JP"
 
         let ru = PTLanguageModel()
@@ -274,7 +274,7 @@ class PTDashboardConfig: NSObject,@unchecked Sendable  {
         ru.keyName = "ru"
         ru.localozableName = "ru"
         ru.isSelected = PTMotoUserDefaultStruct.userSetLanguage == ru.keyName
-        ru.flag = Flag(countryCode: "RU")!.originalImage
+        ru.flag = Flag(countryCode: "RU")?.originalImage ?? UIImage(systemName: "globe") ?? UIImage()
         ru.voiceValue = "ru-RU"
 
         return [cn, cn_tw, en, tr, fr, de, es, it, ja, ru]

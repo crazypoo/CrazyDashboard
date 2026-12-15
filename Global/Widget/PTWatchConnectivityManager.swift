@@ -15,6 +15,8 @@ public final class PTWatchConnectivityManager: NSObject, WCSessionDelegate {
     private let session = WCSession.default
     private var latestContext: [String: Any]
     private var pendingContext: [String: Any]?
+    private var retryTask: Task<Void, Never>?
+    private var retryAttempt = 0
     private let logger = Logger(subsystem: "com.cxl.xp400", category: "WatchConnectivity")
 
     private override init() {
@@ -26,7 +28,7 @@ public final class PTWatchConnectivityManager: NSObject, WCSessionDelegate {
     }
 
     public func update(status: PTWidgetSharedStatus) {
-        mergeAndSend(status.applicationContext)
+        mergeAndSend(status.applicationContext, removingKeys: status.languageIdentifier == nil ? [PTWidgetDataKeys.languageIdentifier] : [])
     }
 
     // EN: Publish the same read-only readiness result shown by Ride Center.
@@ -111,22 +113,54 @@ public final class PTWatchConnectivityManager: NSObject, WCSessionDelegate {
         mergeAndSend(navigation.applicationContext)
     }
 
-    private func mergeAndSend(_ values: [String: Any]) {
-        latestContext.merge(values) { _, newValue in newValue }
-        pendingContext = latestContext
+    private func mergeAndSend(_ values: [String: Any], removingKeys: [String] = []) {
+        var merged = latestContext
+        merged.merge(values) { _, newValue in newValue }
+        for key in removingKeys { merged.removeValue(forKey: key) }
+        if NSDictionary(dictionary: latestContext).isEqual(to: merged), pendingContext == nil { return }
+        latestContext = merged
+        pendingContext = merged
+        // Keep exactly one retry timer and the newest payload, never an obsolete queue.
+        guard retryTask == nil else { return }
         flushPendingContextIfPossible()
     }
 
     private func flushPendingContextIfPossible() {
         guard WCSession.isSupported(), session.activationState == .activated,
               let context = pendingContext else { return }
-
+        #if os(iOS)
+        guard session.isPaired, session.isWatchAppInstalled else { return }
+        #endif
         do {
             try session.updateApplicationContext(context)
             pendingContext = nil
+            retryAttempt = 0
+            retryTask?.cancel()
+            retryTask = nil
         } catch {
             logger.error("updateApplicationContext failed: \(error.localizedDescription, privacy: .public)")
+            scheduleRetry()
         }
+    }
+
+    private func scheduleRetry() {
+        guard retryTask == nil, retryAttempt < 3 else { return }
+        let delay = 1 << retryAttempt
+        retryAttempt += 1
+        retryTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard let self else { return }
+            self.retryTask = nil
+            self.flushPendingContextIfPossible()
+        }
+    }
+
+    private func reconcileActivatedSession() {
+        retryTask?.cancel()
+        retryTask = nil
+        retryAttempt = 0
+        if !latestContext.isEmpty { pendingContext = latestContext }
+        flushPendingContextIfPossible()
     }
 
     private nonisolated static func watchStatus(for state: PTRoadbookState) -> PTWatchNavigationStatus {
@@ -155,13 +189,23 @@ public final class PTWatchConnectivityManager: NSObject, WCSessionDelegate {
                 self.logger.error("activation failed: \(error.localizedDescription, privacy: .public)")
             }
             if activationState == .activated {
-                self.flushPendingContextIfPossible()
+                self.reconcileActivatedSession()
             }
         }
     }
 
     #if os(iOS)
-    nonisolated public func sessionDidBecomeInactive(_ session: WCSession) {}
+    nonisolated public func sessionDidBecomeInactive(_ session: WCSession) {
+        Task { @MainActor [weak self] in
+            guard let self, self.session.activationState != .activated else { return }
+            self.retryTask?.cancel()
+            self.retryTask = nil
+        }
+    }
+
+    nonisolated public func sessionWatchStateDidChange(_ session: WCSession) {
+        Task { @MainActor [weak self] in self?.reconcileActivatedSession() }
+    }
 
     nonisolated public func sessionDidDeactivate(_ session: WCSession) {
         session.activate()

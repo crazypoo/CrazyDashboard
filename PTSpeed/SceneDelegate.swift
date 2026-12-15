@@ -111,6 +111,9 @@ class SceneDelegate: PTWindowSceneDelegate {
 
     func sceneDidDisconnect(_ scene: UIScene) {
         foregroundPresentationGeneration &+= 1
+        if let windowScene = scene as? UIWindowScene {
+            PTAppUpdatePresenter.shared.sceneDidDisconnect(windowScene)
+        }
         PTPitWallManager.shared.setSceneActive(false, sceneID: scene.session.persistentIdentifier)
         // Called as the scene is being released by the system.
         // This occurs shortly after the scene enters the background, or when its session is discarded.
@@ -141,7 +144,7 @@ class SceneDelegate: PTWindowSceneDelegate {
             guard let self, let windowScene,
                   self.foregroundPresentationGeneration == generation,
                   windowScene.activationState == .foregroundActive else { return }
-            PTAppUpdatePresenter.shared.present(result)
+            PTAppUpdatePresenter.shared.present(result, in: windowScene)
         }
         
         // Push may be coalesced by the system, so every foreground activation

@@ -176,3 +176,11 @@ Scope = code changes and static checks only. No Xcode build or UIKit XCTest has 
 - 062: index trip history by stable ID; update index/revision on every history mutation; use indexed identity for deletion/selection/GPX completion.
 - 036/057: distinguish initial history loading from empty; keep history on disconnect; avoid submitting an unchanged diffable snapshot when history, units and language are unchanged. Static identity and visual tests pending. Per-item content versioning and other lists still pending.
 - 043/047/069: reuse history card stat grid and date formatters; nil model fallback and weak gesture capture. Ride DNA computation is still synchronous; cache/off-main analysis not completed.
+
+## Continuation batch C
+
+- 029/031: AppUpdate presents in the explicit active UIWindowScene using PTools PTSceneContext; disconnected scene invalidates only its own alert. Feedback foreground reconciliation already coalesced in batch A. Required/optional decisions and URLs unchanged.
+- 028/102/103: use PTools PTMainActorBridge.cancellableAfter and scene ownership for deferred status bar UI, retaining all original BLE delegate registration calls.
+- 085: WCSession latest-context reconciliation on activation/watch-state change, bounded retry after failed submission, exact-payload dedup and optional-language removal; wire keys and navigation/vehicle state projections unchanged. Device recovery tests pending.
+- 008/096: local OS signpost intervals around visible Twin presentation and trip list preparation; no payload/VIN/coordinates, no telemetry export. PToolsObservability graph unchanged; Instruments measurements pending.
+- 038: avoid force unwrap of FlagKit resources in the language selector; preserve flags and locale mapping, globe fallback only for missing resources. No replacement of FlagKit.
