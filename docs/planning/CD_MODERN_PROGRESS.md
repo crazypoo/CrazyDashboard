@@ -398,6 +398,24 @@ Start checkpoint `3c8e70098797593688fea22db088d6f18d781f25`. Original CD-MODERN-
 - Exact GitHub compare from start to code checkpoint: eleven commits and seven non-frozen Music and Feedback paths only; no BLE/OBD, protected communication, project, lockfiles, compatibility, entitlement or plist changes. No PTools repository edit. This scoped compare is not a new full recursive tree check.
 - No Xcode build, XCTest, Actions invocation, simulator/device or performance runs. No measured gains or runtime acceptance claimed.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch AD — code business logic only
+
+Reopened original uploaded CrazyDashboard_CD_MODERN_001_120_Master_Plan(2).md, 339 lines, particularly mandatory section 0 and Phase 06/10/11. Start checkpoint `b3257a946c06d7138bc61102e4be1fe40fff083c`. User owns all runtime validation.
+
+- 057: garage read-only record presentation reconciles maintenance/diagnostic/parts rows by stable record ID and rendered content (including localization, units, linked parts, notes); same content skips view destruction, unchanged rows survive reorder, malformed duplicate IDs handled in buckets. Delete captures the owning vehicle ID and verifies current vehicle before using existing store delete with explicit vehicleID. Empty vehicle state clears stale fuel/tire/refuel labels. No vehicle store, command, connection or diagnostic execution changes. Original plan's named primary list surfaces have code implementations across prior batches and this one, so 057 advances to source implementation complete. This is not a global all-list audit or runtime acceptance.
+- 032/054/057/103: ride photo gallery uses one stable sorted deduplicated ID snapshot for rows/selection/swipe deletion; thumbnail requests owned by cell and generation, cancelled on reuse/end-display/page departure. PTools PTImageDownsampler loads 112px bitmap on utility task, cache keyed by attachment ID/size/file revision, bounded 80 images and 8 MiB decoded cost, clears on memory pressure. File revision and current record checked before applying asynchronous results. Navigation top inset follows measured PTools geometry. Preview uses bounded 2048px utility decode and cancellation. File metadata checks remain synchronous; visible cell task cancellation does not guarantee physical ImageIO interruption or global worker concurrency limit.
+- 059/092/103/104/105: ride gallery imports selected provider-owned image files inside callback, rejects invalid or greater-than-64-MiB input, orientation-aware 2048px ImageIO JPEG re-encode (never writes raw source under .jpg), original 15 MiB stored file and 20 picker selection limits retained. Data fallback checks size after provider returns data. Unique atomic file write on utility worker, await actual completion and delete output if cancelled before publishing metadata. Existing public synchronous add API, JSON metadata schema/key and local-only policy retained. File lookup/deletion resolves current stored trip+attachment identity, rejects unsafe names/symlinks/out-of-root paths. Cancellation is owner-based; previously completed items remain. Existing retention trim and metadata persistence are still synchronous, crash orphan recovery not implemented.
+- 092/103: one shared PTSelectedImageTransfer bridge for ride gallery and feedback file representation retains provider Progress, cancels and resumes continuation once, ignores late callbacks, passes only immutable values across the callback boundary. Existing feedback object-only UIImage compatibility path is unchanged, and physical provider/ImageIO cancellation is not guaranteed once native work begins. No new permissions, upload scope or CloudKit changes. PToolsDocuments/Transfer/MediaSave/VideoThumbnail candidate decisions remain open.
+
+## Cumulative implementation accounting (2026-12-15, continuation AD)
+
+- Code checkpoint `093928aea1ea7795d5a94b52b1cb68896bb6b94c`; five commits, three implementation paths: `be36e7020bd96825082d8bdd4ec0bd5b9966afbc`, `38a22077e1d0c626e77f32b20382f7910a57963e`, `9c073fa764e0dce6cc0e48c22b0f3803bb1cb343`, `b2c78f01dbc5249df64ac8c2ec39ef146d6c8e60`, `093928aea1ea7795d5a94b52b1cb68896bb6b94c`.
+- Code implemented 56/120 (46.67%); partial 38; retained 7; documented 2; pending 17. Code + retained + documented 65/120 (54.17%). 057 advances to code implemented; 55 tasks remain without full source/decision/document closure, including original verification gates.
+- GitHub compare from start to code checkpoint lists five commits and only Global/Feature/PTRidePhotoGallery.swift, Global/Feedback/UI/PTFeedbackComposeViewController.swift, Global/PTMotorcycleGarageViewController.swift. No protected communications, project, lockfile, compatibility, entitlement, Info.plist or PTools repository changes in this batch. Scoped compare, not full recursive freeze gate.
+- No Xcode build, XCTest, Actions invocation, simulator/device or performance runs. No measured gains or runtime acceptance claimed. No Apple account/signing/distribution operations.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -431,7 +449,7 @@ Start checkpoint `3c8e70098797593688fea22db088d6f18d781f25`. Original CD-MODERN-
 | CD-MODERN-029 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-030 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-031 | PARTIAL — settings menus and language chooser tied to owning foreground scene, dashboard weather overlay uses owning scene; other ordinary global presenters remain |
-| CD-MODERN-032 | PARTIAL — measured navigation inset added to feedback history alongside settings, ride history and feedback center; other pages remain |
+| CD-MODERN-032 | PARTIAL — measured navigation inset on ride photo gallery added to earlier feedback/history/settings pages; remaining page and transition audit delegated |
 | CD-MODERN-033 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-034 | RETAINED — pinned system-like default and Reduce Motion reviewed; no experimental fluid opt-in |
 | CD-MODERN-035 | CODE IMPLEMENTED — ordinary row, preference and feedback presenter extracted; original vehicle configuration confirmation/timers/commands retained; verification delegated |
@@ -453,12 +471,12 @@ Start checkpoint `3c8e70098797593688fea22db088d6f18d781f25`. Original CD-MODERN-
 | CD-MODERN-051 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-052 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-053 | CODE IMPLEMENTED — SceneKit groups compare value/source/freshness/synthetic and retain wheel time integration; verification delegated |
-| CD-MODERN-054 | PARTIAL — music artwork has four active slots, 64 pending keys, 64 waiters/key, cancellation, cache eviction and PTools downsampling on utility workers; route thumbnails retain prior bounded versioned cache; other media/asset audit remains |
+| CD-MODERN-054 | PARTIAL — music artwork bounded workers and route thumbnails retained; ride gallery adds 112px PTools downsample, versioned 80-item/8 MiB cache and memory warning eviction, cancellable cell binding; additional media call-site review remains |
 | CD-MODERN-055 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-056 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-057 | PARTIAL — music library and collection detail now stable-ID diffable alongside earlier search, trip, feedback and garage documents; health cards reused; other list surfaces remain |
+| CD-MODERN-057 | CODE IMPLEMENTED — named primary lists (ride history, health summary, garage records/documents, feedback history, music search/library/collection detail) use stable-ID differential presentation; ride gallery also diffable with stable selection/delete, existing layouts retained; verification delegated |
 | CD-MODERN-058 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-059 | PARTIAL — page-owned cancellable bounded document import, off-main local file write, direct temporary PDF scan rendering and cleanup; PToolsDocuments candidate/other media and physical interruption recovery remain |
+| CD-MODERN-059 | PARTIAL — existing garage bounded file import/PDF temporary lifecycle plus ride photo provider-file downsample/JPEG, cancellable utility atomic write before publishing metadata, async preview; PToolsDocuments/MediaSave/VideoThumbnail candidate and crash orphan recovery remain |
 | CD-MODERN-060 | PENDING |
 | CD-MODERN-061 | CODE IMPLEMENTED — history repository/codec, pure summary calculations, immutable completed ride capture and report builder, completed route export helper; recording lifecycle and report fields preserved; verification delegated |
 | CD-MODERN-062 | CODE IMPLEMENTED — verification pending |
@@ -491,7 +509,7 @@ Start checkpoint `3c8e70098797593688fea22db088d6f18d781f25`. Original CD-MODERN-
 | CD-MODERN-089 | PARTIAL |
 | CD-MODERN-090 | PENDING |
 | CD-MODERN-091 | CODE IMPLEMENTED — existing Manager/Queue/StatusStore/Repository layering retained; shared local draft owner and submission ID reservation, no stale clear/new owner overwrite, compose controls and result lifecycle, attachment source sanitation centralized; provider-specific lifecycle tracked separately in 092; verification delegated |
-| CD-MODERN-092 | PARTIAL — existing bounded garage imports; feedback picker prefers provider-owned file callback, ImageIO 2048px/64 MiB source budget, new metadata-free JPEG with existing 2 MiB cap; object-only compatibility fallback retained; provider progress cancellation and PToolsDocuments/Transfer candidate remain |
+| CD-MODERN-092 | PARTIAL — shared selected-image Progress/continuation cancellation bridge for ride photo and feedback file representation; provider callback sanitizes without copying source, bounded file/decode/output; fallback feedback UIImage object path and PToolsDocuments/Transfer evaluation remain |
 | CD-MODERN-093 | CODE IMPLEMENTED — staged sanitized local history journal matched to committed ciphertext, recovery before upload/list, UUID idempotency and stale acknowledgement, confirmed conflicts persisted and excluded from subsequent batches, failure isolation and purge barriers; verification delegated |
 | CD-MODERN-094 | PARTIAL — journal contains only existing sanitized local preview with protected storage, no raw diagnostics or attachment plaintext; purge disk failure and wider research audit remain |
 | CD-MODERN-095 | PARTIAL — ordinary Music Browse diagnostics moved from PTOBDLogger to PToolsLogging with no keyword/request UUID, prior fixed-category weather/history/BlackBox logs; broader ordinary log audit remains |
@@ -502,9 +520,9 @@ Start checkpoint `3c8e70098797593688fea22db088d6f18d781f25`. Original CD-MODERN-
 | CD-MODERN-100 | PENDING |
 | CD-MODERN-101 | PARTIAL — target Swift language/isolation settings recorded; compiler diagnostics pending |
 | CD-MODERN-102 | PARTIAL — settings presenter and typed UI routes MainActor-scoped; broader audit remains |
-| CD-MODERN-103 | PARTIAL — artwork per-waiter cancellation and active slot release, music library/detail page-owned requests, feedback draft owner/cancelled load and provider generation guard; wider owner audit remains |
-| CD-MODERN-104 | PARTIAL — artwork worker returns immutable CGImage rather than UIImage; feedback file callback returns Sendable draft; wider cross-actor audit remains |
-| CD-MODERN-105 | PARTIAL — artwork bounded utility workers and bitmap decode off MainActor, selected screenshot file uses bounded ImageIO in provider callback; object-only fallback remains MainActor; trace/document work from earlier batches retained; broader CPU/IO audit remains |
+| CD-MODERN-103 | PARTIAL — prior trace/music/feedback owner gates plus ride gallery cell/preview/import cancellation, shared provider Progress and exactly-once continuation; wider task/observer audit remains |
+| CD-MODERN-104 | PARTIAL — garage row value projection, ride photo and feedback callback immutable Data/draft, thumbnail/preview worker CGImage; wider cross-actor audit remains |
+| CD-MODERN-105 | PARTIAL — previous bounded trace/document/music workers plus ride photo ImageIO, cancellable atomic writes and thumbnail/preview decode off MainActor; metadata/version reads and retention cleanup remain synchronous; wider IO audit remains |
 | CD-MODERN-106 | PARTIAL — repository validates supported schema before decode and preserves existing JSON/date/float contracts; PToolsModel/Date candidate and fixture coverage remain |
 | CD-MODERN-107 | PARTIAL — existing SnapKit top constraints follow measured PTools nav geometry, not full PToolsConstraintLayout adoption |
 | CD-MODERN-108 | PENDING |
