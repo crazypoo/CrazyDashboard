@@ -194,7 +194,7 @@ public final class PTRidePhotoAttachmentStore {
 
     public func fileURL(for attachment: PTRidePhotoAttachment) -> URL? {
         guard let current = attachments.first(where: { $0.id == attachment.id && $0.tripID == attachment.tripID }),
-              let url = safeFileURL(for: current.localFileName) else { return nil }
+              let url = safeFileURL(for: current) else { return nil }
         guard let attributes = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
               attributes.isRegularFile == true, attributes.isSymbolicLink == false,
               attributes.fileSize == current.byteCount else { return nil }
@@ -204,13 +204,19 @@ public final class PTRidePhotoAttachmentStore {
     public func delete(_ attachment: PTRidePhotoAttachment) throws {
         guard metadataReadable else { throw PTRidePhotoError.storageUnavailable }
         guard let index = attachments.firstIndex(where: { $0.id == attachment.id && $0.tripID == attachment.tripID }),
-              let url = safeFileURL(for: attachments[index].localFileName) else {
+              let url = safeFileURL(for: attachments[index]) else {
             throw PTRidePhotoError.photoNotFound
         }
         let stored = attachments[index]
+        guard stored == attachment,
+              !attachments.indices.contains(where: { $0 != index && attachments[$0].id == stored.id }) else {
+            throw PTRidePhotoError.storageUnavailable
+        }
+        let sharedFile = attachments.indices.contains { $0 != index && attachments[$0].localFileName == stored.localFileName }
+        // Do not interpret permission/protection errors as file absence.
+        let exists = try PTLocalAttachmentStaging.regularFileExists(at: url, manager: fileManager)
         try PTLocalAttachmentStaging.removeJournal(id: stored.id, in: storageDirectory, kind: .ridePhoto)
-        if !attachments.indices.contains(where: { $0 != index && attachments[$0].localFileName == stored.localFileName }),
-           fileManager.fileExists(atPath: url.path) {
+        if !sharedFile, exists {
             try fileManager.removeItem(at: url)
         }
         attachments.remove(at: index)
@@ -219,8 +225,10 @@ public final class PTRidePhotoAttachmentStore {
 }
 
 private extension PTRidePhotoAttachmentStore {
-    func safeFileURL(for name: String) -> URL? {
-        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\") else { return nil }
+    func safeFileURL(for attachment: PTRidePhotoAttachment) -> URL? {
+        let name = attachment.localFileName
+        guard !name.contains("/"), !name.contains("\\"),
+              name.lowercased().hasPrefix(attachment.id.uuidString.lowercased() + "-") else { return nil }
         let root = storageDirectory.resolvingSymlinksInPath().standardizedFileURL
         let url = root.appendingPathComponent(name)
         guard url.resolvingSymlinksInPath().standardizedFileURL.deletingLastPathComponent().path == root.path,
@@ -250,21 +258,29 @@ private extension PTRidePhotoAttachmentStore {
         // Retain the existing oldest-first count cap, but do not silently
         // discard a record when the filesystem refuses to remove its file.
         // If already at capacity, reject the new item on failure.
-        while attachments.count >= Self.maximumRecordCount {
+        // A legacy over-cap store requires deliberate user cleanup; one
+        // import must not partially evict several historical photos.
+        guard attachments.count <= Self.maximumRecordCount else {
+            throw PTRidePhotoError.storageUnavailable
+        }
+        if attachments.count == Self.maximumRecordCount {
             guard let oldest = attachments.indices.min(by: {
                 attachments[$0].createdAt < attachments[$1].createdAt
-            }), let url = safeFileURL(for: attachments[oldest].localFileName) else {
+            }), let url = safeFileURL(for: attachments[oldest]) else {
                 discardUnpublished(attachment)
                 throw PTRidePhotoError.storageUnavailable
             }
             // A duplicate legacy reference must not delete another record's file.
             guard !attachments.indices.contains(where: {
-                $0 != oldest && attachments[$0].localFileName == attachments[oldest].localFileName
+                $0 != oldest && (attachments[$0].localFileName == attachments[oldest].localFileName || attachments[$0].id == attachments[oldest].id)
             }) else {
                 discardUnpublished(attachment)
                 throw PTRidePhotoError.storageUnavailable
             }
             do {
+                guard try PTLocalAttachmentStaging.regularFileExists(at: url, manager: fileManager) else {
+                    throw PTRidePhotoError.photoNotFound
+                }
                 try PTLocalAttachmentStaging.removeJournal(id: attachments[oldest].id, in: storageDirectory, kind: .ridePhoto)
                 try fileManager.removeItem(at: url)
             } catch {
@@ -281,8 +297,10 @@ private extension PTRidePhotoAttachmentStore {
     func discardUnpublished(_ attachment: PTRidePhotoAttachment) {
         // A failed/cancelled import must not later be resurrected by its journal.
         try? PTLocalAttachmentStaging.removeJournal(id: attachment.id, in: storageDirectory, kind: .ridePhoto)
-        guard let url = safeFileURL(for: attachment.localFileName) else { return }
-        try? fileManager.removeItem(at: url)
+        guard let url = safeFileURL(for: attachment) else { return }
+        if (try? PTLocalAttachmentStaging.regularFileExists(at: url, manager: fileManager)) == true {
+            try? fileManager.removeItem(at: url)
+        }
     }
 
     func recoverImports(_ entries: [PTRidePhotoAttachment], persistedIDs: Set<UUID>) {
@@ -291,7 +309,7 @@ private extension PTRidePhotoAttachmentStore {
             guard PTLocalAttachmentStaging.hasJournal(id: entry.id, in: storageDirectory, kind: .ridePhoto),
                   entry.localFileName.hasPrefix(entry.id.uuidString + "-"),
                   !entry.tripID.isEmpty, entry.byteCount > 0, entry.byteCount <= Self.maximumFileSize,
-                  let url = safeFileURL(for: entry.localFileName) else { continue }
+                  let url = safeFileURL(for: entry) else { continue }
             if let existing = attachments.first(where: { $0.id == entry.id }) {
                 if existing == entry, persistedIDs.contains(entry.id) {
                     try? PTLocalAttachmentStaging.removeJournal(id: entry.id, in: storageDirectory, kind: .ridePhoto)
@@ -365,6 +383,25 @@ nonisolated enum PTLocalAttachmentStaging {
         let url = journalURL(in: directory, id: id, kind: kind)
         do { try FileManager.default.removeItem(at: url) }
         catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return }
+    }
+
+    // A missing file is different from a temporarily inaccessible file.
+    // Verify the parent exists and reject directories/symlinks before a
+    // caller removes anything. Never use fileExists as a deletion gate.
+    static func regularFileExists(at url: URL, manager: FileManager) throws -> Bool {
+        let parent = try manager.attributesOfItem(atPath: url.deletingLastPathComponent().path)
+        guard parent[.type] as? FileAttributeType == .typeDirectory else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        do {
+            let attributes = try manager.attributesOfItem(atPath: url.path)
+            guard attributes[.type] as? FileAttributeType == .typeRegular else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return true
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return false
+        }
     }
 
     static func matchesFile(_ url: URL, byteCount: Int) -> Bool {
@@ -541,7 +578,7 @@ nonisolated private enum PTRidePhotoCodec {
             throw PTRidePhotoError.storageUnavailable
         }
         let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else {
+        guard let destination = CGImageDestinationCreateWithData(output as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil) else {
             throw PTRidePhotoError.storageUnavailable
         }
         // Never fall back to writing the unprocessed source with a JPEG suffix.
