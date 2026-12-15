@@ -19,6 +19,10 @@ public class PTWidgetDataManager: NSObject {
     private var cloudRevision: Int64 = 0
     private var pendingCloudStatus: PTWidgetSharedStatus?
     private var cloudTask: Task<Void, Never>?
+    private var cloudRetryTask: Task<Void, Never>?
+    private var cloudGeneration: UInt64 = 0
+    private(set) var lastLocalSnapshotError: String?
+    private(set) var lastCloudSnapshotError: String?
     
     private var sharedDefaults: UserDefaults? {
         return UserDefaults(suiteName: appGroupID)
@@ -58,6 +62,9 @@ public class PTWidgetDataManager: NSObject {
     }
 
     private func enqueueCloud(_ status: PTWidgetSharedStatus) {
+        cloudGeneration &+= 1
+        cloudRetryTask?.cancel()
+        cloudRetryTask = nil
         pendingCloudStatus = status
         guard cloudTask == nil else { return }
         cloudTask = Task { @MainActor [weak self] in
@@ -71,6 +78,7 @@ public class PTWidgetDataManager: NSObject {
             pendingCloudStatus = nil
             cloudRevision = max(cloudRevision + 1, Int64(Date().timeIntervalSince1970 * 1_000))
             let revision = cloudRevision
+            let generation = cloudGeneration
             let fileName = iCloudFileName
             do {
                 let encoder = JSONEncoder()
@@ -79,13 +87,56 @@ public class PTWidgetDataManager: NSObject {
                 let result = try await PTDataPersistenceActor.shared.writeData(
                     data, fileName: fileName, revision: revision, syncToICloud: true
                 )
-                if let cloudErrorDescription = result.cloudErrorDescription {
-                    PTNSLogConsole("⚠️ [Widget同步] 本地快照已保存，但 iCloud 同步失败: \(cloudErrorDescription)")
+                guard cloudGeneration == generation, !result.didSkipStaleWrite else { continue }
+                lastLocalSnapshotError = nil
+                lastCloudSnapshotError = result.cloudErrorDescription
+                if result.cloudErrorDescription != nil {
+                    PTNSLogConsole("⚠️ [Widget同步] 本地快照已保存，但 iCloud 同步失败")
+                    scheduleCloudRetry(generation: generation, revision: revision)
                 }
             } catch {
-                PTNSLogConsole("❌ [Widget同步] 数据快照保存失败: \(error.localizedDescription)")
+                guard cloudGeneration == generation else { continue }
+                lastLocalSnapshotError = error.localizedDescription
+                lastCloudSnapshotError = nil
+                PTNSLogConsole("❌ [Widget同步] 数据快照保存失败")
             }
         }
+    }
+
+    // Retry only the committed current revision, once, without re-writing the
+    // local snapshot or delaying a newly queued publication.
+    private func scheduleCloudRetry(generation: UInt64, revision: Int64) {
+        cloudRetryTask?.cancel()
+        cloudRetryTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled, let self,
+                      Self.canRetryCloud(generation: generation, currentGeneration: self.cloudGeneration,
+                                         revision: revision, currentRevision: self.cloudRevision),
+                      self.pendingCloudStatus == nil else { return }
+                let result = try await PTDataPersistenceActor.shared.retryCloudWrite(
+                    fileName: self.iCloudFileName, revision: revision
+                )
+                guard !Task.isCancelled,
+                      Self.canRetryCloud(generation: generation, currentGeneration: self.cloudGeneration,
+                                         revision: revision, currentRevision: self.cloudRevision) else { return }
+                self.cloudRetryTask = nil
+                guard !result.didSkipStaleWrite else { return }
+                self.lastCloudSnapshotError = result.cloudErrorDescription
+            } catch {
+                guard !Task.isCancelled, let self,
+                      Self.canRetryCloud(generation: generation, currentGeneration: self.cloudGeneration,
+                                         revision: revision, currentRevision: self.cloudRevision) else { return }
+                self.cloudRetryTask = nil
+                self.lastCloudSnapshotError = error.localizedDescription
+            }
+        }
+    }
+
+    @nonobjc
+    nonisolated static func canRetryCloud(generation: UInt64, currentGeneration: UInt64,
+                                        revision: Int64, currentRevision: Int64) -> Bool {
+        generation == currentGeneration && revision == currentRevision
     }
 
     // EN: Propagate a language-only change without pretending that vehicle telemetry was refreshed.

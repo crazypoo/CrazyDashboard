@@ -297,6 +297,13 @@ final class PTCoreTests: XCTestCase {
         XCTAssertEqual(v3.clearedAt, Date(timeIntervalSinceReferenceDate: 50))
     }
 
+    func testWidgetCloudRetryRequiresCurrentGenerationAndRevision() {
+        XCTAssertTrue(PTWidgetDataManager.canRetryCloud(generation: 3, currentGeneration: 3, revision: 42, currentRevision: 42))
+        XCTAssertFalse(PTWidgetDataManager.canRetryCloud(generation: 2, currentGeneration: 3, revision: 42, currentRevision: 42))
+        XCTAssertFalse(PTWidgetDataManager.canRetryCloud(generation: 3, currentGeneration: 3, revision: 41, currentRevision: 42))
+        XCTAssertFalse(PTWidgetDataManager.canRetryCloud(generation: 2, currentGeneration: 3, revision: 41, currentRevision: 42))
+    }
+
     func testWidgetContentComparisonIgnoresOnlyTimestamp() {
         let first = PTWidgetSharedStatus(fuelLevel: 42, tripKm: 10, isConnected: true,
                                          parkedLat: 1, parkedLon: 2, address: "A",
