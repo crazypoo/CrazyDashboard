@@ -114,7 +114,8 @@ public nonisolated enum PTLyricsParser {
 
                 if tag.lowercased().hasPrefix("offset:") {
                     let value = tag.dropFirst("offset:".count)
-                    if let parsedOffset = Double(String(value).trimmingCharacters(in: .whitespaces)) {
+                    if let parsedOffset = Double(String(value).trimmingCharacters(in: .whitespaces)),
+                       parsedOffset.isFinite {
                         offsetMilliseconds = parsedOffset
                     }
                 } else if let timestamp = parseTimestamp(tag) {
@@ -127,12 +128,17 @@ public nonisolated enum PTLyricsParser {
             guard !lyricText.isEmpty else { continue }
 
             for timestamp in timestamps {
-                let adjustedTime = max(0, timestamp + offsetMilliseconds / 1_000)
-                parsedLines.append(PTLyricLine(startTime: adjustedTime, text: lyricText))
+                parsedLines.append(PTLyricLine(startTime: timestamp, text: lyricText))
             }
         }
 
-        let sortedLines = parsedLines.sorted {
+        // LRC offset applies to the entire document, not just subsequent lines.
+        let sortedLines = parsedLines.compactMap { line -> PTLyricLine? in
+            guard let timestamp = line.startTime else { return nil }
+            let adjusted = timestamp + offsetMilliseconds / 1_000
+            guard adjusted.isFinite else { return nil }
+            return PTLyricLine(startTime: max(0, adjusted), text: line.text)
+        }.sorted {
             let lhs = $0.startTime ?? 0
             let rhs = $1.startTime ?? 0
             if lhs == rhs { return $0.text < $1.text }
@@ -161,12 +167,14 @@ public nonisolated enum PTLyricsParser {
         guard parts.count == 2,
               let minutes = Double(parts[0]),
               let seconds = Double(parts[1].replacingOccurrences(of: ",", with: ".")),
+              minutes.isFinite, seconds.isFinite,
               minutes >= 0,
               seconds >= 0,
               seconds < 60 else {
             return nil
         }
-        return minutes * 60 + seconds
+        let timestamp = minutes * 60 + seconds
+        return timestamp.isFinite ? timestamp : nil
     }
 }
 
@@ -211,6 +219,7 @@ public actor PTLyricsService {
     private var cacheOrder: [String] = []
     private var negativeCache: [String: Date] = [:]
     private var retryUntil: Date?
+    private var cacheGeneration: UInt64 = 0
 
     public init(session: URLSession? = nil) {
         if let session {
@@ -228,11 +237,12 @@ public actor PTLyricsService {
         for snapshot: PTNowPlayingTrackSnapshot,
         allowOnlineLookup: Bool
     ) async throws -> PTLyricsDocument? {
-        let cacheKey = snapshot.id
-
-        if let cached = cache[cacheKey] {
-            return cached
-        }
+        try Task.checkCancellation()
+        let generation = cacheGeneration
+        // Metadata may arrive after the persistent ID. Include it in the
+        // online lookup key, but never retain embedded lyric text in keys.
+        let cacheKey = [snapshot.id, snapshot.title, snapshot.artist, snapshot.album,
+                        String(snapshot.duration)].map { "\($0.utf8.count):\($0)" }.joined()
 
         if let embeddedLyrics = snapshot.embeddedLyrics,
            let document = makeDocument(
@@ -241,17 +251,24 @@ public actor PTLyricsService {
                syncedLyrics: embeddedLyrics,
                instrumental: false
            ) {
-            store(document, for: cacheKey)
             return document
         }
 
+        // Cached online results must not bypass a revoked lookup preference.
         guard allowOnlineLookup else { return nil }
+        if let cached = cache[cacheKey], cached.source == .lrclib {
+            cacheOrder.removeAll { $0 == cacheKey }
+            cacheOrder.append(cacheKey)
+            return cached
+        }
         guard !snapshot.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               !snapshot.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return nil
         }
 
-        if let negativeDate = negativeCache[cacheKey], Date().timeIntervalSince(negativeDate) < 600 {
+        let now = Date()
+        negativeCache = negativeCache.filter { now.timeIntervalSince($0.value) < 600 }
+        if negativeCache[cacheKey] != nil {
             return nil
         }
         if let retryUntil, retryUntil > Date() {
@@ -265,6 +282,8 @@ public actor PTLyricsService {
             exactResponse = nil
         }
 
+        try Task.checkCancellation()
+        guard cacheGeneration == generation else { throw CancellationError() }
         if let exactResponse,
            matches(exactResponse, snapshot: snapshot),
            let document = makeDocument(from: exactResponse, source: .lrclib) {
@@ -273,9 +292,15 @@ public actor PTLyricsService {
         }
 
         let searchResults = try await requestSearch(for: snapshot)
+        try Task.checkCancellation()
+        guard cacheGeneration == generation else { throw CancellationError() }
         guard let matchedResponse = selectMatch(from: searchResults, snapshot: snapshot),
               let document = makeDocument(from: matchedResponse, source: .lrclib) else {
             negativeCache[cacheKey] = Date()
+            if negativeCache.count > 40,
+               let oldest = negativeCache.min(by: { $0.value < $1.value })?.key {
+                negativeCache.removeValue(forKey: oldest)
+            }
             return nil
         }
 
@@ -284,6 +309,7 @@ public actor PTLyricsService {
     }
 
     public func clearCache() {
+        cacheGeneration &+= 1
         cache.removeAll(keepingCapacity: true)
         cacheOrder.removeAll(keepingCapacity: true)
         negativeCache.removeAll(keepingCapacity: true)
@@ -344,9 +370,11 @@ public actor PTLyricsService {
         do {
             (data, response) = try await session.data(for: request)
         } catch {
+            try Task.checkCancellation()
             throw PTLyricsError.transport(error.localizedDescription)
         }
 
+        try Task.checkCancellation()
         guard let httpResponse = response as? HTTPURLResponse else {
             throw PTLyricsError.invalidResponse
         }
@@ -358,8 +386,8 @@ public actor PTLyricsService {
             throw PTLyricsError.notFound
         case 429:
             let retryAfter = httpResponse.value(forHTTPHeaderField: "Retry-After").flatMap { Double($0) }
-            if let retryAfter {
-                retryUntil = Date().addingTimeInterval(max(1, retryAfter))
+            if let retryAfter, retryAfter.isFinite {
+                retryUntil = Date().addingTimeInterval(min(3_600, max(1, retryAfter)))
             } else {
                 retryUntil = Date().addingTimeInterval(60)
             }

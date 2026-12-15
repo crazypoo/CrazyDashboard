@@ -102,6 +102,8 @@ public class PTNowPlayingView: UIView {
     private let musicPlayer = MPMusicPlayerController.systemMusicPlayer
     private var progressTimer: Timer?
     private var lyricsTask: Task<Void, Never>?
+    private var lyricsGeneration: UInt64 = 0
+    private var loadedLyricsOnlinePreference: Bool?
     private var isObservingPlayback = false
     // EN: Artwork is refreshed only when the represented track changes.
     // ES: La portada solo se actualiza cuando cambia la pista representada.
@@ -353,7 +355,9 @@ public class PTNowPlayingView: UIView {
         if window == nil {
             deactivatePlaybackObservers()
             stopTimer()
-            lyricsTask?.cancel()
+            invalidateLyricsRequest()
+            pendingEmptyStateWorkItem?.cancel()
+            pendingEmptyStateWorkItem = nil
         } else {
             activatePlaybackObservers()
             updateNowPlayingInfo()
@@ -444,6 +448,7 @@ public class PTNowPlayingView: UIView {
             return
         }
 
+        guard window != nil else { return }
         guard let item = musicPlayer.nowPlayingItem else {
             scheduleEmptyNowPlayingState()
             return
@@ -469,7 +474,7 @@ public class PTNowPlayingView: UIView {
             duration: item.playbackDuration,
             embeddedLyrics: item.lyrics
         )
-        let trackChanged = currentTrackSnapshot?.id != snapshot.id
+        let trackChanged = currentTrackSnapshot != snapshot
         currentTrackSnapshot = snapshot
         titleLabel.text = title
         artistLabel.text = artist
@@ -478,7 +483,7 @@ public class PTNowPlayingView: UIView {
             fetchArtwork(for: item, trackIdentifier: snapshot.id)
         }
         updateProgress()
-        if trackChanged {
+        if trackChanged || lyricsState == .idle || loadedLyricsOnlinePreference != PTLyricsSettings.onlineLookupEnabled {
             loadLyrics(for: snapshot)
         }
     }
@@ -507,7 +512,7 @@ public class PTNowPlayingView: UIView {
             guard let self, self.musicPlayer.nowPlayingItem == nil else { return }
 
             let hadTrack = self.currentTrackSnapshot != nil || self.renderedArtworkTrackIdentifier != nil
-            self.lyricsTask?.cancel()
+            self.invalidateLyricsRequest()
             self.currentTrackSnapshot = nil
             self.currentLyricsDocument = nil
             self.lyricsState = .idle
@@ -528,20 +533,37 @@ public class PTNowPlayingView: UIView {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: workItem)
     }
 
-    private func loadLyrics(for snapshot: PTNowPlayingTrackSnapshot) {
+    private func invalidateLyricsRequest() {
+        lyricsGeneration &+= 1
         lyricsTask?.cancel()
+        lyricsTask = nil
+        loadedLyricsOnlinePreference = nil
+        currentLyricsDocument = nil
+        lyricsState = .idle
+    }
+
+    private func loadLyrics(for snapshot: PTNowPlayingTrackSnapshot) {
+        guard window != nil, currentTrackSnapshot == snapshot else { return }
+        invalidateLyricsRequest()
+        let generation = lyricsGeneration
         currentLyricsDocument = nil
         lyricsState = .loading
         lyricLabel.text = PTDashboardConfig.languageFunc(text: "lyrics_loading")
 
         let allowOnlineLookup = PTLyricsSettings.onlineLookupEnabled
+        loadedLyricsOnlinePreference = allowOnlineLookup
         lyricsTask = Task { @MainActor [weak self] in
+            defer {
+                if let self, self.lyricsGeneration == generation { self.lyricsTask = nil }
+            }
             do {
                 let document = try await PTLyricsService.shared.lyrics(
                     for: snapshot,
                     allowOnlineLookup: allowOnlineLookup
                 )
-                guard let self, !Task.isCancelled, self.currentTrackSnapshot?.id == snapshot.id else { return }
+                guard let self, !Task.isCancelled, self.window != nil,
+                      self.lyricsGeneration == generation, self.currentTrackSnapshot == snapshot,
+                      PTLyricsSettings.onlineLookupEnabled == allowOnlineLookup else { return }
                 self.currentLyricsDocument = document
                 if let document {
                     self.lyricsState = document.isInstrumental ? .instrumental : .available
@@ -553,7 +575,9 @@ public class PTNowPlayingView: UIView {
                     )
                 }
             } catch {
-                guard let self, !Task.isCancelled, self.currentTrackSnapshot?.id == snapshot.id else { return }
+                guard let self, !Task.isCancelled, self.window != nil,
+                      self.lyricsGeneration == generation, self.currentTrackSnapshot == snapshot,
+                      PTLyricsSettings.onlineLookupEnabled == allowOnlineLookup else { return }
                 self.lyricsState = .failed
                 self.lyricLabel.text = PTDashboardConfig.languageFunc(text: "lyrics_unavailable")
             }
@@ -561,13 +585,16 @@ public class PTNowPlayingView: UIView {
     }
 
     public func reloadLyrics() {
-        guard let snapshot = currentTrackSnapshot else { return }
+        guard window != nil, let snapshot = currentTrackSnapshot else { return }
+        invalidateLyricsRequest()
+        let generation = lyricsGeneration
 
         switch MPMediaLibrary.authorizationStatus() {
         case .notDetermined:
             MPMediaLibrary.requestAuthorization { [weak self] status in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.window != nil,
+                          self.lyricsGeneration == generation, self.currentTrackSnapshot == snapshot else { return }
                     guard status == .authorized else {
                         self.lyricsState = .permissionDenied
                         self.lyricLabel.text = PTDashboardConfig.languageFunc(text: "lyrics_permission_denied")
@@ -585,7 +612,10 @@ public class PTNowPlayingView: UIView {
     }
 
     @objc private func handleLyricsTap() {
-        guard currentTrackSnapshot != nil else { return }
+        guard let snapshot = currentTrackSnapshot else { return }
+        if loadedLyricsOnlinePreference != PTLyricsSettings.onlineLookupEnabled {
+            loadLyrics(for: snapshot)
+        }
         if currentLyricsDocument == nil && !PTLyricsSettings.onlineLookupEnabled {
             onOnlineLyricsConsentRequired?()
             return
@@ -599,6 +629,10 @@ public class PTNowPlayingView: UIView {
 
     private func updateLyricsLine() {
         guard let document = currentLyricsDocument else { return }
+        if document.source == .lrclib, !PTLyricsSettings.onlineLookupEnabled {
+            if let snapshot = currentTrackSnapshot { loadLyrics(for: snapshot) }
+            return
+        }
         if document.isInstrumental {
             lyricLabel.text = PTDashboardConfig.languageFunc(text: "lyrics_instrumental")
             return
