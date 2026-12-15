@@ -574,10 +574,11 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
         blackBoxReadTask?.cancel()
         blackBoxReadTask = Task { @MainActor [weak self] in
             defer { if self?.blackBoxReadGeneration == generation { self?.blackBoxReadTask = nil } }
-            guard let clips = try? await PTRideBlackBoxStore.shared.load(),
+            guard let count = try? await PTRideBlackBoxStore.shared.retainedClipCount(),
                   !Task.isCancelled, let self, self.blackBoxReadGeneration == generation,
                   self.blackBoxPageVisible else { return }
-            self.blackBoxClipCount = clips.count
+            guard self.blackBoxClipCount != count else { return }
+            self.blackBoxClipCount = count
             self.refreshSummary()
         }
     }
