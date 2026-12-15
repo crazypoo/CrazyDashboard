@@ -16,9 +16,15 @@ import IQKeyboardToolbar
 import Bugly
 import QWeatherSDK
 import TipKit
+import PToolsLogging
 
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
+    private enum OrdinaryNotificationDestination {
+        case announcements, feedback
+    }
+    private var pendingOrdinaryNotification: (destination: OrdinaryNotificationDestination, deadline: TimeInterval)?
+    private var ordinaryNotificationTask: Task<Void, Never>?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         configureLaunchDiagnostics()
@@ -69,7 +75,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             do {
                 try Tips.configure()
             } catch {
-                PTNSLogConsole("⚠️ [TipKit] 配置失败，继续运行主流程: (error.localizedDescription)")
+                PTLogger.warning("TipKit configuration failed", category: .init(rawValue: "startup"))
             }
         }
     }
@@ -222,6 +228,71 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
     }
 
+    // Ordinary notification taps do not carry a UIWindowScene. Do not guess
+    // between multiple active app windows or present in CarPlay. Keep only the
+    // newest tap for a short cold-start/transition window; never persist it.
+    private func enqueueOrdinaryNotification(_ destination: OrdinaryNotificationDestination) {
+        pendingOrdinaryNotification = (destination, ProcessInfo.processInfo.systemUptime + 60)
+        retryOrdinaryNotification()
+    }
+
+    func ordinaryNotificationSceneDidActivate() {
+        guard pendingOrdinaryNotification != nil else { return }
+        retryOrdinaryNotification()
+    }
+
+    private func retryOrdinaryNotification() {
+        if drainOrdinaryNotification() { return }
+        guard ordinaryNotificationTask == nil else { return }
+        ordinaryNotificationTask = Task { @MainActor [weak self] in
+            defer { self?.ordinaryNotificationTask = nil }
+            // UIKit may still be completing the transition when the callback
+            // arrives. Retry briefly, then wait for the next scene activation.
+            for _ in 0..<12 {
+                do { try await Task.sleep(for: .milliseconds(250)) }
+                catch { return }
+                guard let self, !Task.isCancelled else { return }
+                if self.drainOrdinaryNotification() { return }
+            }
+        }
+    }
+
+    @discardableResult
+    private func drainOrdinaryNotification() -> Bool {
+        guard let pending = pendingOrdinaryNotification else { return true }
+        guard ProcessInfo.processInfo.systemUptime < pending.deadline else {
+            pendingOrdinaryNotification = nil
+            return true
+        }
+        let active = PTSceneContext.connectedWindowScenes().filter {
+            $0.session.role == .windowApplication && $0.activationState == .foregroundActive
+        }
+        let keyed = active.filter { scene in
+            PTSceneContext.activeWindow(in: scene)?.isKeyWindow == true
+        }
+        guard let scene = active.count == 1 ? active.first : (keyed.count == 1 ? keyed.first : nil),
+              let current = PTSceneContext.currentViewController(in: scene),
+              current.viewIfLoaded?.window?.windowScene === scene,
+              let navigation = current.navigationController,
+              navigation.topViewController === current,
+              current.presentedViewController == nil,
+              navigation.presentedViewController == nil,
+              current.transitionCoordinator == nil,
+              navigation.transitionCoordinator == nil else { return false }
+        pendingOrdinaryNotification = nil
+        switch pending.destination {
+        case .announcements:
+            if !(current is PTAnnouncementListViewController) {
+                navigation.pushViewController(PTAnnouncementListViewController(), animated: true)
+            }
+        case .feedback:
+            if !(current is PTMyFeedbackViewController) {
+                navigation.pushViewController(PTMyFeedbackViewController(), animated: true)
+            }
+        }
+        return true
+    }
+
     // MARK: UISceneSession Lifecycle
 
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
@@ -332,9 +403,9 @@ extension AppDelegate:UNUserNotificationCenterDelegate {
             case UNNotificationDefaultActionIdentifier:
                 let notificationKind = response.notification.request.content.userInfo["pt_notification_kind"] as? String
                 if notificationKind == PTCommunityLocalNotificationManager.announcementNotificationKind {
-                    PTUtils.getCurrentVC()?.navigationController?.pushViewController(PTAnnouncementListViewController(), animated: true)
+                    enqueueOrdinaryNotification(.announcements)
                 } else if notificationKind == PTFeedbackLocalNotificationManager.notificationKind {
-                    PTUtils.getCurrentVC()?.navigationController?.pushViewController(PTMyFeedbackViewController(), animated: true)
+                    enqueueOrdinaryNotification(.feedback)
                 } else if notificationKind == PTAppNotificationKind.alarm.rawValue {
                     let alarmID = (response.notification.request.content.userInfo["pt_alarm_id"] as? String)
                         .flatMap(UUID.init(uuidString:))
