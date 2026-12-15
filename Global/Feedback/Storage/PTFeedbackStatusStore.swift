@@ -49,6 +49,12 @@ public actor PTFeedbackStatusStore {
     func reconcileHistory(feedbackID: UUID, payloadHash: String) throws {
         let url = journalURL(feedbackID)
         guard fileManager.fileExists(atPath: url.path) else { return }
+        // If the status document already committed before process termination,
+        // the journal is redundant even if removal failed the first time.
+        if try load()[feedbackID] != nil {
+            try fileManager.removeItem(at: url)
+            return
+        }
         let staged = try JSONDecoder().decode(PendingHistory.self, from: Data(contentsOf: url))
         guard staged.record.feedbackID == feedbackID, staged.payloadHash == payloadHash else {
             throw PTFeedbackError.storageFailure("Encrypted feedback history identity mismatch.")

@@ -189,6 +189,7 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         let bodyConflicts = await PTFeedbackManager.shared.conflictCount()
         let attachmentConflicts = await PTFeedbackAttachmentManager.shared.conflictCount()
         let conflicts = bodyConflicts + attachmentConflicts
+        let recoveryFailures = await PTFeedbackManager.shared.pendingHistoryRecoveryFailureCount()
         guard !Task.isCancelled, generation == refreshGeneration else { return }
         let total = max(0, feedbackCount + attachmentCount - conflicts)
         var lines: [String] = []
@@ -202,6 +203,14 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
                 : language.hasPrefix("es") ? "Conflictos de iCloud; datos cifrados conservados"
                 : "iCloud conflicts; encrypted local data retained"
             lines.append(message + ": \(conflicts)")
+        }
+        if recoveryFailures > 0 {
+            let language = PTDashboardConfig.selectedLanguageIdentifier
+            let message = language.hasPrefix("zh-Hant") ? "本機回饋記錄待恢復"
+                : language.hasPrefix("zh") ? "本地反馈记录待恢复"
+                : language.hasPrefix("es") ? "Registros locales pendientes de recuperación"
+                : "Local feedback records awaiting recovery"
+            lines.append(message + ": \(recoveryFailures)")
         }
         queueLabel.text = lines.isEmpty ? nil : lines.joined(separator: "\n")
         await refreshNotificationButton(generation: generation)
