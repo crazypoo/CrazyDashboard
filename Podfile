@@ -27,23 +27,7 @@ def shared_pods
   pod 'LookinServer', :subspecs => ['Swift'], :configurations => ['Debug']
   pod 'Bugly'
 
-  ## PooTools (极客专属工具箱)
-  pod 'PooTools/Core', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/DEBUG', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/WhatsNewsKit', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/LocationPermission', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/Flag', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/Motion', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/NetWork', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/Hud', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/ProgressBar', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/Instructions', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/MicPermission', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/PhotoPicker', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/CustomerLabel', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/MediaViewer', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/Vision', :git => 'https://github.com/crazypoo/PTools.git'
-  pod 'PooTools/Picker', :git => 'https://github.com/crazypoo/PTools.git'
+  # PTools is provided by the local SwiftPM compatibility package.
 
   pod 'AMapSearch-NO-IDFA'
   pod 'AMapLocation-NO-IDFA'
