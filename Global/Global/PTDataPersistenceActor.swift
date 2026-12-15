@@ -237,15 +237,21 @@ public actor PTDataPersistenceActor {
         }
         guard committedRevisionByFileName[name] == revision else { return (stale(), nil) }
         let generation = localMutationGeneration[name, default: 0]
-        let remote: Data?
+        let cloudDirectory: URL
         do {
-            remote = try await readCloudData(fileName: name)
-        } catch PTDataPersistenceError.fileNotFound {
-            remote = nil
+            guard let directory = try cloudDirectoryURL(createIfNeeded: true) else {
+                throw PTDataPersistenceError.iCloudUnavailable
+            }
+            cloudDirectory = directory
+            let cloudURL = directory.appendingPathComponent(name, isDirectory: false)
+            // Await download before taking the file-coordination lock. Re-read
+            // the actual coordinated URL after the suspension, not this snapshot.
+            if fileManager.fileExists(atPath: cloudURL.path) {
+                try await waitUntilCloudFileIsDownloaded(at: cloudURL, fileName: name, timeout: 8)
+            }
         } catch {
             guard committedRevisionByFileName[name] == revision,
                   localMutationGeneration[name, default: 0] == generation else { return (stale(), nil) }
-            // An unavailable or unreadable remote is not an empty document.
             return (.init(fileName: name, localURL: localURL, didWriteLocal: true,
                           didWriteCloud: false, cloudErrorDescription: error.localizedDescription),
                     try? Data(contentsOf: localURL))
@@ -254,17 +260,98 @@ public actor PTDataPersistenceActor {
         guard committedRevisionByFileName[name] == revision,
               localMutationGeneration[name, default: 0] == generation else { return (stale(), nil) }
         let local = try Data(contentsOf: localURL)
-        let combined: Data
-        do {
-            combined = try merge(local, remote)
-        } catch {
-            return (.init(fileName: name, localURL: localURL, didWriteLocal: true,
-                          didWriteCloud: false, cloudErrorDescription: error.localizedDescription), local)
+        // No suspension while coordinating and merging. This is file-version
+        // reconciliation, not a distributed compare-and-swap guarantee.
+        let outcome = try Self.coordinateHistoryCloud(
+            local: local, localURL: localURL,
+            cloudURL: cloudDirectory.appendingPathComponent(name, isDirectory: false),
+            fileManager: fileManager, merge: merge
+        )
+        if outcome.data != local {
+            localMutationGeneration[name, default: 0] &+= 1
         }
-        if combined != local {
-            _ = try writeData(combined, fileName: name, revision: revision, syncToICloud: false)
+        return (.init(fileName: name, localURL: localURL, didWriteLocal: true,
+                      didWriteCloud: outcome.cloudError == nil,
+                      cloudErrorDescription: outcome.cloudError), outcome.data)
+    }
+
+    private nonisolated struct HistoryCloudOutcome {
+        let data: Data
+        let cloudError: String?
+    }
+
+    private nonisolated static func coordinateHistoryCloud(
+        local: Data, localURL: URL, cloudURL: URL, fileManager: FileManager,
+        merge: (Data, Data?) throws -> Data
+    ) throws -> HistoryCloudOutcome {
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordinationError: NSError?
+        var outcome: Result<HistoryCloudOutcome, Error>?
+        coordinator.coordinate(writingItemAt: cloudURL, options: .forReplacing,
+                               error: &coordinationError) { coordinatedURL in
+            var combined = local
+            let conflicts = NSFileVersion.unresolvedConflictVersionsOfItem(at: coordinatedURL) ?? []
+            do {
+                try Task.checkCancellation()
+                let current: Data?
+                if fileManager.fileExists(atPath: coordinatedURL.path) {
+                    current = try readDownloadedHistory(at: coordinatedURL)
+                } else {
+                    current = nil
+                }
+                combined = try merge(combined, current)
+                // Read every unresolved version before writing or resolving any
+                // of them. A malformed/unavailable version aborts publication.
+                for version in conflicts {
+                    try Task.checkCancellation()
+                    combined = try merge(combined, readDownloadedHistory(at: version.url))
+                }
+                try Task.checkCancellation()
+                if combined != local {
+                    do {
+                        try atomicReplacement(data: combined, at: localURL,
+                                              directory: localURL.deletingLastPathComponent(), fileManager: fileManager)
+                    } catch {
+                        outcome = .failure(PTDataPersistenceError.localWriteFailed(error.localizedDescription))
+                        return
+                    }
+                }
+                do {
+                    if combined != current || !conflicts.isEmpty {
+                        try atomicReplacement(data: combined, at: coordinatedURL,
+                                              directory: coordinatedURL.deletingLastPathComponent(), fileManager: fileManager)
+                    }
+                    // Resolve only the versions actually read and merged, and
+                    // only after both the local and coordinated cloud writes.
+                    for version in conflicts {
+                        version.isResolved = true
+                        try? version.remove()
+                    }
+                    outcome = .success(.init(data: combined, cloudError: nil))
+                } catch {
+                    outcome = .success(.init(data: combined, cloudError: error.localizedDescription))
+                }
+            } catch {
+                outcome = .success(.init(data: local, cloudError: error.localizedDescription))
+            }
         }
-        return (writeCloudCopy(combined, fileName: name, localURL: localURL), combined)
+        if let outcome { return try outcome.get() }
+        return .init(data: local, cloudError: coordinationError?.localizedDescription
+                     ?? "Cloud history coordination did not run.")
+    }
+
+    private nonisolated static func readDownloadedHistory(at url: URL) throws -> Data {
+        let freshURL = URL(fileURLWithPath: url.path)
+        let values = try freshURL.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
+        if values.isUbiquitousItem == true,
+           values.ubiquitousItemDownloadingStatus != .current,
+           values.ubiquitousItemDownloadingStatus != .downloaded {
+            // Request materialization for a future retry; never treat a
+            // placeholder as an empty history or resolve an unread version.
+            try FileManager.default.startDownloadingUbiquitousItem(at: freshURL)
+            throw PTDataPersistenceError.iCloudDownloadTimedOut(freshURL.lastPathComponent)
+        }
+        return try Data(contentsOf: freshURL)
     }
 
     // Retry the already committed local revision only. Never rewrite local data
@@ -550,6 +637,11 @@ public actor PTDataPersistenceActor {
     /// ES: Escribe junto al destino y después lo reemplaza para conservar el archivo válido anterior si se interrumpe.
     /// 中文：先在目标目录写临时文件，再替换目标，写入中断时保留上一份有效文件。
     private func replaceAtomically(data: Data, at destinationURL: URL, directory: URL) throws {
+        try Self.atomicReplacement(data: data, at: destinationURL, directory: directory, fileManager: fileManager)
+    }
+
+    private nonisolated static func atomicReplacement(data: Data, at destinationURL: URL,
+                                                       directory: URL, fileManager: FileManager) throws {
         try Task.checkCancellation()
         let temporaryURL = directory.appendingPathComponent(
             ".\(destinationURL.lastPathComponent).\(UUID().uuidString).tmp",
