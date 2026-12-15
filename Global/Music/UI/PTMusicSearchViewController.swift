@@ -305,6 +305,9 @@ extension PTMusicSearchViewController: UITableViewDataSource, UITableViewDelegat
                 do {
                     try await PTMusicPlaybackManager.shared.play(songs: values, startingAt: selected)
                     self?.navigationController?.popViewController(animated: true)
+                } catch is CancellationError {
+                    return
+
                 } catch {
                     self?.showError(error)
                 }

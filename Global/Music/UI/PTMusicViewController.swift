@@ -267,6 +267,9 @@ class PTMusicViewController: PTMotoBaseViewController {
         Task { @MainActor [weak self] in
             do {
                 try await operation()
+            } catch is CancellationError {
+                return
+
             } catch {
                 self?.showError(error.localizedDescription)
             }

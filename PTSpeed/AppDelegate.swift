@@ -21,6 +21,20 @@ import TipKit
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        configureLaunchDiagnostics()
+        restoreApplicationLanguage()
+        configureMapSDK()
+        configureKeyboardAndAppearance()
+        configureWeatherService()
+        restoreExistingServices()
+        scheduleNonVehicleMaintenance()
+        return true
+    }
+
+    // Ordered startup stages retain the pre-existing vehicle, notification,
+    // permission and service restoration sequence. Optional maintenance is
+    // still scheduled independently of synchronous launch configuration.
+    private func configureLaunchDiagnostics() {
         // Override point for customization after application launch.
         PTDebugFunction.registerDefaultsFromSettingsBundle()
         
@@ -58,7 +72,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 PTNSLogConsole("⚠️ [TipKit] 配置失败，继续运行主流程: (error.localizedDescription)")
             }
         }
+    }
 
+    private func restoreApplicationLanguage() {
         if PTMotoUserDefaultStruct.appFirst {
             // EN: Match the first supported app language against the system preference, including region variants.
             // ES: Relaciona el primer idioma compatible con la preferencia del sistema, incluidas las variantes regionales.
@@ -97,12 +113,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
            sharedDefaults.object(forKey: PTWidgetDataKeys.lastUpdateTime) != nil {
             PTWidgetDataManager.shared.updateLanguageIdentifier(requestedLanguage)
         }
-        
+    }
+
+    private func configureMapSDK() {
         AMapNaviManagerConfig.shared().updatePrivacyShow(AMapPrivacyShowStatus.didShow, privacyInfo: AMapPrivacyInfoStatus.didContain)
         AMapNaviManagerConfig.shared().updatePrivacyAgree(.didAgree)
         AMapServices.shared().apiKey = "b634e7bfe8637676248d4360bd6ee65c"
         AMapServices.shared().enableHTTPS = true
-        
+    }
+
+    private func configureKeyboardAndAppearance() {
         IQKeyboardManager.shared.isEnabled = true
         IQKeyboardToolbarManager.shared.isEnabled = true
         IQKeyboardToolbarManager.shared.toolbarConfiguration.placeholderConfiguration.font = .appfont(size: 14)
@@ -139,7 +159,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // ES: Restaura los registros de alarmas sin solicitar permisos ni crear una alarma al iniciar.
         // 中文：启动时只恢复提醒记录，不申请权限，也不创建新的提醒。
         PTMotoAlarmCoordinator.shared.bootstrap()
-        
+    }
+
+    private func configureWeatherService() {
         // EN: Configure one QWeather actor and inject it into every read-only weather service.
         // ES: Configura un solo actor de QWeather y lo inyecta en todos los servicios meteorológicos de solo lectura.
         // 中文：只初始化一个 QWeather actor，并将它注入所有只读天气服务。
@@ -156,7 +178,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 PTNSLogConsole("❌ [天气服务] 和风天气备用服务初始化失败，继续使用 WeatherKit: \(error.localizedDescription)")
             }
         }
+    }
 
+    private func restoreExistingServices() {
         // EN: Restore intercom services only after the user opts in; always clear stale activities without starting PTT.
         // ES: Restauramos el intercomunicador solo con consentimiento explícito; limpiamos actividades antiguas sin iniciar PTT.
         // 中文：只有用户显式开启时才恢复对讲服务；默认只清理残留 Activity，不启动 PTT。
@@ -180,7 +204,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // ES: Inicia la proyección de superficie de carretera de solo lectura sobre los flujos GPS y de movimiento existentes.
         // 中文：启动基于现有 GPS 与运动数据流的只读道路体验投影。
         PTRoadSurfaceRepository.shared.start()
+    }
 
+    private func scheduleNonVehicleMaintenance() {
         // EN: Recover only orphaned local atomic-write files; committed data is never touched.
         // ES: Recupera solo archivos locales huérfanos de escritura atómica; nunca toca datos confirmados.
         // 中文：只清理本地原子写入残留，不触碰任何已提交数据。
@@ -194,8 +220,6 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         Task { @MainActor in
             PTMotoSpotlightIndexer.shared.bootstrap()
         }
-        
-        return true
     }
 
     // MARK: UISceneSession Lifecycle

@@ -387,6 +387,9 @@ extension PTMusicLibraryViewController: UITableViewDataSource, UITableViewDelega
             Task { @MainActor [weak self] in
                 do {
                     try await PTMusicPlaybackManager.shared.play(songs: values, startingAt: selected)
+                } catch is CancellationError {
+                    return
+
                 } catch {
                     self?.showError(error)
                 }

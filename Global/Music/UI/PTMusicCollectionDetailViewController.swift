@@ -412,6 +412,9 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
         Task { @MainActor [weak self] in
             do {
                 try await PTMusicPlaybackManager.shared.play(tracks: allTracks, startingAt: first)
+            } catch is CancellationError {
+                return
+
             } catch {
                 self?.showError(error)
             }
@@ -479,6 +482,9 @@ extension PTMusicCollectionDetailViewController: UITableViewDataSource, UITableV
             Task { @MainActor [weak self] in
                 do {
                     try await PTMusicPlaybackManager.shared.play(tracks: allTracks, startingAt: selectedTrack)
+                } catch is CancellationError {
+                    return
+
                 } catch {
                     self?.showError(error)
                 }
