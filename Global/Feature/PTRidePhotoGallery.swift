@@ -90,8 +90,17 @@ public final class PTRidePhotoAttachmentStore {
         load()
         try? fileManager.createDirectory(at: self.storageDirectory, withIntermediateDirectories: true)
         let directory = self.storageDirectory
-        stagingRecoveryTask = Task.detached(priority: .utility) {
-            PTLocalAttachmentStaging.recoverExpired(in: directory, kind: .ridePhoto)
+        let readable = metadataReadable
+        let persistedIDs = Set(attachments.map(\.id))
+        stagingRecoveryTask = Task { @MainActor [weak self] in
+            let worker = Task.detached(priority: .utility) {
+                PTLocalAttachmentStaging.recoverExpired(in: directory, kind: .ridePhoto)
+                guard readable, !Task.isCancelled else { return [] as [PTRidePhotoAttachment] }
+                return PTLocalAttachmentStaging.readJournals(in: directory, kind: .ridePhoto, as: PTRidePhotoAttachment.self)
+            }
+            let entries = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, let self, self.metadataReadable else { return }
+            self.recoverImports(entries, persistedIDs: persistedIDs)
         }
     }
 
@@ -121,12 +130,6 @@ public final class PTRidePhotoAttachmentStore {
         let cleanedName = Self.sanitizedFileName(fileName)
         let localFileName = "\(id.uuidString)-\(cleanedName)"
         let fileURL = storageDirectory.appendingPathComponent(localFileName)
-        do {
-            try data.write(to: fileURL, options: .atomic)
-        } catch {
-            throw PTRidePhotoError.storageUnavailable
-        }
-
         let attachment = PTRidePhotoAttachment(
             id: id,
             tripID: tripID,
@@ -134,7 +137,14 @@ public final class PTRidePhotoAttachmentStore {
             localFileName: localFileName,
             byteCount: data.count
         )
-        try commitNewAttachment(attachment)
+        do {
+            try PTLocalAttachmentStaging.writeJournal(attachment, id: id, in: storageDirectory, kind: .ridePhoto)
+            try data.write(to: fileURL, options: .atomic)
+            try commitNewAttachment(attachment)
+        } catch {
+            discardUnpublished(attachment)
+            throw PTRidePhotoError.storageUnavailable
+        }
         return attachment
     }
 
@@ -155,6 +165,8 @@ public final class PTRidePhotoAttachmentStore {
         let directory = storageDirectory
         let url = directory.appendingPathComponent(localFileName)
         let staging = PTLocalAttachmentStaging.url(in: directory, id: id, kind: .ridePhoto)
+        let attachment = PTRidePhotoAttachment(id: id, tripID: tripID, fileName: cleanedName,
+                                               localFileName: localFileName, byteCount: data.count)
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -165,17 +177,18 @@ public final class PTRidePhotoAttachmentStore {
                 try await worker.value
             } onCancel: { worker.cancel() }
             try Task.checkCancellation()
-            // No suspension between final rename and publishing the metadata.
+            // The journal precedes the final rename; keep it until a later
+            // startup sees the metadata persisted, not merely set in memory.
+            try PTLocalAttachmentStaging.writeJournal(attachment, id: id, in: directory, kind: .ridePhoto)
             try fileManager.moveItem(at: staging, to: url)
+            try commitNewAttachment(attachment)
         } catch {
             // Wait for the worker before removing its uniquely named staging output.
             _ = try? await worker.value
             try? fileManager.removeItem(at: staging)
+            discardUnpublished(attachment)
             throw error
         }
-        let attachment = PTRidePhotoAttachment(id: id, tripID: tripID, fileName: cleanedName,
-                                               localFileName: localFileName, byteCount: data.count)
-        try commitNewAttachment(attachment)
         return attachment
     }
 
@@ -194,7 +207,10 @@ public final class PTRidePhotoAttachmentStore {
               let url = safeFileURL(for: attachments[index].localFileName) else {
             throw PTRidePhotoError.photoNotFound
         }
-        if fileManager.fileExists(atPath: url.path) {
+        let stored = attachments[index]
+        try PTLocalAttachmentStaging.removeJournal(id: stored.id, in: storageDirectory, kind: .ridePhoto)
+        if !attachments.indices.contains(where: { $0 != index && attachments[$0].localFileName == stored.localFileName }),
+           fileManager.fileExists(atPath: url.path) {
             try fileManager.removeItem(at: url)
         }
         attachments.remove(at: index)
@@ -249,6 +265,7 @@ private extension PTRidePhotoAttachmentStore {
                 throw PTRidePhotoError.storageUnavailable
             }
             do {
+                try PTLocalAttachmentStaging.removeJournal(id: attachments[oldest].id, in: storageDirectory, kind: .ridePhoto)
                 try fileManager.removeItem(at: url)
             } catch {
                 discardUnpublished(attachment)
@@ -262,8 +279,32 @@ private extension PTRidePhotoAttachmentStore {
     }
 
     func discardUnpublished(_ attachment: PTRidePhotoAttachment) {
+        // A failed/cancelled import must not later be resurrected by its journal.
+        try? PTLocalAttachmentStaging.removeJournal(id: attachment.id, in: storageDirectory, kind: .ridePhoto)
         guard let url = safeFileURL(for: attachment.localFileName) else { return }
         try? fileManager.removeItem(at: url)
+    }
+
+    func recoverImports(_ entries: [PTRidePhotoAttachment], persistedIDs: Set<UUID>) {
+        for entry in entries {
+            guard PTLocalAttachmentStaging.hasJournal(id: entry.id, in: storageDirectory, kind: .ridePhoto),
+                  entry.localFileName.hasPrefix(entry.id.uuidString + "-"),
+                  !entry.tripID.isEmpty, entry.byteCount > 0, entry.byteCount <= Self.maximumFileSize,
+                  let url = safeFileURL(for: entry.localFileName) else { continue }
+            if let existing = attachments.first(where: { $0.id == entry.id }) {
+                if existing == entry, persistedIDs.contains(entry.id) {
+                    try? PTLocalAttachmentStaging.removeJournal(id: entry.id, in: storageDirectory, kind: .ridePhoto)
+                }
+                continue
+            }
+            guard attachments.count < Self.maximumRecordCount,
+                  !attachments.contains(where: { $0.localFileName == entry.localFileName }),
+                  PTLocalAttachmentStaging.matchesFile(url, byteCount: entry.byteCount) else { continue }
+            // Never evict existing photos during recovery. A full store leaves
+            // the marked file intact for a later recovery attempt.
+            attachments.append(entry)
+            persist()
+        }
     }
 
     func ensureStorageDirectory() throws {
@@ -295,6 +336,64 @@ nonisolated enum PTLocalAttachmentStaging {
 
     static func url(in directory: URL, id: UUID, kind: Kind) -> URL {
         directory.appendingPathComponent(".pending-" + id.uuidString + kind.rawValue)
+    }
+
+    private static func journalURL(in directory: URL, id: UUID, kind: Kind) -> URL {
+        directory.appendingPathComponent(".commit-" + id.uuidString + kind.rawValue + ".json")
+    }
+
+    static func writeJournal<T: Encodable>(_ record: T, id: UUID, in directory: URL, kind: Kind) throws {
+        let data = try JSONEncoder().encode(record)
+        guard data.count <= 64 * 1024 else { throw CocoaError(.fileWriteOutOfSpace) }
+        try data.write(to: journalURL(in: directory, id: id, kind: kind),
+                       options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+
+    static func hasJournal(id: UUID, in directory: URL, kind: Kind) -> Bool {
+        let url = journalURL(in: directory, id: id, kind: kind)
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]) else { return false }
+        return values.isRegularFile == true && values.isSymbolicLink == false
+    }
+
+    static func removeJournal(id: UUID, in directory: URL, kind: Kind) throws {
+        let url = journalURL(in: directory, id: id, kind: kind)
+        do { try FileManager.default.removeItem(at: url) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return }
+    }
+
+    static func matchesFile(_ url: URL, byteCount: Int) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]) else { return false }
+        return values.isRegularFile == true && values.isSymbolicLink == false && values.fileSize == byteCount
+    }
+
+    static func readJournals<T: Decodable & Identifiable & Sendable>(
+        in directory: URL, kind: Kind, as type: T.Type
+    ) -> [T] where T.ID == UUID {
+        let root = directory.resolvingSymlinksInPath().standardizedFileURL
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]
+        guard let entries = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
+            options: [.skipsSubdirectoryDescendants, .skipsPackageDescendants]) else { return [] }
+        var result: [T] = []
+        for case let url as URL in entries {
+            guard !Task.isCancelled else { return [] }
+            let name = url.lastPathComponent
+            let suffix = kind.rawValue + ".json"
+            guard name.hasPrefix(".commit-"), name.hasSuffix(suffix),
+                  name.count == 8 + 36 + suffix.count,
+                  let id = UUID(uuidString: String(name.dropFirst(8).dropLast(suffix.count))),
+                  url.deletingLastPathComponent().standardizedFileURL.path == root.path,
+                  let values = try? url.resourceValues(forKeys: Set(keys)),
+                  values.isRegularFile == true, values.isSymbolicLink == false,
+                  let count = values.fileSize, count > 0, count <= 64 * 1024,
+                  let handle = try? FileHandle(forReadingFrom: url) else { continue }
+            let data = try? handle.read(upToCount: 64 * 1024 + 1)
+            try? handle.close()
+            guard let data, data.count == count,
+                  let record = try? JSONDecoder().decode(type, from: data), record.id == id else { continue }
+            result.append(record)
+            if result.count >= 2_000 { break }
+        }
+        return result
     }
 
     static func recoverExpired(in directory: URL, kind: Kind) {
