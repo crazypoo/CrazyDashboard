@@ -77,7 +77,7 @@ public enum PTLiveActivityEligibility {
 
 // Only presentation updates are coalesced; lifecycle start/end operations
 // and the existing ActivityAttributes contracts are not replaced.
-nonisolated struct PTLiveActivityPendingState<State: Equatable & Sendable>: Sendable {
+nonisolated struct PTLiveActivityPendingState<State: Equatable> {
     private var pending: State?
     private var delivered: State?
 

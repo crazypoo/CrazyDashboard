@@ -762,6 +762,7 @@ final class PTVehicleIntelligenceRepository: NSObject {
     private var recomputeTask: Task<Void, Never>?
     private var didStart = false
     private var lastNotificationSignature = ""
+    private var lastPublishedSummary: PTVehicleIntelligenceSummary?
 
     private override init() {
         super.init()
@@ -845,12 +846,16 @@ final class PTVehicleIntelligenceRepository: NSObject {
         guard let vehicleID = PTVehicleConnectivityCoordinator.shared.dashboardGarageVehicleID
                 ?? PTMotorcycleGarageStore.shared.selectedVehicleID else {
             lastSummary = nil
+            lastPublishedSummary = nil
             return
         }
-        let now = Date()
-        invalidateRideCacheIfNeeded()
-        let summary = makeSummary(for: vehicleID, now: now, twin: twinForVehicle(vehicleID, now: now))
-        store(summary)
+        // Reuse the same revision/expiry-checked entry as UI consumers.
+        // Continuous telemetry cannot cause a complete analysis four times
+        // per second when inputs have not invalidated the cached projection.
+        guard let summary = summary(for: vehicleID) else { return }
+        lastSummary = summary
+        guard lastPublishedSummary != summary else { return }
+        lastPublishedSummary = summary
         scheduleNotifications(for: summary)
         NotificationCenter.default.post(
             name: Self.didChange,
