@@ -471,8 +471,88 @@ private nonisolated enum PTCrazyTracePackagePrivacy {
     }
 }
 
+// File-order page of a fully validated offline package. Never feeds the live
+// recorder or applies vehicle commands. A caller can inspect large packages
+// without retaining all decoded events.
+nonisolated public struct PTCrazyTraceEventPage: Sendable {
+    public let manifest: PTCrazyTracePackageManifest
+    public let metadata: PTCrazyTracePackageMetadata
+    public let offset: Int
+    public let totalCount: Int
+    public let events: [PTCrazyTraceEvent]
+
+    public var nextOffset: Int? {
+        let next = offset + events.count
+        return next < totalCount && !events.isEmpty ? next : nil
+    }
+}
+
 nonisolated public enum PTCrazyTracePackageReader {
     public static func load(from directoryURL: URL, fileManager: FileManager = .default) throws -> PTCrazyTracePackage {
+        let (rootURL, manifest, metadata, timelineURL) = try validatedHeader(from: directoryURL, fileManager: fileManager)
+        // The compatibility API still returns the complete replay document,
+        // but no longer retains the full JSONL Data and UTF-8 String copies.
+        var events: [PTCrazyTraceEvent] = []
+        var domains = Set<String>()
+        _ = try streamEvents(from: rootURL, fileManager: fileManager) { batch in
+            events.append(contentsOf: batch)
+            for event in batch { domains.insert(event.domain.rawValue) }
+        }
+        let eventDomains = domains.sorted()
+        // Do not publish a document if the timeline changed since validation.
+        guard try sha256(fileURL: timelineURL) == manifest.checksums["timeline.jsonl"] else {
+            throw PTCrazyTracePackageError.checksumMismatch("timeline.jsonl")
+        }
+        let manifestDomains = manifest.domains.map(\.rawValue).sorted()
+        guard eventDomains == manifestDomains else {
+            throw PTCrazyTracePackageError.metadataMismatch
+        }
+        let document = PTCrazyTraceDocument(
+            schemaVersion: metadata.schemaVersion,
+            traceID: metadata.traceID,
+            name: metadata.name,
+            vehicleID: metadata.vehicleID,
+            startedAt: metadata.startedAt,
+            endedAt: metadata.endedAt,
+            events: events
+        )
+        return PTCrazyTracePackage(directoryURL: rootURL, manifest: manifest, document: document)
+    }
+
+    // Revalidate each page, including every declared checksum and the full
+    // timeline domain set. No partial result is returned if a later stream
+    // fails validation. This favors integrity over random-access speed.
+    public static func readPage(from directoryURL: URL, offset: Int = 0,
+                                limit: Int = 32, fileManager: FileManager = .default) throws -> PTCrazyTraceEventPage {
+        try Task.checkCancellation()
+        let (root, manifest, metadata, timeline) = try validatedHeader(from: directoryURL, fileManager: fileManager)
+        let start = max(0, offset)
+        let count = min(max(1, limit), 64)
+        var events: [PTCrazyTraceEvent] = []
+        events.reserveCapacity(count)
+        var position = 0
+        var domains = Set<String>()
+        let total = try streamEvents(from: root, batchSize: 32, fileManager: fileManager) { batch in
+            for event in batch {
+                try Task.checkCancellation()
+                domains.insert(event.domain.rawValue)
+                if position >= start, events.count < count { events.append(event) }
+                position += 1
+            }
+        }
+        guard try sha256(fileURL: timeline) == manifest.checksums["timeline.jsonl"] else {
+            throw PTCrazyTracePackageError.checksumMismatch("timeline.jsonl")
+        }
+        guard domains.sorted() == manifest.domains.map(\.rawValue).sorted() else {
+            throw PTCrazyTracePackageError.metadataMismatch
+        }
+        try Task.checkCancellation()
+        return PTCrazyTraceEventPage(manifest: manifest, metadata: metadata,
+                                     offset: min(start, total), totalCount: total, events: events)
+    }
+
+    private static func validatedHeader(from directoryURL: URL, fileManager: FileManager) throws
+        -> (root: URL, manifest: PTCrazyTracePackageManifest, metadata: PTCrazyTracePackageMetadata, timeline: URL) {
         let rootURL = directoryURL.standardizedFileURL
         let manifestURL = try packageFileURL(named: "manifest.json", in: rootURL)
         guard fileManager.fileExists(atPath: manifestURL.path) else {
@@ -539,33 +619,7 @@ nonisolated public enum PTCrazyTracePackageReader {
         }
         let timelineURL = try packageFileURL(named: "timeline.jsonl", in: rootURL)
         guard fileManager.fileExists(atPath: timelineURL.path) else { throw PTCrazyTracePackageError.missingFile("timeline.jsonl") }
-        // The compatibility API still returns the complete replay document,
-        // but no longer retains the full JSONL Data and UTF-8 String copies.
-        var events: [PTCrazyTraceEvent] = []
-        var domains = Set<String>()
-        _ = try streamEvents(from: rootURL, fileManager: fileManager) { batch in
-            events.append(contentsOf: batch)
-            for event in batch { domains.insert(event.domain.rawValue) }
-        }
-        let eventDomains = domains.sorted()
-        // Do not publish a document if the timeline changed since validation.
-        guard try sha256(fileURL: timelineURL) == manifest.checksums["timeline.jsonl"] else {
-            throw PTCrazyTracePackageError.checksumMismatch("timeline.jsonl")
-        }
-        let manifestDomains = manifest.domains.map(\.rawValue).sorted()
-        guard eventDomains == manifestDomains else {
-            throw PTCrazyTracePackageError.metadataMismatch
-        }
-        let document = PTCrazyTraceDocument(
-            schemaVersion: metadata.schemaVersion,
-            traceID: metadata.traceID,
-            name: metadata.name,
-            vehicleID: metadata.vehicleID,
-            startedAt: metadata.startedAt,
-            endedAt: metadata.endedAt,
-            events: events
-        )
-        return PTCrazyTracePackage(directoryURL: rootURL, manifest: manifest, document: document)
+        return (rootURL, manifest, metadata, timelineURL)
     }
 
     /// EN: Streams timeline events in bounded batches for large replay and export jobs.
