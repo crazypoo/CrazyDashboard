@@ -139,6 +139,40 @@ final class PTRoadSurfaceBuild79Tests: XCTestCase {
         )
     }
 
+    func testCompactionMatchesOriginalDeduplicationAndRetention() {
+        let base = Date(timeIntervalSince1970: 10_000)
+        let vehicles = [UUID(), UUID(), UUID()]
+        let segments = (0..<500).map { index -> PTRoadSurfaceSegment in
+            let tick = Double((index * 37) % 373) * 0.25
+            return PTRoadSurfaceSegment(
+                vehicleID: vehicles[index % vehicles.count],
+                startedAt: base.addingTimeInterval(tick - Double(index % 4)),
+                endedAt: base.addingTimeInterval(tick),
+                startLatitude: 48, startLongitude: 2, endLatitude: 48, endLongitude: 2,
+                sampleCount: 1, distanceMeters: 0, score: Double((index * 11) % 100),
+                quality: .moderate, maxVerticalImpactG: 0.1, maxLateralG: 0,
+                maxLongitudinalG: 0, averageSpeedKmh: 30, confidence: 1
+            )
+        }
+        let now = base.addingTimeInterval(100)
+        for limit in [0, 1, 10, 2000] {
+            let sorted = segments.filter { $0.endedAt >= now.addingTimeInterval(-75) }
+                .sorted { $0.endedAt > $1.endedAt }
+            var expected: [PTRoadSurfaceSegment] = []
+            for segment in sorted {
+                let duplicate = expected.contains {
+                    $0.vehicleID == segment.vehicleID
+                        && abs($0.startedAt.timeIntervalSince(segment.startedAt)) < 2
+                        && abs($0.endedAt.timeIntervalSince(segment.endedAt)) < 2
+                        && abs($0.score - segment.score) < 5
+                }
+                if !duplicate { expected.append(segment) }
+            }
+            XCTAssertEqual(PTRoadSurfaceAnalyzer.compactHistory(segments, now: now, retention: 75, limit: limit),
+                           Array(expected.prefix(limit)))
+        }
+    }
+
     private func sample(
         vehicleID: UUID,
         date: Date,

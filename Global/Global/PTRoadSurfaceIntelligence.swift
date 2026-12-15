@@ -262,6 +262,38 @@ public nonisolated struct PTRoadSurfaceTimelineDocument: Codable, Equatable, Sen
 }
 
 public nonisolated enum PTRoadSurfaceAnalyzer {
+    static func compactHistory(
+        _ values: [PTRoadSurfaceSegment],
+        now: Date, retention: TimeInterval, limit: Int
+    ) -> [PTRoadSurfaceSegment] {
+        guard limit > 0 else { return [] }
+        let cutoff = now.addingTimeInterval(-retention)
+        let sorted = values
+            .filter { $0.endedAt >= cutoff }
+            .sorted { $0.endedAt > $1.endedAt }
+        var deduplicated: [PTRoadSurfaceSegment] = []
+        deduplicated.reserveCapacity(min(sorted.count, limit))
+        for segment in sorted {
+            // Descending end times mean only the most recently accepted
+            // two-second window can contain a duplicate.
+            var duplicate = false
+            for previous in deduplicated.reversed() {
+                if previous.endedAt.timeIntervalSince(segment.endedAt) >= 2 { break }
+                if previous.vehicleID == segment.vehicleID
+                    && abs(previous.startedAt.timeIntervalSince(segment.startedAt)) < 2
+                    && abs(previous.score - segment.score) < 5 {
+                    duplicate = true
+                    break
+                }
+            }
+            if !duplicate {
+                deduplicated.append(segment)
+                if deduplicated.count == limit { break }
+            }
+        }
+        return deduplicated
+    }
+
     public static func score(for sample: PTRoadSurfaceSample) -> Double {
         guard sample.isValidCoordinate else { return 0 }
         let vertical = abs(sample.verticalG) * 180
@@ -744,35 +776,9 @@ public final class PTRoadSurfaceRepository: NSObject, PTMotionDelegate, PTVehicl
         return true
     }
 
-    private func compact(
-        _ values: [PTRoadSurfaceSegment],
-        now: Date
-    ) -> [PTRoadSurfaceSegment] {
-        let cutoff = now.addingTimeInterval(-Self.retention)
-        let sorted = values
-            .filter { $0.endedAt >= cutoff }
-            .sorted { $0.endedAt > $1.endedAt }
-        var deduplicated: [PTRoadSurfaceSegment] = []
-        deduplicated.reserveCapacity(sorted.count)
-        for segment in sorted {
-            // Descending end times mean only the most recently accepted
-            // two-second window can contain a duplicate.
-            var duplicate = false
-            for previous in deduplicated.reversed() {
-                if previous.endedAt.timeIntervalSince(segment.endedAt) >= 2 { break }
-                if previous.vehicleID == segment.vehicleID
-                    && abs(previous.startedAt.timeIntervalSince(segment.startedAt)) < 2
-                    && abs(previous.score - segment.score) < 5 {
-                    duplicate = true
-                    break
-                }
-            }
-            if !duplicate {
-                deduplicated.append(segment)
-                if deduplicated.count == Self.maximumSegmentsPerVehicle { break }
-            }
-        }
-        return deduplicated
+    private func compact(_ values: [PTRoadSurfaceSegment], now: Date) -> [PTRoadSurfaceSegment] {
+        PTRoadSurfaceAnalyzer.compactHistory(values, now: now, retention: Self.retention,
+                                              limit: Self.maximumSegmentsPerVehicle)
     }
 
     private func schedulePersistence() {

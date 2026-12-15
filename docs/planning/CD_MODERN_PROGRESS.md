@@ -261,3 +261,7 @@ Code checkpoint `e4ea0b0c7d8a1d781f4bc169d703349dae3beb48`. Code commits this co
 - 057/091/103: Feedback bootstrap single-flight, history refresh identity/cancellation, unchanged data avoids table reload, local content kept on remote failure, initial spinner and pull-to-refresh kept usable with no records. Notification permission button deduplicates user actions. No changes to CloudKit configuration, consent or submission contracts.
 - 054: Existing route thumbnail and Ride DNA caches register with PToolsMemoryWarningCoordinator (actual PTMemoryWarningCoordinator symbol). Clearing derived values cannot modify recorded history; retain revision high-water mark.
 - 049 follow-up: retain Ghost resolver monotonic progress/time origin across view detach; stop/reset only on actual disconnect. Record latest telemetry location while off-window and retain warning presentation priority without suppressing the live matching computation on visible views.
+
+## Continuation batch M
+
+- 069/113: extracted road history compaction as a pure value function used by repository and XCTest; retains original ordering, tolerance, retention and cap. Added reference comparison fixture with three vehicle identities and four limits. Independent Linux Swift 6.2.1 run: 17 context/notification policy assertions and 300 road-compaction equivalence comparisons using copied policy/compaction logic and minimal value stubs, all passed. These are not Xcode integration tests.
