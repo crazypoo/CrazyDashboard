@@ -330,10 +330,8 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
     }
 
     private func refreshOrdinaryPreferences() {
-        pttRestoreSwitch.setOn(PTMotoUserDefaultStruct.PTTLaunchAutoRestoreEnabled, animated: false)
-        lyricsOnlineSwitch.setOn(PTLyricsSettings.onlineLookupEnabled, animated: false)
-        artworkThemeSwitch.setOn(PTMotoUserDefaultStruct.PTDashboardArtworkThemeEnabled, animated: false)
-        pitWallSwitch.setOn(PTPitWallManager.shared.isEnabled, animated: false)
+        PTSettingsPresentation.refreshPreferences(ptt: pttRestoreSwitch, lyrics: lyricsOnlineSwitch,
+                                                  artwork: artworkThemeSwitch, pitWall: pitWallSwitch)
     }
 
     // EN: Do not surface a delayed confirmation after leaving the settings screen.
@@ -576,48 +574,15 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
     }
 
     @objc private func lyricsOnlineSwitchChanged(_ sender: UISwitch) {
-        if sender.isOn, !PTLyricsSettings.consentPrompted {
-            sender.setOn(false, animated: true)
-
-            // EN: Ask once before sending song metadata to the optional online matcher.
-            // ES: Pregunta una vez antes de enviar metadatos de canciones al buscador opcional.
-            // 中文：在向可选在线匹配服务发送歌曲元数据前，先进行一次明确确认。
-            let alert = UIAlertController(
-                title: PTDashboardConfig.languageFunc(text: "lyrics_online_title"),
-                message: PTDashboardConfig.languageFunc(text: "lyrics_online_consent"),
-                preferredStyle: .alert
-            )
-            alert.addAction(UIAlertAction(
-                title: PTDashboardConfig.languageFunc(text: "button_cancel"),
-                style: .cancel
-            ) { _ in
-                PTLyricsSettings.setOnlineLookupEnabled(false)
-            })
-            alert.addAction(UIAlertAction(
-                title: PTDashboardConfig.languageFunc(text: "lyrics_online_enable"),
-                style: .default
-            ) { [weak self] _ in
-                PTLyricsSettings.setOnlineLookupEnabled(true)
-                self?.lyricsOnlineSwitch.setOn(true, animated: true)
-            })
-            present(alert, animated: true)
-            return
-        }
-
-        PTLyricsSettings.setOnlineLookupEnabled(sender.isOn)
-        if !sender.isOn {
-            Task {
-                await PTLyricsService.shared.clearCache()
-            }
-        }
+        PTSettingsPresentation.updateLyricsPreference(sender, from: self)
     }
 
     @objc private func artworkThemeSwitchChanged(_ sender: UISwitch) {
-        PTDashboardThemeEngine.shared.setEnabled(sender.isOn)
+        PTSettingsPresentation.updateArtworkPreference(sender.isOn)
     }
 
     @objc private func pitWallSwitchChanged(_ sender: UISwitch) {
-        PTPitWallManager.shared.setEnabled(sender.isOn)
+        PTSettingsPresentation.updatePitWallPreference(sender.isOn)
     }
 
     @objc private func pitWallStateChanged() {
@@ -1157,6 +1122,63 @@ private enum PTSettingsPresentation {
         return row
     }
 
+
+    static func refreshPreferences(ptt: UISwitch, lyrics: UISwitch, artwork: UISwitch, pitWall: UISwitch) {
+        ptt.setOn(PTMotoUserDefaultStruct.PTTLaunchAutoRestoreEnabled, animated: false)
+        lyrics.setOn(PTLyricsSettings.onlineLookupEnabled, animated: false)
+        artwork.setOn(PTMotoUserDefaultStruct.PTDashboardArtworkThemeEnabled, animated: false)
+        pitWall.setOn(PTPitWallManager.shared.isEnabled, animated: false)
+    }
+
+    static func updateArtworkPreference(_ enabled: Bool) {
+        PTDashboardThemeEngine.shared.setEnabled(enabled)
+    }
+
+    static func updatePitWallPreference(_ enabled: Bool) {
+        PTPitWallManager.shared.setEnabled(enabled)
+    }
+
+    static func updateLyricsPreference(_ sender: UISwitch, from owner: UIViewController) {
+        if sender.isOn, !PTLyricsSettings.consentPrompted {
+            sender.setOn(false, animated: true)
+            guard let scene = PTSceneContext.windowScene(for: owner.viewIfLoaded),
+                  scene.activationState == .foregroundActive,
+                  owner.presentedViewController == nil else { return }
+
+            // EN: Ask once before sending song metadata to the optional online matcher.
+            // ES: Pregunta una vez antes de enviar metadatos de canciones al buscador opcional.
+            // 中文：在向可选在线匹配服务发送歌曲元数据前，先进行一次明确确认。
+            let alert = UIAlertController(
+                title: PTDashboardConfig.languageFunc(text: "lyrics_online_title"),
+                message: PTDashboardConfig.languageFunc(text: "lyrics_online_consent"),
+                preferredStyle: .alert
+            )
+            alert.addAction(UIAlertAction(
+                title: PTDashboardConfig.languageFunc(text: "button_cancel"),
+                style: .cancel
+            ) { _ in
+                PTLyricsSettings.setOnlineLookupEnabled(false)
+            })
+            alert.addAction(UIAlertAction(
+                title: PTDashboardConfig.languageFunc(text: "lyrics_online_enable"),
+                style: .default
+            ) { [weak owner, weak sender] _ in
+                guard let owner, owner.viewIfLoaded?.window?.windowScene === scene,
+                      scene.activationState == .foregroundActive else { return }
+                PTLyricsSettings.setOnlineLookupEnabled(true)
+                sender?.setOn(true, animated: true)
+            })
+            owner.present(alert, animated: true)
+            return
+        }
+
+        PTLyricsSettings.setOnlineLookupEnabled(sender.isOn)
+        if !sender.isOn {
+            Task {
+                await PTLyricsService.shared.clearCache()
+            }
+        }
+    }
 
     static func presentFeedbackMenu(from owner: UIViewController) {
         guard let scene = PTSceneContext.windowScene(for: owner.viewIfLoaded),
