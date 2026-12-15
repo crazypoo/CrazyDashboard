@@ -8,6 +8,7 @@
 import UIKit
 import UserNotifications
 import PooTools
+import PToolsNotifications
 
 // EN: Typed notification kinds keep safety, maintenance and diagnostic alerts deduplicated.
 // ES: Los tipos de notificación mantienen deduplicadas las alertas de seguridad, mantenimiento y diagnóstico.
@@ -200,19 +201,7 @@ public final class PTNotificationCenter: NSObject {
                     return
                 }
 
-                let content = UNMutableNotificationContent()
-                content.title = request.title
-                content.body = request.body
-                content.sound = .default
-                content.interruptionLevel = request.interruptionLevel
-                if let categoryIdentifier = request.categoryIdentifier {
-                    content.categoryIdentifier = categoryIdentifier
-                }
-                if !request.userInfo.isEmpty {
-                    content.userInfo = request.userInfo.reduce(into: [AnyHashable: Any]()) { result, item in
-                        result[item.key] = item.value
-                    }
-                }
+                let content = Self.makeLocalContent(for: request)
 
                 let notification = UNNotificationRequest(
                     identifier: request.identifier,
@@ -238,6 +227,33 @@ public final class PTNotificationCenter: NSObject {
             completion?(result)
         }
         return .notDetermined
+    }
+
+    // Share the pinned PTools value-only payload contract, not its singleton:
+    // its initializer replaces the system notification delegate, and its
+    // scheduler cannot express our sound/interruption level or native trigger.
+    // Preserve legacy wire IDs, userInfo, category registration and callbacks.
+    private static func makeLocalContent(for request: PTNotificationRequest) -> UNMutableNotificationContent {
+        let payload = PToolsNotifications.PTNotificationPayload(
+            title: request.title,
+            body: request.body,
+            categoryID: request.categoryIdentifier.map { PToolsNotifications.PTNotificationCategoryID(rawValue: $0) },
+            userInfo: request.userInfo
+        )
+        let content = UNMutableNotificationContent()
+        content.title = payload.title ?? ""
+        content.body = payload.body ?? ""
+        content.sound = .default
+        content.interruptionLevel = request.interruptionLevel
+        if let categoryID = payload.categoryID {
+            content.categoryIdentifier = categoryID.rawValue
+        }
+        if !payload.userInfo.isEmpty {
+            content.userInfo = payload.userInfo.reduce(into: [AnyHashable: Any]()) { result, item in
+                result[item.key] = item.value
+            }
+        }
+        return content
     }
 
     // EN: The async bridge lets new scheduling features reuse the existing permission and cooldown rules.
