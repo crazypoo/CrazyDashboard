@@ -152,41 +152,80 @@ public final class PTMusicArtworkCache {
     private nonisolated static func loadBitmap(from url: URL, pixelSize: CGSize?) async -> CGImage? {
         guard !Task.isCancelled else { return nil }
         let worker = Task.detached(priority: .utility) {
-            guard !Task.isCancelled, let data = await Self.loadData(from: url),
-                  !Task.isCancelled else { return nil as CGImage? }
-            // PTools returns a UIImage; only its immutable CoreGraphics bitmap
-            // crosses the worker boundary, not a UIKit object or view.
-            return PTImageDownsampler.decode(data: data, targetSize: pixelSize, scale: 1)?.cgImage
+            await Self.loadData(from: url)
         }
-        return await withTaskCancellationHandler {
-            let result = await worker.value
-            return Task.isCancelled ? nil : result
+        let data = await withTaskCancellationHandler {
+            await worker.value
         } onCancel: {
             worker.cancel()
+        }
+        guard !Task.isCancelled, let data else { return nil }
+        // The existing cache owns the network flight; the shared executor
+        // separately bounds physical ImageIO work across ordinary screens.
+        return await PTOrdinaryBitmapExecutor.shared.decode {
+            PTImageDownsampler.decode(data: data, targetSize: pixelSize, scale: 1)?.cgImage
         }
     }
 
     private nonisolated static func loadData(from url: URL) async -> Data? {
+        let maximumBytes = 16 * 1024 * 1024
         let scheme = url.scheme?.lowercased()
         if scheme == "http" || scheme == "https" {
             do {
-                let (data, response) = try await URLSession.shared.data(from: url)
-                if let http = response as? HTTPURLResponse,
-                   !(200...299).contains(http.statusCode) {
+                let (bytes, response) = try await URLSession.shared.bytes(from: url)
+                guard let http = response as? HTTPURLResponse,
+                      (200...299).contains(http.statusCode),
+                      response.expectedContentLength <= Int64(maximumBytes) else {
+                    bytes.task.cancel()
                     return nil
                 }
-                return data.count <= 16 * 1024 * 1024 ? data : nil
+                var data = Data()
+                if response.expectedContentLength > 0 {
+                    data.reserveCapacity(Int(response.expectedContentLength))
+                }
+                do {
+                    for try await byte in bytes {
+                        try Task.checkCancellation()
+                        guard data.count < maximumBytes else {
+                            bytes.task.cancel()
+                            return nil
+                        }
+                        data.append(byte)
+                    }
+                } catch {
+                    bytes.task.cancel()
+                    return nil
+                }
+                return Task.isCancelled ? nil : data
             } catch {
                 return nil
             }
         }
 
-        // Called only from the bounded utility worker; custom MusicKit
-        // schemes may not support URLSession. Synchronous reads cannot be
-        // physically interrupted, so retain their active slot until return.
-        guard !Task.isCancelled,
-              let data = try? Data(contentsOf: url),
-              data.count <= 16 * 1024 * 1024 else { return nil }
+        if url.isFileURL {
+            // FileHandle bounds the read even if the source grows after
+            // the metadata check. Do not map an untrusted whole file.
+            guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+                  values.isRegularFile == true, let count = values.fileSize,
+                  count > 0, count <= maximumBytes,
+                  let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? handle.close() }
+            var data = Data()
+            do {
+                while !Task.isCancelled {
+                    guard let chunk = try handle.read(upToCount: min(64 * 1024, maximumBytes - data.count + 1)),
+                          !chunk.isEmpty else { return data }
+                    guard chunk.count <= maximumBytes - data.count else { return nil }
+                    data.append(chunk)
+                }
+            } catch { return nil }
+            return nil
+        }
+
+        // Preserve MusicKit/custom scheme compatibility. This native
+        // synchronous API exposes no incremental byte limit/cancellation.
+        guard !Task.isCancelled, let data = try? Data(contentsOf: url),
+              !Task.isCancelled, data.count <= maximumBytes else { return nil }
         return data
     }
 }
