@@ -149,7 +149,12 @@ public actor PTFeedbackAttachmentQueue {
     }
 
     public func purgeAll() {
-        try? fm.removeItem(at: directory)
+        try? purgeAllPersisted()
+    }
+
+    func purgeAllPersisted() throws {
+        do { try fm.removeItem(at: directory) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return }
     }
 
     private func recoverStagedEntries() {
