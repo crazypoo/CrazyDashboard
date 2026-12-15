@@ -585,10 +585,10 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     @objc private func markBlackBoxEvent() {
         let title = PTDashboardConfig.languageFunc(text: "ride_manual_event")
         guard PTTripManager.shared.markCurrentRideEvent(title: title) else {
-            PTProgressHUD.show(text: PTDashboardConfig.languageFunc(text: "ride_mark_event_unavailable"))
+            PTProgressHUD.show(text: PTDashboardConfig.languageFunc(text: "ride_mark_event_unavailable"), in: view)
             return
         }
-        PTProgressHUD.show(text: PTDashboardConfig.languageFunc(text: "ride_mark_event_saved"))
+        PTProgressHUD.show(text: PTDashboardConfig.languageFunc(text: "ride_mark_event_saved"), in: view)
     }
 
     // EN: Export only stored black-box clips; this action never reads from or writes to the vehicle.
