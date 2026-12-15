@@ -8,6 +8,7 @@
 import UIKit
 import PooTools
 import SnapKit
+import CoreLocation
 
 private final class PTTripHistoryRowBox: NSObject {
     let report: PTTripReport
@@ -30,7 +31,11 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
     }()
 
     var listEmptyConfig:PTEmptyDataViewConfig!
-    private var snapshotRequestsInFlight = Set<String>()
+    private var snapshotRequestsInFlight: [String: UUID] = [:]
+    private var snapshotReadTasks: [String: Task<Void, Never>] = [:]
+    private var shareTask: Task<Void, Never>?
+    private var historyVisible = false
+    private var retryThumbnailsOnAppearance = false
     private var shareGeneration: UInt64 = 0
     private var contentRevision = 0
     private var renderedHistoryRevision: UInt64?
@@ -80,11 +85,14 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             // 处理 GPX 导出交互
             cell.gpxExportAction = { [weak owner, weak cell] (gpxFileName, senderView) in
                 guard let owner, owner.canPresentHistoryShare else { return }
+                owner.shareTask?.cancel()
                 owner.shareGeneration &+= 1
                 let generation = owner.shareGeneration
-                PTiCloudFileManager.shared.fetchCloudFileIfNeeded(fileName: gpxFileName) { [weak owner, weak cell, weak senderView] localURL in
-                    DispatchQueue.main.async {
-                        guard let owner, owner.shareGeneration == generation,
+                owner.shareTask = Task { @MainActor [weak owner, weak cell, weak senderView] in
+                    let localURL = try? await PTDataPersistenceActor.shared.ensureLocalFileURL(fileName: gpxFileName, downloadTimeout: 8)
+                    guard !Task.isCancelled else { return }
+                    if owner?.shareGeneration == generation { owner?.shareTask = nil }
+                    guard let owner, owner.shareGeneration == generation,
                               owner.canPresentHistoryShare,
                               let senderView, cell?.cellModel?.id == report.id,
                               let window = owner.viewIfLoaded?.window,
@@ -106,51 +114,12 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                             popover.sourceRect = senderView.bounds
                         }
                         owner.present(activityVC, animated: true, completion: nil)
-                    }
                 }
             }
 
-            // 处理地图图片丢失时的静默重绘 (非常关键)
+            // Missing thumbnails are regenerable presentation data, not ride recording.
             cell.requestMapSnapshotAction = { [weak owner] gpxFileName in
-                let key = report.id + "|" + gpxFileName
-                guard let owner,
-                      owner.snapshotRequestsInFlight.count < 4,
-                      owner.snapshotRequestsInFlight.insert(key).inserted else {
-                    return
-                }
-
-                PTiCloudFileManager.shared.fetchCloudFileIfNeeded(fileName: gpxFileName) { [weak owner] localGpxURL in
-                    guard let localGpxURL else {
-                        DispatchQueue.main.async { owner?.snapshotRequestsInFlight.remove(key) }
-                        return
-                    }
-
-                    // EN: Parse the route away from the main thread before creating the map snapshot.
-                    // ES: Analizamos la ruta fuera del hilo principal antes de crear la instantánea del mapa.
-                    // 中文：先在后台解析轨迹，再回主线程创建地图快照。
-                    DispatchQueue.global(qos: .utility).async {
-                        let coordinates = PTGPXParser().parse(fileURL: localGpxURL)
-                        DispatchQueue.main.async { [weak owner] in
-                            guard let owner else { return }
-                            guard owner.viewIfLoaded?.window != nil,
-                                  PTTripManager.shared.historyReport(id: report.id)?.gpxFileName == gpxFileName else {
-                                owner.snapshotRequestsInFlight.remove(key)
-                                return
-                            }
-                            PTRouteSnapshotManager.shared.generateAndSaveSnapshot(coordinates: coordinates, gpxFileName: gpxFileName, reviewEvents: report.reviewEvents) { [weak owner] newURL in
-                                DispatchQueue.main.async {
-                                    guard let owner else { return }
-                                    owner.snapshotRequestsInFlight.remove(key)
-                                    guard newURL != nil, owner.viewIfLoaded?.window != nil,
-                                          PTTripManager.shared.historyReport(id: report.id)?.gpxFileName == gpxFileName,
-                                          let row = owner.detailCollection.getAllRows(in: 0).first(where: { $0.diffId == report.id })
-                                    else { return }
-                                    owner.detailCollection.reloadRows([row], in: 0)
-                                }
-                            }
-                        }
-                    }
-                }
+                owner?.requestHistoryThumbnail(report: report, gpxFileName: gpxFileName)
             }
 
             // EN: Open the synchronized offline replay when the route thumbnail is tapped.
@@ -183,19 +152,101 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         return view
     }()
 
+    private func requestHistoryThumbnail(report: PTTripReport, gpxFileName: String) {
+        let key = report.id + "|" + gpxFileName
+        guard historyVisible else {
+            retryThumbnailsOnAppearance = true
+            return
+        }
+        guard snapshotRequestsInFlight.count < 4,
+              snapshotRequestsInFlight[key] == nil,
+              let latest = PTTripManager.shared.historyReport(id: report.id),
+              latest.vehicleID == report.vehicleID, latest.gpxFileName == gpxFileName else { return }
+        let requestID = UUID()
+        snapshotRequestsInFlight[key] = requestID
+        snapshotReadTasks[key] = Task { @MainActor [weak self] in
+            var handedOff = false
+            defer {
+                if !handedOff { self?.finishHistoryThumbnail(key: key, requestID: requestID) }
+            }
+            guard !Task.isCancelled,
+                  let url = try? await PTDataPersistenceActor.shared.ensureLocalFileURL(fileName: gpxFileName, downloadTimeout: 8),
+                  !Task.isCancelled else { return }
+            let worker = Task.detached(priority: .utility) {
+                guard !Task.isCancelled else { return [CLLocationCoordinate2D]() }
+                return PTGPXParser().parse(fileURL: url)
+            }
+            let coordinates = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard !Task.isCancelled, let self, self.historyVisible,
+                  self.snapshotRequestsInFlight[key] == requestID,
+                  let latest = PTTripManager.shared.historyReport(id: report.id),
+                  latest.vehicleID == report.vehicleID, latest.gpxFileName == gpxFileName,
+                  coordinates.count > 1 else { return }
+            self.snapshotReadTasks[key] = nil
+            handedOff = true
+            PTRouteSnapshotManager.shared.generateAndSaveSnapshot(coordinates: coordinates, gpxFileName: gpxFileName, reviewEvents: latest.reviewEvents) { [weak self] newURL in
+                DispatchQueue.main.async {
+                    guard let self, self.snapshotRequestsInFlight[key] == requestID else { return }
+                    self.finishHistoryThumbnail(key: key, requestID: requestID)
+                    guard newURL != nil else { return }
+                    guard self.historyVisible else {
+                        self.retryThumbnailsOnAppearance = true
+                        return
+                    }
+                    guard let latest = PTTripManager.shared.historyReport(id: report.id),
+                          latest.vehicleID == report.vehicleID, latest.gpxFileName == gpxFileName,
+                          let row = self.detailCollection.getAllRows(in: 0).first(where: { $0.diffId == report.id })
+                    else { return }
+                    self.detailCollection.reloadRows([row], in: 0)
+                }
+            }
+        }
+    }
+
+    private func finishHistoryThumbnail(key: String, requestID: UUID) {
+        guard snapshotRequestsInFlight[key] == requestID else { return }
+        snapshotReadTasks[key] = nil
+        snapshotRequestsInFlight[key] = nil
+        // A cancelled read retains its slot until its worker actually returns.
+        if historyVisible, retryThumbnailsOnAppearance, snapshotReadTasks.isEmpty {
+            retryThumbnailsOnAppearance = false
+            renderedHistoryRevision = nil
+            listSet()
+        }
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        historyVisible = true
         setLeftButtons(views: [appLogo])
+        if retryThumbnailsOnAppearance, snapshotReadTasks.isEmpty {
+            retryThumbnailsOnAppearance = false
+            renderedHistoryRevision = nil
+        }
         listSet()
     }
     
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        historyVisible = false
         shareGeneration &+= 1
+        shareTask?.cancel()
+        shareTask = nil
+        if !snapshotRequestsInFlight.isEmpty { retryThumbnailsOnAppearance = true }
+        snapshotReadTasks.values.forEach { $0.cancel() }
+    }
+
+    deinit {
+        shareTask?.cancel()
+        snapshotReadTasks.values.forEach { $0.cancel() }
     }
 
     private var canPresentHistoryShare: Bool {
-        guard let window = viewIfLoaded?.window,
+        guard historyVisible, let window = viewIfLoaded?.window,
               window.windowScene?.activationState == .foregroundActive,
               presentedViewController == nil,
               !isBeingDismissed, !isMovingFromParent else { return false }
