@@ -10,6 +10,7 @@
 import Foundation
 import UIKit
 import PooTools
+import PToolsRouteCore
 
 public let MotorcycleSearchAndNavigate = NSNotification.Name("MotorcycleSearchAndNavigate")
 
@@ -179,6 +180,79 @@ public final class PTRoutingManager: NSObject {
         return normalized
     }
 
+    // MARK: - Typed ordinary UI routes
+    // This allowlist deliberately excludes fuel, anti-theft, navigation start,
+    // raw commands and every other non-presentation action.
+    public nonisolated static func uiRequest(for action: PTExternalAction,
+                                             source: PTRouteSource) -> PTRouteRequest? {
+        let id: String
+        var parameters: [String: PTRouteParameter] = [:]
+        switch action {
+        case .openHUD: id = "openhud"
+        case .openSafety: id = "opensafety"
+        case .openGarage(let vehicleID):
+            id = "opengarage"
+            if let vehicleID { parameters["id"] = .string(vehicleID.uuidString) }
+        case .openRoadbooks: id = "openroadbooks"
+        case .openAlarmCenter(let alarmID):
+            id = "openalarms"
+            if let alarmID { parameters["id"] = .string(alarmID.uuidString) }
+        case .openRideHistory(let reportID):
+            id = "openrides"
+            if let reportID { parameters["id"] = .string(reportID) }
+        default: return nil
+        }
+        return PTRouteRequest(route: PTRoute(id: PTRouteID(rawValue: id)),
+                              parameters: parameters, source: source)
+    }
+
+    public nonisolated static func uiAction(for request: PTRouteRequest) -> PTExternalAction? {
+        guard request.route.pathComponents.isEmpty,
+              request.parameters.keys.allSatisfy({ $0 == "id" }) else { return nil }
+        let rawID: String?
+        if let parameter = request.parameters["id"] {
+            guard case .string(let value) = parameter, !value.isEmpty,
+                  value.count <= maximumDestinationLength,
+                  value.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+            rawID = value
+        } else { rawID = nil }
+        switch request.route.id.rawValue {
+        case "openhud": return rawID == nil ? .openHUD : nil
+        case "opensafety": return rawID == nil ? .openSafety : nil
+        case "openroadbooks": return rawID == nil ? .openRoadbooks : nil
+        case "opengarage":
+            if let rawID {
+                guard let id = UUID(uuidString: rawID) else { return nil }
+                return .openGarage(vehicleID: id)
+            }
+            return .openGarage(vehicleID: nil)
+        case "openalarms":
+            if let rawID {
+                guard let id = UUID(uuidString: rawID) else { return nil }
+                return .openAlarmCenter(id: id)
+            }
+            return .openAlarmCenter(id: nil)
+        case "openrides": return .openRideHistory(id: rawID)
+        default: return nil
+        }
+    }
+
+    @discardableResult
+    public func executeUIRoute(_ request: PTRouteRequest, in scene: UIWindowScene? = nil) -> PTRouteExecutionResult {
+        guard let action = Self.uiAction(for: request) else { return .rejected }
+        guard let target = scene ?? applicationWindowScene(),
+              target.session.role == .windowApplication,
+              target.activationState == .foregroundActive,
+              PTSceneContext.rootViewController(in: target) != nil else { return .unavailable }
+        return execute(action: action, in: target)
+    }
+
+    @discardableResult
+    public func executeAppIntentUIAction(_ action: PTExternalAction) -> PTRouteExecutionResult {
+        guard let request = Self.uiRequest(for: action, source: .appIntent) else { return .rejected }
+        return executeUIRoute(request)
+    }
+
     // MARK: - Public execution entry points
 
     /// EN: Handle a URL in the scene that delivered it; unknown routes never execute side effects.
@@ -187,11 +261,16 @@ public final class PTRoutingManager: NSObject {
     @discardableResult
     public func handle(url: URL, in scene: UIScene? = nil) -> Bool {
         guard let action = Self.parse(url: url), action != .unknown else {
-            PTNSLogConsole("⚠️ [路由引擎] 拒绝未知或格式错误的 URL: \(url.absoluteString)")
+            PTNSLogConsole("⚠️ [路由引擎] 拒绝未知或格式错误的 URL")
             return false
         }
 
-        let result = execute(action: action, in: scene as? UIWindowScene)
+        let result: PTRouteExecutionResult
+        if let request = Self.uiRequest(for: action, source: .urlScheme) {
+            result = executeUIRoute(request, in: scene as? UIWindowScene)
+        } else {
+            result = execute(action: action, in: scene as? UIWindowScene)
+        }
         if !result.succeeded {
             PTNSLogConsole("⚠️ [路由引擎] URL 动作未执行: \(result.rawValue)")
         }

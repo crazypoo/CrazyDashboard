@@ -280,24 +280,14 @@ class SceneDelegate: PTWindowSceneDelegate {
 
     private func routeSpotlightIdentifier(_ identifier: String, in scene: UIWindowScene) {
         guard let destination = PTMotoSpotlightIdentifier.destination(for: identifier) else { return }
-        var components = URLComponents()
-        components.scheme = "xp400"
-        components.host = "action"
-
+        let action: PTExternalAction
         switch destination {
-        case .vehicle(let id):
-            components.path = "/opengarage"
-            components.queryItems = [URLQueryItem(name: "id", value: id.uuidString)]
-        case .roadbook(let id):
-            components.path = "/openroadbooks"
-            components.queryItems = [URLQueryItem(name: "id", value: id.uuidString)]
-        case .ride(let id):
-            components.path = "/openrides"
-            components.queryItems = [URLQueryItem(name: "id", value: id)]
+        case .vehicle(let id): action = .openGarage(vehicleID: id)
+        case .roadbook: action = .openRoadbooks
+        case .ride(let id): action = .openRideHistory(id: id)
         }
-
-        guard let url = components.url else { return }
-        routeExternalURL(url, in: scene)
+        guard let request = PTRoutingManager.uiRequest(for: action, source: .spotlight) else { return }
+        _ = PTRoutingManager.shared.executeUIRoute(request, in: scene)
     }
 
     private func routeExternalURL(_ url: URL, in scene: UIWindowScene) {
@@ -327,7 +317,8 @@ class SceneDelegate: PTWindowSceneDelegate {
             action = .openAlarmCenter(id: nil)
         }
 
-        let result = PTRoutingManager.shared.execute(action: action, in: scene)
+        guard let request = PTRoutingManager.uiRequest(for: action, source: .appIntent) else { return }
+        let result = PTRoutingManager.shared.executeUIRoute(request, in: scene)
         PTNSLogConsole(result.succeeded
                        ? "✅ 系统控件目标已打开"
                        : "⚠️ 系统控件目标暂时不可用: \(result.rawValue)")

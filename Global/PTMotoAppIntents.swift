@@ -195,7 +195,7 @@ struct PTOpenHUDIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let result = await MainActor.run {
-            PTRoutingManager.shared.execute(action: .openHUD)
+            PTRoutingManager.shared.executeAppIntentUIAction(.openHUD)
         }
         let message = PTAppIntentResources.routeMessage(
             result: result,
@@ -221,7 +221,7 @@ struct PTOpenReadinessIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let result = await MainActor.run {
-            PTRoutingManager.shared.execute(action: .openSafety)
+            PTRoutingManager.shared.executeAppIntentUIAction(.openSafety)
         }
         let message = PTAppIntentResources.routeMessage(
             result: result,
@@ -244,7 +244,7 @@ struct PTOpenGarageIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let result = await MainActor.run {
-            PTRoutingManager.shared.execute(action: .openGarage(vehicleID: nil))
+            PTRoutingManager.shared.executeAppIntentUIAction(.openGarage(vehicleID: nil))
         }
         let message = PTAppIntentResources.routeMessage(
             result: result,
@@ -267,7 +267,7 @@ struct PTOpenRoadbooksIntent: AppIntent {
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let result = await MainActor.run {
-            PTRoutingManager.shared.execute(action: .openRoadbooks)
+            PTRoutingManager.shared.executeAppIntentUIAction(.openRoadbooks)
         }
         let message = PTAppIntentResources.routeMessage(
             result: result,
@@ -357,7 +357,7 @@ struct PTOpenMotoAlarmIntent: LiveActivityIntent {
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let id = UUID(uuidString: alarmID)
         let result = await MainActor.run {
-            PTRoutingManager.shared.execute(action: .openAlarmCenter(id: id))
+            PTRoutingManager.shared.executeAppIntentUIAction(.openAlarmCenter(id: id))
         }
         let key = result.succeeded ? "alarm_opened" : "alarm_open_unavailable"
         let message = PTAppIntentResources.localized(key)
