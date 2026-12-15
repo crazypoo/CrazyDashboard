@@ -34,6 +34,11 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private var selectedMode: PTVehicleTwinDisplayMode = .automatic
     private var currentSnapshot = PTVehicleTwinSnapshot.empty
     private var replaySource: PTReplayVehicleStateSource?
+    private enum TraceSelection { case replay, inspect }
+    private var traceSelection: TraceSelection = .replay
+    private weak var tracePicker: UIDocumentPickerViewController?
+    private var traceLoadTask: Task<Void, Never>?
+    private var traceLoadGeneration: UInt64 = 0
     private var roadSurfaceImpactID: UUID?
     private let dashboardEngineOwner = UUID()
     private let dashboardContextEngine = PTDashboardContextEngine.shared
@@ -121,6 +126,10 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isPresentingTwin = false
+        if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            cancelTraceLoad()
+            tracePicker = nil
+        }
         twin3DView.setPresentationActive(false)
         roadImpactHideTask?.cancel()
         roadImpactHideTask = nil
@@ -366,35 +375,91 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     // ES: Importar una traza solo alimenta el puente de reproducción existente; nunca abre BLE ni OBD.
     // 中文：导入 Trace 只进入现有回放桥接器，不会打开 BLE 或 OBD。
     @objc private func importTraceTapped() {
+        guard presentedViewController == nil, isPresentingTwin, traceLoadTask == nil else { return }
+        let alert = UIAlertController(title: "CrazyTrace", message: nil, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: PTTraceInspectionCopy.text("导入并回放", "匯入並回放", "Import and replay", "Importar y reproducir"), style: .default) { [weak self] _ in
+            self?.chooseTrace(.replay)
+        })
+        alert.addAction(UIAlertAction(title: PTTraceInspectionCopy.text("离线查看摘要", "離線檢視摘要", "Inspect offline summary", "Ver resumen sin conexión"), style: .default) { [weak self] _ in
+            self?.chooseTrace(.inspect)
+        })
+        alert.addAction(UIAlertAction(title: PTDashboardConfig.languageFunc(text: "button_cancel"), style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func chooseTrace(_ selection: TraceSelection) {
         let traceType = UTType(filenameExtension: "crazytrace") ?? .package
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [traceType, .data])
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: selection == .replay ? [traceType, .data] : [traceType, .folder])
         picker.delegate = self
         picker.allowsMultipleSelection = false
+        traceSelection = selection
+        tracePicker = picker
         present(picker, animated: true)
     }
 
+    private func cancelTraceLoad() {
+        traceLoadGeneration &+= 1
+        traceLoadTask?.cancel()
+        traceLoadTask = nil
+    }
+
     @objc private func stopReplayTapped() {
+        cancelTraceLoad()
         replaySource?.stop()
         replaySource = nil
         store.refresh()
     }
 
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        if tracePicker === controller { tracePicker = nil }
+    }
+
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else { return }
-        let hasSecurityScope = url.startAccessingSecurityScopedResource()
-        Task { @MainActor [weak self] in
+        guard tracePicker === controller, let url = urls.first,
+              let navigationController, navigationController.topViewController === self else { return }
+        tracePicker = nil
+        if traceSelection == .inspect {
+            let inspector = PTTraceSummaryViewController(url: url)
+            // The picker can still be completing its dismissal when the
+            // delegate fires. Transition only through this page's owner.
+            let presentSummary = { [weak self, weak navigationController] in
+                guard let self, let navigationController,
+                      navigationController.topViewController === self,
+                      self.viewIfLoaded?.window != nil,
+                      self.presentedViewController == nil else { return }
+                navigationController.pushViewController(inspector, animated: true)
+            }
+            if presentedViewController === controller {
+                controller.dismiss(animated: true, completion: presentSummary)
+            } else if let transition = controller.transitionCoordinator, transition.isAnimated {
+                transition.animate(alongsideTransition: nil) { _ in presentSummary() }
+            } else {
+                presentSummary()
+            }
+            return
+        }
+        cancelTraceLoad()
+        let generation = traceLoadGeneration
+        traceLoadTask = Task { @MainActor [weak self] in
+            let hasSecurityScope = url.startAccessingSecurityScopedResource()
             defer {
-                if hasSecurityScope {
-                    url.stopAccessingSecurityScopedResource()
-                }
+                if hasSecurityScope { url.stopAccessingSecurityScopedResource() }
+                if self?.traceLoadGeneration == generation { self?.traceLoadTask = nil }
             }
             do {
                 let document = try await PTCrazyTraceRecorder.load(from: url)
+                guard !Task.isCancelled, let self, self.traceLoadGeneration == generation,
+                      self.navigationController?.topViewController === self,
+                      self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
                 let source = PTReplayVehicleStateSource(document: document)
-                self?.replaySource = source
+                self.replaySource = source
                 source.start()
             } catch {
-                self?.showReplayError(error)
+                guard !Task.isCancelled, let self, self.traceLoadGeneration == generation,
+                      self.navigationController?.topViewController === self,
+                      self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+                      self.presentedViewController == nil else { return }
+                self.showReplayError(error)
             }
         }
     }
@@ -702,5 +767,226 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         let pitch = snapshot.pitchDegrees.map { String(format: "P %.1f°", $0.value) } ?? "P --"
         let g = snapshot.lateralG.map { String(format: "G %.2f", $0.value) } ?? "G --"
         return "\(lean) · \(pitch) · \(g)"
+    }
+}
+
+
+// Explicit, read-only inspection of the user-selected package. It does not
+// instantiate a replay source, surface protocol bytes or write/export data.
+@MainActor
+private enum PTTraceInspectionCopy {
+    static func text(_ simplified: String, _ traditional: String, _ english: String, _ spanish: String) -> String {
+        let language = PTDashboardConfig.selectedLanguageIdentifier
+        if language.hasPrefix("zh-Hant") { return traditional }
+        if language.hasPrefix("zh") { return simplified }
+        if language.hasPrefix("es") { return spanish }
+        return english
+    }
+}
+
+@MainActor
+private final class PTTraceSummaryViewController: PTMotoBaseViewController, UITableViewDataSource {
+    private let url: URL
+    private let pageSize = 32
+    private var page: PTCrazyTraceSummaryPage?
+    private var requestedOffset = 0
+    private var generation: UInt64 = 0
+    private var loadTask: Task<Void, Never>?
+    private var visible = false
+    private var failed = false
+    private var sourceChanged = false
+    private var topConstraint: Constraint?
+    private var lastInset: CGFloat?
+    private let table = UITableView(frame: .zero, style: .plain)
+    private let stateLabel = UILabel()
+    private let previous = UIButton(type: .system)
+    private let next = UIButton(type: .system)
+    private let retry = UIButton(type: .system)
+    private let activity = UIActivityIndicatorView(style: .medium)
+
+    init(url: URL) {
+        self.url = url
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        pt_Title = "CrazyTrace"
+        table.backgroundColor = .clear
+        table.dataSource = self
+        table.rowHeight = UITableView.automaticDimension
+        table.estimatedRowHeight = 56
+        table.separatorColor = UIColor.white.withAlphaComponent(0.18)
+        stateLabel.font = .preferredFont(forTextStyle: .footnote)
+        stateLabel.adjustsFontForContentSizeCategory = true
+        stateLabel.textColor = .white
+        stateLabel.numberOfLines = 0
+        stateLabel.textAlignment = .center
+        activity.color = .white
+        for (button, title, action) in [
+            (previous, PTTraceInspectionCopy.text("上一页", "上一頁", "Previous", "Anterior"), #selector(previousPage)),
+            (next, PTTraceInspectionCopy.text("下一页", "下一頁", "Next", "Siguiente"), #selector(nextPage)),
+            (retry, PTTraceInspectionCopy.text("重试", "重試", "Retry", "Reintentar"), #selector(retryPage))
+        ] {
+            button.setTitle(title, for: .normal)
+            button.titleLabel?.font = .preferredFont(forTextStyle: .body)
+            button.titleLabel?.adjustsFontForContentSizeCategory = true
+            button.titleLabel?.numberOfLines = 0
+            button.addTarget(self, action: action, for: .touchUpInside)
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        }
+        let controls = UIStackView(arrangedSubviews: [previous, next, retry])
+        controls.axis = .horizontal
+        controls.distribution = .fillEqually
+        controls.spacing = 8
+        let stack = UIStackView(arrangedSubviews: [stateLabel, activity, table, controls])
+        stack.axis = .vertical
+        stack.spacing = 8
+        view.addSubview(stack)
+        stack.snp.makeConstraints {
+            topConstraint = $0.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total + 8).constraint
+            $0.leading.trailing.equalToSuperview().inset(16)
+            $0.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom)
+        }
+        updateState()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+              lastInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastInset = inset
+        topConstraint?.update(inset: inset + 8)
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        visible = true
+        if page == nil && !failed { load(offset: requestedOffset) }
+        else { updateState() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        visible = false
+        generation &+= 1
+        loadTask?.cancel()
+        loadTask = nil
+        activity.stopAnimating()
+    }
+
+    deinit { loadTask?.cancel() }
+
+    @objc private func previousPage() {
+        guard let page else { return }
+        load(offset: max(0, page.offset - pageSize))
+    }
+
+    @objc private func nextPage() {
+        guard let offset = page?.nextOffset else { return }
+        load(offset: offset)
+    }
+
+    @objc private func retryPage() {
+        if sourceChanged {
+            page = nil
+            requestedOffset = 0
+            table.reloadData()
+        }
+        load(offset: requestedOffset)
+    }
+
+    private func load(offset: Int) {
+        guard visible, loadTask == nil else { return }
+        requestedOffset = offset
+        generation &+= 1
+        let expected = generation
+        let url = self.url
+        let limit = pageSize
+        let previousIdentity = page.map { ($0.traceID, $0.timelineChecksum, $0.totalCount) }
+        failed = false
+        sourceChanged = false
+        loadTask = Task { @MainActor [weak self] in
+            let worker = Task.detached(priority: .utility) {
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                return try PTCrazyTracePackageReader.readSummaryPage(from: url, offset: offset, limit: limit)
+            }
+            do {
+                let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+                guard !Task.isCancelled, let self, self.visible, self.generation == expected else { return }
+                self.loadTask = nil
+                if let previousIdentity,
+                   previousIdentity.0 != result.traceID || previousIdentity.1 != result.timelineChecksum || previousIdentity.2 != result.totalCount {
+                    self.sourceChanged = true
+                    self.failed = true
+                    self.page = nil
+                } else {
+                    self.page = result
+                }
+                self.table.reloadData()
+                if !result.rows.isEmpty && !self.sourceChanged {
+                    self.table.setContentOffset(.zero, animated: false)
+                }
+                self.updateState()
+            } catch {
+                guard !Task.isCancelled, let self, self.visible, self.generation == expected else { return }
+                self.loadTask = nil
+                self.failed = true
+                self.updateState()
+            }
+        }
+        updateState()
+    }
+
+    private func updateState() {
+        let busy = loadTask != nil
+        if busy { activity.startAnimating() } else { activity.stopAnimating() }
+        activity.isHidden = !busy
+        previous.isEnabled = !busy && !failed && (page?.offset ?? 0) > 0
+        next.isEnabled = !busy && !failed && page?.nextOffset != nil
+        retry.isHidden = !failed
+        retry.isEnabled = !busy
+        if busy {
+            stateLabel.text = PTTraceInspectionCopy.text("正在校验数据包…", "正在校驗資料包…", "Validating package…", "Validando paquete…")
+        } else if sourceChanged {
+            stateLabel.text = PTTraceInspectionCopy.text("数据包已变化，请从第一页重新查看。", "資料包已變更，請從第一頁重新檢視。", "Package changed. Retry from the first page.", "El paquete cambió. Vuelve a la primera página.")
+        } else if failed {
+            stateLabel.text = PTTraceInspectionCopy.text("无法读取或校验数据包，请重试。", "無法讀取或校驗資料包，請重試。", "Package could not be read or validated. Retry.", "No se pudo leer o validar el paquete. Reintenta.")
+        } else if let page {
+            let first = page.rows.isEmpty ? 0 : page.offset + 1
+            stateLabel.text = "\(first)–\(page.offset + page.rows.count) / \(page.totalCount)"
+        } else {
+            stateLabel.text = nil
+        }
+    }
+
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+        page?.rows.count ?? 0
+    }
+
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "TraceSummary") ?? UITableViewCell(style: .subtitle, reuseIdentifier: "TraceSummary")
+        cell.backgroundColor = .clear
+        cell.selectionStyle = .none
+        cell.textLabel?.font = .preferredFont(forTextStyle: .body)
+        cell.textLabel?.adjustsFontForContentSizeCategory = true
+        cell.textLabel?.textColor = .white
+        cell.detailTextLabel?.font = .preferredFont(forTextStyle: .caption1)
+        cell.detailTextLabel?.adjustsFontForContentSizeCategory = true
+        cell.detailTextLabel?.textColor = .lightGray
+        cell.textLabel?.numberOfLines = 0
+        cell.detailTextLabel?.numberOfLines = 0
+        cell.textLabel?.text = nil
+        cell.detailTextLabel?.text = nil
+        if let rows = page?.rows, rows.indices.contains(indexPath.row) {
+            let row = rows[indexPath.row]
+            cell.textLabel?.text = "#\(row.sequence) · \(row.domain)"
+            cell.detailTextLabel?.text = String(format: "%.3f s", row.elapsed) + " · " + row.direction
+        }
+        return cell
     }
 }
