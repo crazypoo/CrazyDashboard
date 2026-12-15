@@ -429,7 +429,8 @@ class PTTripDataCell: PTBaseSwipeCell {
             }
             guard let imageData = await Self.downsampledImageData(at: localImageURL),
                   !Task.isCancelled else { return }
-            let current = try? localImageURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            let current = try? URL(fileURLWithPath: localImageURL.path).resourceValues(
+                forKeys: [.contentModificationDateKey, .fileSizeKey])
             guard current?.contentModificationDate == attributes?.contentModificationDate,
                   current?.fileSize == attributes?.fileSize else { return }
 

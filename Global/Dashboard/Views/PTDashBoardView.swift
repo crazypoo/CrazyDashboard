@@ -510,7 +510,7 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     @objc func handleAuthSuccess() {
         PTDashboardConfig.shared.blueConnected = true
         lightControl.isHidden = false
-        speedometer.playStartupSweep(duration: 1.5)
+        if ordinaryPresentationActive { speedometer.playStartupSweep(duration: 1.5) }
         PTMOTOParkingManager.shared.clearParkingSpot()
         dashboardContextEngine.refresh()
         if ordinaryPresentationActive { ghostLiveStore.start() }
@@ -518,7 +518,8 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     
     @objc func handleMotorcycleDisconnect() {
         lastUnifiedSpeedKmh = nil
-        speedometer.resetToZeroWithAnimation()
+        if ordinaryPresentationActive { speedometer.resetToZeroWithAnimation() }
+        else { speedometer.resetForDisconnectedState() }
         ghostStatusLabel.isHidden = true
         ghostLiveStore.stop()
         dashboardContextEngine.refresh()

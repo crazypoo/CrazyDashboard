@@ -203,7 +203,15 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                   !Task.isCancelled else { return }
             let worker = Task.detached(priority: .utility) {
                 guard !Task.isCancelled else { return [CLLocationCoordinate2D]() }
-                return PTGPXParser().parse(fileURL: url)
+                let before = try? URL(fileURLWithPath: url.path).resourceValues(
+                    forKeys: [.contentModificationDateKey, .fileSizeKey])
+                let coordinates = PTGPXParser().parse(fileURL: url)
+                let after = try? URL(fileURLWithPath: url.path).resourceValues(
+                    forKeys: [.contentModificationDateKey, .fileSizeKey])
+                guard !Task.isCancelled,
+                      before?.contentModificationDate == after?.contentModificationDate,
+                      before?.fileSize == after?.fileSize else { return [] }
+                return coordinates
             }
             let coordinates = await withTaskCancellationHandler {
                 await worker.value
@@ -229,6 +237,9 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                     }
                     guard let latest = PTTripManager.shared.historyReport(id: report.id),
                           latest.vehicleID == report.vehicleID, latest.gpxFileName == gpxFileName,
+                          self.detailCollection.contentCollectionView.visibleCells.contains(where: {
+                              ($0 as? PTTripDataCell)?.cellModel?.id == report.id
+                          }),
                           let row = self.detailCollection.getAllRows(in: 0).first(where: { $0.diffId == report.id })
                     else { return }
                     self.detailCollection.reloadRows([row], in: 0)
