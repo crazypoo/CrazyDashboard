@@ -7,6 +7,7 @@
 
 import UIKit
 import PooTools
+import PToolsLogging
 import SnapKit
 import Combine
 
@@ -583,7 +584,7 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
             do {
                 _ = try await presentInstructions(tour)
             } catch {
-                PTNSLogConsole("[PTInstructions] first-use tour failed: \(error.localizedDescription)")
+                PTLogger.warning("onboarding.tour.failed", category: .general)
             }
             PTMotoUserDefaultStruct.CoachFirst = false
             showWahtsnews()
