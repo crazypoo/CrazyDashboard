@@ -12,6 +12,9 @@ import CoreSpotlight
 @MainActor
 class SceneDelegate: PTWindowSceneDelegate {
     private var foregroundPresentationGeneration: UInt64 = 0
+    private var foregroundUpdateTask: Task<Void, Never>?
+    private var weatherAttachmentTask: Task<Void, Never>?
+    private var attachedWeatherOverlay: PTWeatherOverlayView?
     
     lazy var snifferOverlay: PTECUSnifferOverlay = {
         let view = PTECUSnifferOverlay(frame: AppWindows?.bounds ?? .zero)
@@ -49,13 +52,7 @@ class SceneDelegate: PTWindowSceneDelegate {
         connectionOptions.urlContexts.forEach { enqueueExternalURL($0.url) }
         connectionOptions.userActivities.forEach { enqueueSpotlightIdentifier(from: $0) }
         
-        PTGCDManager.shared.delayOnMain(time: 0.5) {
-            // EN: Weather is a passive surface; the developer sniffer is attached only after explicit opt-in.
-            // ES: El clima es una superficie pasiva; el sniffer solo se adjunta tras una activación explícita.
-            // 中文：天气层是被动界面；开发者嗅探器只有用户明确开启后才加入窗口。
-            AppWindows?.addSubviews([self.weatherOverlay])
-            PTLaunchAnimationPresenter.bringToFrontIfVisible(in: scene)
-        }
+        scheduleWeatherAttachment(in: scene)
         
         PTMusicModuleBootstrap.start()
 
@@ -94,6 +91,27 @@ class SceneDelegate: PTWindowSceneDelegate {
         }
     }
 
+    // The ordinary decoration belongs to the scene that created it. No
+    // global window fallback after a scene has disconnected.
+    private func scheduleWeatherAttachment(in scene: UIWindowScene) {
+        weatherAttachmentTask?.cancel()
+        weatherAttachmentTask = PTMainActorBridge.after(0.5) { [weak self, weak scene] in
+            guard let self, let scene, scene.delegate === self,
+                  scene.activationState != .unattached, scene.activationState != .background,
+                  let window = PTSceneContext.activeWindow(in: scene), window.windowScene === scene else { return }
+            self.weatherAttachmentTask = nil
+            let overlay = self.weatherOverlay
+            self.attachedWeatherOverlay = overlay
+            if overlay.superview !== window {
+                overlay.removeFromSuperview()
+                overlay.frame = window.bounds
+                overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                window.addSubview(overlay)
+            }
+            PTLaunchAnimationPresenter.bringToFrontIfVisible(in: scene)
+        }
+    }
+
     // EN: Lazily attach the developer surface so launch never starts its timer or obscures normal controls.
     // ES: Adjunta la superficie de desarrollador bajo demanda para que el arranque no inicie su temporizador ni tape los controles.
     // 中文：按需挂载开发者层，避免启动时开启定时器或遮挡普通操作。
@@ -111,6 +129,12 @@ class SceneDelegate: PTWindowSceneDelegate {
 
     func sceneDidDisconnect(_ scene: UIScene) {
         foregroundPresentationGeneration &+= 1
+        foregroundUpdateTask?.cancel()
+        foregroundUpdateTask = nil
+        weatherAttachmentTask?.cancel()
+        weatherAttachmentTask = nil
+        attachedWeatherOverlay?.removeFromSuperview()
+        attachedWeatherOverlay = nil
         if let windowScene = scene as? UIWindowScene {
             PTAppUpdatePresenter.shared.sceneDidDisconnect(windowScene)
         }
@@ -131,6 +155,8 @@ class SceneDelegate: PTWindowSceneDelegate {
         drainPendingExternalURLs(in: windowScene)
         drainPendingSpotlightIdentifiers(in: windowScene)
         drainPendingSystemRoute(in: windowScene)
+        if attachedWeatherOverlay?.superview == nil { scheduleWeatherAttachment(in: windowScene) }
+        (UIApplication.shared.delegate as? AppDelegate)?.ordinaryNotificationSceneDidActivate()
 
         // EN: Start the opt-in Pit Wall only while the iPhone scene is visibly active.
         // ES: Inicia el Pit Wall opcional solo mientras la escena del iPhone está activa y visible.
@@ -139,11 +165,13 @@ class SceneDelegate: PTWindowSceneDelegate {
         
         foregroundPresentationGeneration &+= 1
         let generation = foregroundPresentationGeneration
-        Task { @MainActor [weak self, weak windowScene] in
+        foregroundUpdateTask?.cancel()
+        foregroundUpdateTask = Task { @MainActor [weak self, weak windowScene] in
             let result = await PTAppUpdateManager.shared.checkIfNeeded()
-            guard let self, let windowScene,
+            guard !Task.isCancelled, let self, let windowScene,
                   self.foregroundPresentationGeneration == generation,
                   windowScene.activationState == .foregroundActive else { return }
+            self.foregroundUpdateTask = nil
             PTAppUpdatePresenter.shared.present(result, in: windowScene)
         }
         
@@ -156,6 +184,10 @@ class SceneDelegate: PTWindowSceneDelegate {
 
     func sceneWillResignActive(_ scene: UIScene) {
         foregroundPresentationGeneration &+= 1
+        foregroundUpdateTask?.cancel()
+        foregroundUpdateTask = nil
+        weatherAttachmentTask?.cancel()
+        weatherAttachmentTask = nil
         // Called when the scene will move from an active state to an inactive state.
         // This may occur due to temporary interruptions (ex. an incoming phone call).
         if let windowScene = scene as? UIWindowScene {
