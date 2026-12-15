@@ -33,6 +33,14 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
     var listEmptyConfig:PTEmptyDataViewConfig!
     private var snapshotRequestsInFlight: [String: UUID] = [:]
     private var snapshotReadTasks: [String: Task<Void, Never>] = [:]
+    private struct ThumbnailRequest {
+        let reportID: String
+        let vehicleID: UUID?
+        let fileName: String
+    }
+    private var pendingThumbnails: [ThumbnailRequest] = []
+    private var failedThumbnailKeys = Set<String>()
+    private var firstLoadSkeleton: PTCollectionSkeletonRequestToken?
     private var shareTask: Task<Void, Never>?
     private var historyVisible = false
     private var retryThumbnailsOnAppearance = false
@@ -75,7 +83,6 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             guard let cell = getCell as? PTTripDataCell else { return nil }
 
             let report = box.report
-            cell.configure(report: report, historyRevision: box.historyRevision)
             cell.trashAction = { [weak owner] in
                 Task { @MainActor [weak owner] in
                     owner?.requestDeleteTrip(reportID: report.id, vehicleID: report.vehicleID)
@@ -134,7 +141,17 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                     owner.presentReplay(for: latest)
                 }
             }
+            cell.configure(report: report, historyRevision: box.historyRevision)
             return cell
+        }
+        view.collectionWillDisplay = { _, cell, _, _ in
+            (cell as? PTTripDataCell)?.resumePresentation()
+        }
+        view.collectionDidEndDisplay = { [weak self] _, cell, _, _ in
+            guard let cell = cell as? PTTripDataCell else { return }
+            cell.suspendPresentation()
+            guard let reportID = cell.cellModel?.id else { return }
+            self?.pendingThumbnails.removeAll { $0.reportID == reportID }
         }
         // EN: Open the stable report snapshot when the summary card is selected.
         // ES: Abre la instantánea estable del informe al seleccionar la tarjeta de resumen.
@@ -158,16 +175,25 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             retryThumbnailsOnAppearance = true
             return
         }
-        guard snapshotRequestsInFlight.count < 4,
-              snapshotRequestsInFlight[key] == nil,
+        guard snapshotRequestsInFlight[key] == nil, !failedThumbnailKeys.contains(key),
               let latest = PTTripManager.shared.historyReport(id: report.id),
               latest.vehicleID == report.vehicleID, latest.gpxFileName == gpxFileName else { return }
+        if snapshotRequestsInFlight.count >= 4 {
+            guard !pendingThumbnails.contains(where: { $0.reportID == report.id && $0.fileName == gpxFileName }) else { return }
+            // Queue only visible list work. Keep no full report/trace copies.
+            if pendingThumbnails.count >= 24 { pendingThumbnails.removeFirst() }
+            pendingThumbnails.append(.init(reportID: report.id, vehicleID: report.vehicleID, fileName: gpxFileName))
+            return
+        }
         let requestID = UUID()
         snapshotRequestsInFlight[key] = requestID
         snapshotReadTasks[key] = Task { @MainActor [weak self] in
             var handedOff = false
             defer {
-                if !handedOff { self?.finishHistoryThumbnail(key: key, requestID: requestID) }
+                if !handedOff {
+                    if !Task.isCancelled { self?.rememberThumbnailFailure(key) }
+                    self?.finishHistoryThumbnail(key: key, requestID: requestID)
+                }
             }
             guard !Task.isCancelled,
                   let url = try? await PTDataPersistenceActor.shared.ensureLocalFileURL(fileName: gpxFileName, downloadTimeout: 8),
@@ -191,6 +217,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             PTRouteSnapshotManager.shared.generateAndSaveSnapshot(coordinates: coordinates, gpxFileName: gpxFileName, reviewEvents: latest.reviewEvents) { [weak self] newURL in
                 DispatchQueue.main.async {
                     guard let self, self.snapshotRequestsInFlight[key] == requestID else { return }
+                    if newURL == nil { self.rememberThumbnailFailure(key) }
                     self.finishHistoryThumbnail(key: key, requestID: requestID)
                     guard newURL != nil else { return }
                     guard self.historyVisible else {
@@ -207,10 +234,29 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         }
     }
 
+    private func rememberThumbnailFailure(_ key: String) {
+        if failedThumbnailKeys.count >= 128 { failedThumbnailKeys.removeAll() }
+        failedThumbnailKeys.insert(key)
+    }
+
+    private func drainPendingThumbnails() {
+        guard historyVisible else { return }
+        while snapshotRequestsInFlight.count < 4, !pendingThumbnails.isEmpty {
+            let next = pendingThumbnails.removeFirst()
+            guard let report = PTTripManager.shared.historyReport(id: next.reportID),
+                  report.vehicleID == next.vehicleID, report.gpxFileName == next.fileName,
+                  detailCollection.contentCollectionView.visibleCells.contains(where: {
+                      ($0 as? PTTripDataCell)?.cellModel?.id == next.reportID
+                  }) else { continue }
+            requestHistoryThumbnail(report: report, gpxFileName: next.fileName)
+        }
+    }
+
     private func finishHistoryThumbnail(key: String, requestID: UUID) {
         guard snapshotRequestsInFlight[key] == requestID else { return }
         snapshotReadTasks[key] = nil
         snapshotRequestsInFlight[key] = nil
+        drainPendingThumbnails()
         // A cancelled read retains its slot until its worker actually returns.
         if historyVisible, retryThumbnailsOnAppearance, snapshotReadTasks.isEmpty {
             retryThumbnailsOnAppearance = false
@@ -222,17 +268,30 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         historyVisible = true
+        failedThumbnailKeys.removeAll()
         setLeftButtons(views: [appLogo])
         if retryThumbnailsOnAppearance, snapshotReadTasks.isEmpty {
             retryThumbnailsOnAppearance = false
             renderedHistoryRevision = nil
         }
         listSet()
+        updateFirstLoadPresentation()
+        for case let cell as PTTripDataCell in detailCollection.contentCollectionView.visibleCells {
+            cell.resumePresentation()
+        }
     }
     
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         historyVisible = false
+        pendingThumbnails.removeAll()
+        if let token = firstLoadSkeleton {
+            detailCollection.hideSkeleton(requestToken: token)
+            firstLoadSkeleton = nil
+        }
+        for case let cell as PTTripDataCell in detailCollection.contentCollectionView.visibleCells {
+            cell.suspendPresentation()
+        }
         shareGeneration &+= 1
         shareTask?.cancel()
         shareTask = nil
@@ -291,6 +350,27 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         guard isViewLoaded else { return }
         setEmptyConfig(empty: PTTripManager.shared.isHistoryLoading ? .Loading : .Empty)
         listSet()
+        updateFirstLoadPresentation()
+    }
+
+    private func updateFirstLoadPresentation() {
+        let manager = PTTripManager.shared
+        if historyVisible, manager.isHistoryLoading, manager.tripHistory.isEmpty {
+            guard firstLoadSkeleton == nil else { return }
+            let config = PTCollectionSkeletonConfiguration(
+                layout: .init(itemHeight: 220, verticalSpacing: CGFloat.GlobalItemSpacing,
+                              columnCount: 1, contentInsets: .init(top: 8, leading: 16, bottom: 8, trailing: 16),
+                              cornerRadius: 16),
+                appearance: .init(baseColor: UIColor(white: 0.12, alpha: 1),
+                                  highlightColor: UIColor(white: 0.22, alpha: 1)),
+                animation: .init(style: UIAccessibility.isReduceMotionEnabled ? .none : .shimmer),
+                content: .card, itemCountMode: .fillViewport(),
+                showDelay: 0.12, accessibilityLabel: PTDashboardConfig.languageFunc(text: "alert_loading"))
+            firstLoadSkeleton = detailCollection.beginSkeletonSession(configuration: config)
+        } else if let token = firstLoadSkeleton {
+            detailCollection.hideSkeleton(requestToken: token)
+            firstLoadSkeleton = nil
+        }
     }
 
     func listSet(finishTask:PTCollectionCallback? = nil) {
@@ -315,6 +395,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         let sectionTrip = PTSection(identifier: "trip.history", rows: rowsTrip)
         sections.append(sectionTrip)
         detailCollection.showCollectionDetail(collectionData: sections,finishTask: finishTask)
+        updateFirstLoadPresentation()
     }
 
     // EN: Confirm deletion by stable report ID so equal timestamps and reused index paths cannot remove the wrong ride.
@@ -327,6 +408,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             title: PTDashboardConfig.languageFunc(text: "Delete") + "?",
             okBtns: [PTDashboardConfig.languageFunc(text: "button_confirm")],
             cancelBtn: PTDashboardConfig.languageFunc(text: "button_cancel"),
+            showIn: self,
             moreBtn: { [weak self] _, _ in
                 guard let self,
                       let report = PTTripManager.shared.historyReport(id: reportID),

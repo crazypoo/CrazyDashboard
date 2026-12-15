@@ -30,6 +30,7 @@ class PTTripDataCell: PTBaseSwipeCell {
     private var summaryTask: Task<Void, Never>?
     private var summaryRequestID = UUID()
     private var summaryHistoryRevision: UInt64 = 0
+    private var presentationSuspended = false
     private var statLabels: [(value: UILabel, unit: UILabel)] = []
     private lazy var startFormatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm"; return f }()
     private lazy var endFormatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
@@ -129,6 +130,7 @@ class PTTripDataCell: PTBaseSwipeCell {
     
     // MARK: - 🔄 数据绑定
     func configure(report: PTTripReport, historyRevision: UInt64) {
+        presentationSuspended = false
         summaryHistoryRevision = historyRevision
         cellModel = report
     }
@@ -160,6 +162,23 @@ class PTTripDataCell: PTBaseSwipeCell {
         summaryTask?.cancel()
     }
     
+    func suspendPresentation() {
+        guard !presentationSuspended else { return }
+        presentationSuspended = true
+        thumbnailRequestID = UUID()
+        summaryRequestID = UUID()
+        thumbnailTask?.cancel()
+        thumbnailTask = nil
+        summaryTask?.cancel()
+        summaryTask = nil
+    }
+
+    func resumePresentation() {
+        guard presentationSuspended else { return }
+        presentationSuspended = false
+        bindData()
+    }
+
     private func setupUI() {
         contentContainer.backgroundColor = UIColor(white: 0.08, alpha: 1.0)
         contentContainer.layer.cornerRadius = 16 // 现代化大圆角
@@ -384,11 +403,7 @@ class PTTripDataCell: PTBaseSwipeCell {
         // 中文：加载当前行程图片前先清理复用单元格中的旧内容。
         thumbnailImageView.image = nil
 
-        if let cachedImage = Self.thumbnailCache.object(forKey: imageName as NSString) {
-            thumbnailImageView.image = cachedImage
-            return
-        }
-
+        let reportID = cellModel?.id ?? ""
         thumbnailTask = Task { [weak self] in
             let localImageURL = await Self.fetchLocalURL(fileName: imageName)
             guard !Task.isCancelled else { return }
@@ -402,18 +417,30 @@ class PTTripDataCell: PTBaseSwipeCell {
                 return
             }
 
-            guard let imageData = await Self.downsampledImageData(at: localImageURL),
-                  !Task.isCancelled else {
+            // Cache identity includes the stable report, file revision and target size.
+            let attributes = try? localImageURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            let cacheKey = "\(reportID)|\(imageName)|512|\(attributes?.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0)|\(attributes?.fileSize ?? -1)" as NSString
+            let hasVersion = attributes?.contentModificationDate != nil && attributes?.fileSize != nil
+            if hasVersion, let cached = Self.thumbnailCache.object(forKey: cacheKey) {
+                guard let self, !Task.isCancelled, self.thumbnailRequestID == requestID else { return }
+                self.thumbnailImageView.image = cached
+                self.thumbnailTask = nil
                 return
             }
+            guard let imageData = await Self.downsampledImageData(at: localImageURL),
+                  !Task.isCancelled else { return }
+            let current = try? localImageURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            guard current?.contentModificationDate == attributes?.contentModificationDate,
+                  current?.fileSize == attributes?.fileSize else { return }
 
             await MainActor.run { [weak self] in
                 guard let self,
                       self.thumbnailRequestID == requestID,
                       let image = UIImage(data: imageData) else { return }
                 let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? imageData.count
-                Self.thumbnailCache.setObject(image, forKey: imageName as NSString, cost: cost)
+                if hasVersion { Self.thumbnailCache.setObject(image, forKey: cacheKey, cost: cost) }
                 self.thumbnailImageView.image = image
+                self.thumbnailTask = nil
             }
         }
     }
