@@ -32,6 +32,8 @@ public final class PTMusicPlaybackManager: ObservableObject {
 
     private var cancellables = Set<AnyCancellable>()
     private var progressTimer: AnyCancellable?
+    private var refreshTask: Task<Void, Never>?
+    private var playbackGeneration: UInt64 = 0
 
     private init() {
         bindPlayerObservers()
@@ -41,7 +43,9 @@ public final class PTMusicPlaybackManager: ObservableObject {
     public func setMode(_ newMode: PTMusicPlayerMode) {
         guard mode != newMode else { return }
 
+        playbackGeneration &+= 1
         mode = newMode
+        lastErrorDescription = nil
         refreshSnapshot()
     }
 
@@ -50,17 +54,22 @@ public final class PTMusicPlaybackManager: ObservableObject {
     }
 
     public func play() async throws {
+        let generation = beginPlaybackOperation()
+        let player = activePlayer
         do {
-            try await activePlayer.play()
+            try Task.checkCancellation()
+            try await player.play()
+            try requireCurrentPlayback(generation)
             lastErrorDescription = nil
             refreshSnapshot()
         } catch {
-            lastErrorDescription = error.localizedDescription
+            publishPlaybackError(error, generation: generation)
             throw error
         }
     }
 
     public func pause() {
+        playbackGeneration &+= 1
         activePlayer.pause()
         refreshSnapshot()
     }
@@ -74,28 +83,37 @@ public final class PTMusicPlaybackManager: ObservableObject {
     }
 
     public func next() async throws {
+        let generation = beginPlaybackOperation()
+        let player = activePlayer
         do {
-            try await activePlayer.skipToNextEntry()
+            try Task.checkCancellation()
+            try await player.skipToNextEntry()
+            try requireCurrentPlayback(generation)
             lastErrorDescription = nil
             refreshSnapshot()
         } catch {
-            lastErrorDescription = error.localizedDescription
+            publishPlaybackError(error, generation: generation)
             throw error
         }
     }
 
     public func previous() async throws {
+        let generation = beginPlaybackOperation()
+        let player = activePlayer
         do {
-            try await activePlayer.skipToPreviousEntry()
+            try Task.checkCancellation()
+            try await player.skipToPreviousEntry()
+            try requireCurrentPlayback(generation)
             lastErrorDescription = nil
             refreshSnapshot()
         } catch {
-            lastErrorDescription = error.localizedDescription
+            publishPlaybackError(error, generation: generation)
             throw error
         }
     }
 
     public func seek(to seconds: TimeInterval) {
+        guard seconds.isFinite else { return }
         let upperBound = snapshot.duration > 0 ? snapshot.duration : seconds
         activePlayer.playbackTime = min(max(seconds, 0), max(upperBound, 0))
         refreshSnapshot()
@@ -157,8 +175,10 @@ public final class PTMusicPlaybackManager: ObservableObject {
         }
 
         let startingSong = startingAt ?? songs.first
+        let generation = beginPlaybackOperation()
 
         do {
+            try requireCurrentPlayback(generation)
             switch mode {
             case .system:
                 systemPlayer.queue = MusicPlayer.Queue(
@@ -166,6 +186,7 @@ public final class PTMusicPlaybackManager: ObservableObject {
                     startingAt: startingSong
                 )
                 try await systemPlayer.prepareToPlay()
+                try requireCurrentPlayback(generation)
                 try await systemPlayer.play()
 
             case .application:
@@ -174,13 +195,15 @@ public final class PTMusicPlaybackManager: ObservableObject {
                     startingAt: startingSong
                 )
                 try await applicationPlayer.prepareToPlay()
+                try requireCurrentPlayback(generation)
                 try await applicationPlayer.play()
             }
 
+            try requireCurrentPlayback(generation)
             lastErrorDescription = nil
             refreshSnapshot()
         } catch {
-            lastErrorDescription = error.localizedDescription
+            publishPlaybackError(error, generation: generation)
             throw error
         }
     }
@@ -211,8 +234,10 @@ public func play(
     }
 
     let startingTrack = startingAt ?? tracks.first
+    let generation = beginPlaybackOperation()
 
     do {
+        try requireCurrentPlayback(generation)
         switch mode {
         case .system:
             systemPlayer.queue = MusicPlayer.Queue(
@@ -220,6 +245,7 @@ public func play(
                 startingAt: startingTrack
             )
             try await systemPlayer.prepareToPlay()
+            try requireCurrentPlayback(generation)
             try await systemPlayer.play()
 
         case .application:
@@ -228,13 +254,15 @@ public func play(
                 startingAt: startingTrack
             )
             try await applicationPlayer.prepareToPlay()
+            try requireCurrentPlayback(generation)
             try await applicationPlayer.play()
         }
 
+        try requireCurrentPlayback(generation)
         lastErrorDescription = nil
         refreshSnapshot()
     } catch {
-        lastErrorDescription = error.localizedDescription
+        publishPlaybackError(error, generation: generation)
         throw error
     }
 }
@@ -242,31 +270,54 @@ public func play(
     /// Appends a song to CrazyDashboard's independent Riding Queue.
     /// This intentionally does not mutate the SystemMusicPlayer queue.
     public func appendToRidingQueue(_ song: Song) async throws {
+        let generation = playbackGeneration
         do {
+            try Task.checkCancellation()
             try await applicationPlayer.queue.insert(song, position: .tail)
+            guard playbackGeneration == generation, !Task.isCancelled else { return }
             lastErrorDescription = nil
 
             if mode == .application {
                 refreshSnapshot()
             }
         } catch {
-            lastErrorDescription = error.localizedDescription
+            publishPlaybackError(error, generation: generation)
             throw error
         }
     }
 
     public func playNextInRidingQueue(_ song: Song) async throws {
+        let generation = playbackGeneration
         do {
+            try Task.checkCancellation()
             try await applicationPlayer.queue.insert(song, position: .afterCurrentEntry)
+            guard playbackGeneration == generation, !Task.isCancelled else { return }
             lastErrorDescription = nil
 
             if mode == .application {
                 refreshSnapshot()
             }
         } catch {
-            lastErrorDescription = error.localizedDescription
+            publishPlaybackError(error, generation: generation)
             throw error
         }
+    }
+
+    private func beginPlaybackOperation() -> UInt64 {
+        playbackGeneration &+= 1
+        return playbackGeneration
+    }
+
+    private func requireCurrentPlayback(_ generation: UInt64) throws {
+        try Task.checkCancellation()
+        guard playbackGeneration == generation else { throw CancellationError() }
+    }
+
+    private func publishPlaybackError(_ error: Error, generation: UInt64) {
+        guard playbackGeneration == generation, !Task.isCancelled,
+              !(error is CancellationError) else { return }
+        lastErrorDescription = error.localizedDescription
+        refreshSnapshot()
     }
 
     // MARK: - Snapshot
@@ -312,15 +363,17 @@ public func play(
             repeatMode = .none
         }
 
-        snapshot = PTMusicPlaybackSnapshot(
+        let playbackTime = player.playbackTime
+        let nextSnapshot = PTMusicPlaybackSnapshot(
             mode: mode,
             track: track,
-            currentTime: max(0, player.playbackTime),
+            currentTime: playbackTime.isFinite ? max(0, playbackTime) : 0,
             status: PTMusicPlaybackStatus(state.playbackStatus),
             shuffleEnabled: state.shuffleMode == .songs,
             repeatMode: repeatMode
         )
 
+        if snapshot != nextSnapshot { snapshot = nextSnapshot }
         updateProgressTimerIfNeeded()
     }
 
@@ -357,9 +410,13 @@ public func play(
          objectWillChange is delivered before the observable value mutates.
          Yield once so we read the post-change MusicKit state.
         */
-        Task { @MainActor [weak self] in
+        guard refreshTask == nil else { return }
+        refreshTask = Task { @MainActor [weak self] in
             await Task.yield()
-            self?.refreshSnapshot()
+            guard let self else { return }
+            self.refreshTask = nil
+            guard !Task.isCancelled else { return }
+            self.refreshSnapshot()
         }
     }
 

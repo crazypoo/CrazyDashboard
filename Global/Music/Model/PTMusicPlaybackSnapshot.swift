@@ -63,11 +63,12 @@ public struct PTMusicPlaybackSnapshot: Equatable, Sendable {
     }
 
     public var duration: TimeInterval {
-        max(0, track?.duration ?? 0)
+        let value = track?.duration ?? 0
+        return value.isFinite ? max(0, value) : 0
     }
 
     public var progress: Double {
-        guard duration > 0 else { return 0 }
+        guard duration > 0, currentTime.isFinite else { return 0 }
         return min(max(currentTime / duration, 0), 1)
     }
 
