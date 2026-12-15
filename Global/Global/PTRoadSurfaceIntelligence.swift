@@ -441,6 +441,7 @@ public final class PTRoadSurfaceRepository: NSObject, PTMotionDelegate, PTVehicl
 
     private var segmentsByVehicle: [UUID: [PTRoadSurfaceSegment]] = [:]
     private var pendingSegments: [PTRoadSurfaceSegment] = []
+    private var cachedSegments: (vehicleID: UUID, readAt: Date, expiresAt: Date, values: [PTRoadSurfaceSegment])?
     private var activeSamples: [PTRoadSurfaceSample] = []
     private var activeVehicleID: UUID?
     private var latestLocation: CLLocation?
@@ -449,6 +450,7 @@ public final class PTRoadSurfaceRepository: NSObject, PTMotionDelegate, PTVehicl
     private var lastPublishedAt: Date?
     private var loadTask: Task<Void, Never>?
     private var persistTask: Task<Void, Never>?
+    private var persistenceRevision: Int64 = 0
     private var didStart = false
 
     private override init() {
@@ -480,13 +482,16 @@ public final class PTRoadSurfaceRepository: NSObject, PTMotionDelegate, PTVehicl
     }
 
     public func segments(for vehicleID: UUID) -> [PTRoadSurfaceSegment] {
+        let now = Date()
+        if let cache = cachedSegments, cache.vehicleID == vehicleID,
+           now >= cache.readAt, now < cache.expiresAt { return cache.values }
         let stored = segmentsByVehicle[vehicleID] ?? []
-        let active = PTRoadSurfaceAnalyzer.makeSegments(
-            from: activeSamples,
-            vehicleID: vehicleID
-        )
-        return compact(stored + active, now: Date())
-            .sorted { $0.endedAt > $1.endedAt }
+        let pending = pendingSegments.filter { $0.vehicleID == vehicleID }
+        let active = PTRoadSurfaceAnalyzer.makeSegments(from: activeSamples, vehicleID: vehicleID)
+        let values = compact(stored + pending + active, now: now)
+        let expiration = values.last.map { $0.endedAt.addingTimeInterval(Self.retention) } ?? .distantFuture
+        cachedSegments = (vehicleID, now, expiration, values)
+        return values
     }
 
     public func summary(
@@ -632,6 +637,7 @@ public final class PTRoadSurfaceRepository: NSObject, PTMotionDelegate, PTVehicl
         )
         guard sample.isValidCoordinate else { return }
         activeSamples.append(sample)
+        if cachedSegments?.vehicleID == vehicleID { cachedSegments = nil }
         lastSampleAt = date
 
         // EN: Emit a strong-impact event immediately; the later window flush only persists and deduplicates it.
@@ -662,6 +668,7 @@ public final class PTRoadSurfaceRepository: NSObject, PTMotionDelegate, PTVehicl
         )
         generated.forEach { insert($0) }
         activeSamples.removeAll(keepingCapacity: true)
+        if cachedSegments?.vehicleID == vehicleID { cachedSegments = nil }
         activeVehicleID = nil
         lastSampleAt = nil
         generated.forEach { publishEventIfNeeded(for: $0) }
@@ -695,6 +702,7 @@ public final class PTRoadSurfaceRepository: NSObject, PTMotionDelegate, PTVehicl
             segmentsByVehicle = Dictionary(grouping: document.segments, by: \.vehicleID)
         }
         isLoaded = true
+        cachedSegments = nil
         let queued = pendingSegments
         pendingSegments.removeAll(keepingCapacity: true)
         queued.forEach { insert($0, shouldSchedulePersistence: false, notify: false) }
@@ -713,6 +721,7 @@ public final class PTRoadSurfaceRepository: NSObject, PTMotionDelegate, PTVehicl
         guard segment.sampleCount > 0 else { return false }
         guard isLoaded else {
             pendingSegments.append(segment)
+            if cachedSegments?.vehicleID == segment.vehicleID { cachedSegments = nil }
             return true
         }
 
@@ -725,6 +734,7 @@ public final class PTRoadSurfaceRepository: NSObject, PTMotionDelegate, PTVehicl
         guard !duplicate else { return false }
         values.append(segment)
         segmentsByVehicle[segment.vehicleID] = compact(values, now: Date())
+        if cachedSegments?.vehicleID == segment.vehicleID { cachedSegments = nil }
         if shouldSchedulePersistence {
             schedulePersistence()
         }
@@ -745,38 +755,52 @@ public final class PTRoadSurfaceRepository: NSObject, PTMotionDelegate, PTVehicl
         var deduplicated: [PTRoadSurfaceSegment] = []
         deduplicated.reserveCapacity(sorted.count)
         for segment in sorted {
-            let duplicate = deduplicated.contains {
-                $0.vehicleID == segment.vehicleID
-                    && abs($0.startedAt.timeIntervalSince(segment.startedAt)) < 2
-                    && abs($0.endedAt.timeIntervalSince(segment.endedAt)) < 2
-                    && abs($0.score - segment.score) < 5
+            // Descending end times mean only the most recently accepted
+            // two-second window can contain a duplicate.
+            var duplicate = false
+            for previous in deduplicated.reversed() {
+                if previous.endedAt.timeIntervalSince(segment.endedAt) >= 2 { break }
+                if previous.vehicleID == segment.vehicleID
+                    && abs(previous.startedAt.timeIntervalSince(segment.startedAt)) < 2
+                    && abs(previous.score - segment.score) < 5 {
+                    duplicate = true
+                    break
+                }
             }
             if !duplicate {
                 deduplicated.append(segment)
+                if deduplicated.count == Self.maximumSegmentsPerVehicle { break }
             }
         }
-        return Array(deduplicated.prefix(Self.maximumSegmentsPerVehicle))
+        return deduplicated
     }
 
     private func schedulePersistence() {
         persistTask?.cancel()
-        let document = PTRoadSurfaceTimelineDocument(
-            segments: segmentsByVehicle.values.flatMap { $0 }
-        )
-        persistTask = Task { @MainActor [weak self, document] in
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            guard let self, !Task.isCancelled else { return }
+        persistenceRevision &+= 1
+        let revision = persistenceRevision
+        persistTask = Task { @MainActor [weak self] in
             do {
-                let encoder = JSONEncoder()
-                encoder.dateEncodingStrategy = .iso8601
-                let data = try encoder.encode(document)
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, !Task.isCancelled, self.persistenceRevision == revision else { return }
+                let document = PTRoadSurfaceTimelineDocument(segments: self.segmentsByVehicle.values.flatMap { $0 })
+                let worker = Task.detached(priority: .utility) {
+                    try Task.checkCancellation()
+                    let encoder = JSONEncoder()
+                    encoder.dateEncodingStrategy = .iso8601
+                    return try encoder.encode(document)
+                }
+                let data = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: { worker.cancel() }
+                guard !Task.isCancelled, self.persistenceRevision == revision else { return }
                 let result = try await PTDataPersistenceActor.shared.writeData(
-                    data,
-                    fileName: Self.fileName,
-                    syncToICloud: true
+                    data, fileName: Self.fileName, revision: revision, syncToICloud: true
                 )
+                guard self.persistenceRevision == revision, !result.didSkipStaleWrite else { return }
                 self.lastPersistenceError = result.cloudErrorDescription
             } catch {
+                guard !Task.isCancelled, let self, self.persistenceRevision == revision else { return }
                 self.lastPersistenceError = error.localizedDescription
             }
         }

@@ -412,9 +412,11 @@ public final class PTVehicleHealthRepository: NSObject {
 
     private var pointsByVehicle: [UUID: [PTVehicleHealthPoint]] = [:]
     private var pendingPoints: [PTVehicleHealthPoint] = []
+    private var cachedPoints: (vehicleID: UUID, readAt: Date, expiresAt: Date, values: [PTVehicleHealthPoint])?
     private var lastLivePointAtByVehicle: [UUID: Date] = [:]
     private var loadTask: Task<Void, Never>?
     private var persistTask: Task<Void, Never>?
+    private var persistenceRevision: Int64 = 0
     private var didStart = false
 
     private override init() {
@@ -454,9 +456,15 @@ public final class PTVehicleHealthRepository: NSObject {
     }
 
     public func points(for vehicleID: UUID) -> [PTVehicleHealthPoint] {
+        let now = Date()
+        if let cache = cachedPoints, cache.vehicleID == vehicleID,
+           now >= cache.readAt, now < cache.expiresAt { return cache.values }
         let stored = pointsByVehicle[vehicleID] ?? []
         let pending = pendingPoints.filter { $0.vehicleID == vehicleID }
-        return merge(stored + pending)
+        let values = merge(stored + pending, now: now)
+        let expiration = values.last.map { $0.capturedAt.addingTimeInterval(Self.retention) } ?? .distantFuture
+        cachedPoints = (vehicleID, now, expiration, values)
+        return values
     }
 
     public func summary(
@@ -691,6 +699,7 @@ public final class PTVehicleHealthRepository: NSObject {
             pointsByVehicle = Dictionary(grouping: document.points, by: \.vehicleID)
         }
         isLoaded = true
+        cachedPoints = nil
 
         let queued = pendingPoints
         pendingPoints.removeAll(keepingCapacity: true)
@@ -796,6 +805,7 @@ public final class PTVehicleHealthRepository: NSObject {
         guard isLoaded else {
             pendingPoints.removeAll { $0.deduplicationKey == point.deduplicationKey }
             pendingPoints.append(point)
+            cachedPoints = nil
             return true
         }
 
@@ -808,6 +818,7 @@ public final class PTVehicleHealthRepository: NSObject {
         }
         values = compact(values, now: Date())
         pointsByVehicle[point.vehicleID] = values
+        if cachedPoints?.vehicleID == point.vehicleID { cachedPoints = nil }
         if shouldSchedulePersistence {
             schedulePersistence()
         }
@@ -827,35 +838,42 @@ public final class PTVehicleHealthRepository: NSObject {
         )
     }
 
-    private func merge(_ values: [PTVehicleHealthPoint]) -> [PTVehicleHealthPoint] {
+    private func merge(_ values: [PTVehicleHealthPoint], now: Date) -> [PTVehicleHealthPoint] {
         var byKey: [String: PTVehicleHealthPoint] = [:]
         for point in values {
             if byKey[point.deduplicationKey]?.capturedAt ?? .distantPast < point.capturedAt {
                 byKey[point.deduplicationKey] = point
             }
         }
-        return compact(Array(byKey.values), now: Date())
+        return compact(Array(byKey.values), now: now)
     }
 
     private func schedulePersistence() {
         persistTask?.cancel()
-        let document = PTVehicleHealthTimelineDocument(
-            points: pointsByVehicle.values.flatMap { $0 }
-        )
-        persistTask = Task { @MainActor [weak self, document] in
-            try? await Task.sleep(nanoseconds: 750_000_000)
-            guard let self, !Task.isCancelled else { return }
+        persistenceRevision &+= 1
+        let revision = persistenceRevision
+        persistTask = Task { @MainActor [weak self] in
             do {
-                let encoder = JSONEncoder()
-                encoder.dateEncodingStrategy = .iso8601
-                let data = try encoder.encode(document)
+                try await Task.sleep(nanoseconds: 750_000_000)
+                guard let self, !Task.isCancelled, self.persistenceRevision == revision else { return }
+                let document = PTVehicleHealthTimelineDocument(points: self.pointsByVehicle.values.flatMap { $0 })
+                let worker = Task.detached(priority: .utility) {
+                    try Task.checkCancellation()
+                    let encoder = JSONEncoder()
+                    encoder.dateEncodingStrategy = .iso8601
+                    return try encoder.encode(document)
+                }
+                let data = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: { worker.cancel() }
+                guard !Task.isCancelled, self.persistenceRevision == revision else { return }
                 let result = try await PTDataPersistenceActor.shared.writeData(
-                    data,
-                    fileName: Self.fileName,
-                    syncToICloud: true
+                    data, fileName: Self.fileName, revision: revision, syncToICloud: true
                 )
+                guard self.persistenceRevision == revision, !result.didSkipStaleWrite else { return }
                 self.lastPersistenceError = result.cloudErrorDescription
             } catch {
+                guard !Task.isCancelled, let self, self.persistenceRevision == revision else { return }
                 self.lastPersistenceError = error.localizedDescription
             }
         }

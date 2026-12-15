@@ -68,6 +68,32 @@ public struct PTNotificationRequest: @unchecked Sendable {
     }
 }
 
+// Retain the existing persisted [String: Date] format and cooldown rules.
+// Each submission can roll back only its own reservation.
+nonisolated struct PTNotificationDeliveryReservation: Sendable {
+    let key: String
+    let claimedAt: Date
+    let previous: Date?
+}
+
+nonisolated enum PTNotificationDeliveryLedger {
+    static func reserve(key: String, cooldown: TimeInterval, now: Date,
+                        deliveries: inout [String: Date]) -> PTNotificationDeliveryReservation? {
+        let previous = deliveries[key]
+        if let previous, now.timeIntervalSince(previous) < cooldown { return nil }
+        deliveries[key] = now
+        return PTNotificationDeliveryReservation(key: key, claimedAt: now, previous: previous)
+    }
+
+    @discardableResult
+    static func rollback(_ reservation: PTNotificationDeliveryReservation,
+                         deliveries: inout [String: Date]) -> Bool {
+        guard deliveries[reservation.key] == reservation.claimedAt else { return false }
+        deliveries[reservation.key] = reservation.previous
+        return true
+    }
+}
+
 public final class PTNotificationCenter: NSObject {
     private static let stateQueue = DispatchQueue(label: "com.pt.notification.state", qos: .utility)
     private static let deliveryKey = "PTNotificationCenter.delivery.v1"
@@ -167,7 +193,8 @@ public final class PTNotificationCenter: NSObject {
             case .notDetermined:
                 result = .notDetermined
             case .authorized, .provisional, .ephemeral:
-                guard Self.claimDelivery(for: request) else {
+                let claim = Self.claimDelivery(for: request)
+                guard claim.allowed else {
                     result = .suppressed
                     completion?(result)
                     return
@@ -197,7 +224,7 @@ public final class PTNotificationCenter: NSObject {
                 center.add(notification) { error in
                     let deliveryResult: PTNotificationDeliveryResult
                     if let error {
-                        Self.releaseDelivery(for: request)
+                        Self.releaseDelivery(claim.reservation)
                         deliveryResult = .failed(error.localizedDescription)
                     } else {
                         deliveryResult = .scheduled
@@ -280,32 +307,27 @@ public final class PTNotificationCenter: NSObject {
         }
     }
 
-    private static func claimDelivery(for request: PTNotificationRequest) -> Bool {
+    private static func claimDelivery(for request: PTNotificationRequest) -> (allowed: Bool, reservation: PTNotificationDeliveryReservation?) {
         guard let key = request.deduplicationKey, request.cooldown > 0 else {
-            return true
+            return (true, nil)
         }
-
         return stateQueue.sync {
             var deliveries = loadDeliveries()
-            let now = Date()
-            if let lastDelivery = deliveries[key], now.timeIntervalSince(lastDelivery) < request.cooldown {
-                return false
-            }
-            deliveries[key] = now
+            guard let reservation = PTNotificationDeliveryLedger.reserve(
+                key: key, cooldown: request.cooldown, now: Date(), deliveries: &deliveries
+            ) else { return (false, nil) }
             saveDeliveries(deliveries)
-            return true
+            return (true, reservation)
         }
     }
 
-    // EN: A failed system submission must not consume the cooldown window.
-    // ES: Un envío fallido al sistema no debe consumir la ventana de enfriamiento.
-    // 中文：系统提交失败时不能消耗去重冷却窗口。
-    private static func releaseDelivery(for request: PTNotificationRequest) {
-        guard let key = request.deduplicationKey else { return }
+    private static func releaseDelivery(_ reservation: PTNotificationDeliveryReservation?) {
+        guard let reservation else { return }
         stateQueue.sync {
             var deliveries = loadDeliveries()
-            deliveries.removeValue(forKey: key)
-            saveDeliveries(deliveries)
+            if PTNotificationDeliveryLedger.rollback(reservation, deliveries: &deliveries) {
+                saveDeliveries(deliveries)
+            }
         }
     }
 

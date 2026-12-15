@@ -16,6 +16,24 @@ import CoreGraphics
 
 @MainActor
 final class PTCoreTests: XCTestCase {
+    func testNotificationReservationRollbackDoesNotEraseNewerClaim() throws {
+        let base = Date(timeIntervalSince1970: 100)
+        var values: [String: Date] = ["key": base]
+        let first = try XCTUnwrap(PTNotificationDeliveryLedger.reserve(
+            key: "key", cooldown: 5, now: base.addingTimeInterval(5), deliveries: &values
+        ))
+        XCTAssertNil(PTNotificationDeliveryLedger.reserve(
+            key: "key", cooldown: 5, now: base.addingTimeInterval(6), deliveries: &values
+        ))
+        let second = try XCTUnwrap(PTNotificationDeliveryLedger.reserve(
+            key: "key", cooldown: 5, now: base.addingTimeInterval(10), deliveries: &values
+        ))
+        XCTAssertFalse(PTNotificationDeliveryLedger.rollback(first, deliveries: &values))
+        XCTAssertEqual(values["key"], second.claimedAt)
+        XCTAssertTrue(PTNotificationDeliveryLedger.rollback(second, deliveries: &values))
+        XCTAssertEqual(values["key"], first.claimedAt)
+    }
+
     // EN: GPX imports must support both recorded tracks and standard route points.
     // ES: Las importaciones GPX deben admitir tanto trazas grabadas como puntos de ruta estándar.
     // 中文：GPX 导入必须同时支持录制轨迹点和标准路线点。
