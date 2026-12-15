@@ -373,6 +373,11 @@ public actor PTRideBlackBoxStore {
 
     public func load() async throws -> [PTRideBlackBoxClip] {
         try await loadIfNeeded()
+        let retained = retainedClips(clips)
+        if retained.count != clips.count {
+            clips = retained
+            try await persist()
+        }
         return clips
     }
 
@@ -420,10 +425,7 @@ public actor PTRideBlackBoxStore {
         for clip in newClips {
             byID[clip.id] = clip
         }
-        clips = byID.values
-            .sorted { $0.createdAt > $1.createdAt }
-            .prefix(maximumClipCount)
-            .map { $0 }
+        clips = retainedClips(Array(byID.values))
         try await persist()
         return clips
     }
@@ -585,6 +587,15 @@ public actor PTRideBlackBoxStore {
             }
             throw error
         }
+    }
+
+    private func retainedClips(_ input: [PTRideBlackBoxClip], now: Date = Date()) -> [PTRideBlackBoxClip] {
+        let cutoff = now.addingTimeInterval(-Self.retention)
+        return Array(input.filter { $0.createdAt >= cutoff }
+            .sorted {
+                if $0.createdAt == $1.createdAt { return $0.id.uuidString < $1.id.uuidString }
+                return $0.createdAt > $1.createdAt
+            }.prefix(maximumClipCount))
     }
 
     private func persist() async throws {
