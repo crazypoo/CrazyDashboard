@@ -8,6 +8,7 @@
 import Foundation
 import WeatherKit
 import CoreLocation
+import UIKit
 import PooTools
 import PToolsLogging
 import QWeatherSDK
@@ -45,8 +46,18 @@ final class PTWeatherManager {
     private var cachedFetchTime: Date?
     private var cachedFetchLocation: CLLocation?
     private var hasLoadedThrottleState = false
-    private weak var lastEffectScene: SceneDelegate?
-    private var lastAppliedEffect: String?
+    private enum Decoration {
+        case cached(String)
+        case apple(WeatherCondition)
+
+        var key: String {
+            switch self {
+            case .cached(let value): return value
+            case .apple(let condition): return "Apple_\(condition.description)"
+            }
+        }
+    }
+    private var latestDecoration: Decoration?
 
     private init() {}
 
@@ -206,35 +217,46 @@ final class PTWeatherManager {
         }
     }
 
+    // Presentation fan-out only. Weather requests, throttle, fallback and
+    // persistence above remain independent of the number of visible scenes.
     private func playCachedAnimation(effectCode: String) {
-        guard let scene = PTWindowSceneDelegate.sceneDelegate() as? SceneDelegate else { return }
-        guard lastEffectScene !== scene || lastAppliedEffect != effectCode else { return }
-        lastEffectScene = scene
-        lastAppliedEffect = effectCode
+        if latestDecoration?.key != effectCode {
+            latestDecoration = .cached(effectCode)
+        }
+        renderActiveDecorations()
+    }
 
-        // 解析缓存的代码
-        if effectCode.hasPrefix("QWeather_") {
-            let icon = effectCode.replacingOccurrences(of: "QWeather_", with: "")
-            scene.weatherOverlay.updateWeatherEffect(by: icon)
-        } else if effectCode.hasPrefix("Apple_") {
-            // 注意：这里由于你的 SceneDelegate 里的 updateWeatherEffect(for:) 接收的是枚举
-            // 如果不好将 String 转回官方枚举，你可以直接让 scene 根据字符串执行动画逻辑
-            // 为了安全起见，这里我建议你在 scene 的 weatherOverlay 增加一个方法来接收 String 标识
-            scene.weatherOverlay.updateWeatherEffect(byAppleDescription: effectCode.replacingOccurrences(of: "Apple_", with: ""))
+    private func applyWeatherAnimation(for condition: WeatherCondition) {
+        latestDecoration = .apple(condition)
+        renderActiveDecorations()
+    }
+
+    private func applyQWeatherAnimation(iconCode: String) {
+        playCachedAnimation(effectCode: "QWeather_\(iconCode)")
+    }
+
+    private func renderActiveDecorations() {
+        for scene in PTSceneContext.connectedWindowScenes()
+        where scene.session.role == .windowApplication && scene.activationState == .foregroundActive {
+            renderLatestDecoration(in: scene)
         }
     }
 
-    /// 将官方天气状态映射为对应的特效
-    private func applyWeatherAnimation(for condition: WeatherCondition) {
-        guard let scene = PTWindowSceneDelegate.sceneDelegate() as? SceneDelegate else { return }
-        scene.weatherOverlay.updateWeatherEffect(for: condition)
-        lastEffectScene = scene
-        lastAppliedEffect = "Apple_\(condition.description)"
-    }
-    
-    /// 和风天气代号的动画映射
-    private func applyQWeatherAnimation(iconCode: String) {
-        guard let scene = PTWindowSceneDelegate.sceneDelegate() as? SceneDelegate else { return }        
-        scene.weatherOverlay.updateWeatherEffect(by: iconCode)
+    func renderLatestDecoration(in scene: UIWindowScene) {
+        guard scene.session.role == .windowApplication, scene.activationState == .foregroundActive,
+              let owner = scene.delegate as? SceneDelegate,
+              let decoration = latestDecoration else { return }
+        owner.applyWeatherDecoration(key: decoration.key, in: scene) { overlay in
+            switch decoration {
+            case .apple(let condition):
+                overlay.updateWeatherEffect(for: condition)
+            case .cached(let code):
+                if code.hasPrefix("QWeather_") {
+                    overlay.updateWeatherEffect(by: String(code.dropFirst("QWeather_".count)))
+                } else if code.hasPrefix("Apple_") {
+                    overlay.updateWeatherEffect(byAppleDescription: String(code.dropFirst("Apple_".count)))
+                }
+            }
+        }
     }
 }
