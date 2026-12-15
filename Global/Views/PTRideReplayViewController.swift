@@ -32,7 +32,6 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
     private var routeOverlay: MAPolyline?
     private var ghostRouteOverlay: MAPolyline?
     private var eventAnnotations: [MAPointAnnotation] = []
-    private var currentEventID: UUID?
     private var hasConfiguredMap = false
     private var isGhostVisible = true
 
@@ -97,12 +96,13 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         super.viewWillAppear(animated)
         pageVisible = true
         if session == nil, loadTask == nil { loadReplay() }
+        else { player?.pause() }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        pageVisible = false
         player?.pause()
+        pageVisible = false
         loadGeneration &+= 1
         loadTask?.cancel()
         loadTask = nil
@@ -430,7 +430,6 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         ghostButton.accessibilityLabel = PTRideGhostCopy.text(isGhostVisible ? .disable : .enable)
         ghostStatusLabel.text = ghostStatusText(for: ghostSession?.availability ?? .noHistoricalRoute)
         ghostStatusLabel.textColor = ghostSession?.availability == .ready ? .systemGreen : .systemOrange
-        currentEventID = nil
         currentEventIndex = nil
         displayedEventCount = min(eventPageSize, session.events.count)
         eventsTableView.reloadData()
@@ -549,7 +548,6 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         if activeIndex != currentEventIndex {
             let previous = currentEventIndex
             currentEventIndex = activeIndex
-            currentEventID = activeIndex.map { session.events[$0].id }
             for path in eventsTableView.indexPathsForVisibleRows ?? []
                 where path.row == previous || path.row == activeIndex {
                 guard path.row < displayedEventCount,
@@ -755,7 +753,9 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
             let old = self.displayedEventCount
             let next = min(old + self.eventPageSize, session.events.count)
             self.displayedEventCount = next
-            self.eventsTableView.insertRows(at: (old..<next).map { IndexPath(row: $0, section: 0) }, with: .none)
+            UIView.performWithoutAnimation {
+                self.eventsTableView.insertRows(at: (old..<next).map { IndexPath(row: $0, section: 0) }, with: .none)
+            }
         }
     }
 
