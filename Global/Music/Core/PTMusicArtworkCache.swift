@@ -27,14 +27,16 @@ public final class PTMusicArtworkCache {
     private var pending: [String] = []
     // Cancelled active work still occupies its slot until the worker returns.
     private var active: [UUID: Task<Void, Never>] = [:]
+    private var memoryWarningObserver: NSObjectProtocol?
 
     private init() {
         cache.countLimit = 80
         cache.totalCostLimit = 32 * 1024 * 1024
-        NotificationCenter.default.addObserver(
-            self, selector: #selector(memoryWarning),
-            name: UIApplication.didReceiveMemoryWarningNotification, object: nil
-        )
+        memoryWarningObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.removeAll() }
+        }
     }
 
     public func image(
@@ -71,6 +73,7 @@ public final class PTMusicArtworkCache {
                     return
                 }
                 if var flight = flights[key] {
+                    guard flight.waiters.count < 64 else { continuation.resume(returning: nil); return }
                     flight.waiters[waiterID] = continuation
                     flights[key] = flight
                 } else {
@@ -134,8 +137,6 @@ public final class PTMusicArtworkCache {
         }
         for waiter in flight.waiters.values { waiter.resume(returning: image) }
     }
-
-    @objc private func memoryWarning() { removeAll() }
 
     public func removeAll() {
         let abandoned = Array(flights.values)
