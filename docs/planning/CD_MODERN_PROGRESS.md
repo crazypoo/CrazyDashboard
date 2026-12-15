@@ -362,6 +362,24 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read. Start checkpoint `d41
 - Static complete recursive Git tree comparison: all 111 protected blobs identical to `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no BLE/OBD prefix or project/lockfile/compatibility/entitlement/plist differences. No PTools repository edits.
 - No Xcode build, XCTest, Actions, device or performance runs. No measured gains or runtime acceptance claimed.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch AB — code business logic only
+
+Start checkpoint `24f6271a7349ebb37f4e98b5650afe0642122794`. Re-read uploaded CD-MODERN-001–120 plan. No Apple account, signing, distribution, or project configuration changes; user owns verification.
+
+- 054/105: music artwork uses URL+requested pixel size identity, finite/clamped dimensions, one shared request per key, PTools PTImageDownsampler, and decoded bitmap byte cost rather than compressed data size. Removing cache invalidates and cancels registered requests; stale completions cannot repopulate it. Custom scheme reads remain on a utility worker. Shared work can finish after an individual consumer cancels, synchronous custom scheme IO is not physically interruptible, decode is bounded but still MainActor, and global concurrent unique requests are not capped here.
+- 091/103: feedback form becomes non-interactive during submission; successful submission is latched to prevent duplicate submission even if presentation is temporarily impossible. Same-owner asynchronous draft saves are chained before successful clear. Success alert delivery checks owning foreground scene and navigation stack, retries on appearance or owning scene activation; a delayed acknowledgement cannot pop a different screen. Picker completion is ignored after actual owner departure. Original consent, sanitization, encryption, upload queue, cloud API, and attachment limit unchanged. Cross-owner draft arbitration and provider-level physical cancellation remain open.
+- 057: health summary metric cards are reused, updating changed text only; chart skips unchanged samples, caches grid geometry separately, and rejects non-finite drawing coordinates. No repository, health evidence, synthetic, vehicle protocol or export semantics changed.
+- 099: pinned PTools `PTHTTPTypes.swift` lines 292–345 expose only loopback/localNetwork bind scope; `PTHTTPServer.swift` lines 296–307 build NWParameters without requiredInterfaceType. App `PTPitWallManager.swift` line 164 explicitly requires .wifi. Replacing would fail the mandatory interface isolation contract; retain existing NWListener instead of adding a redundant or wider listener. This is a source-level retain decision, not a benchmark or isolated adapter run.
+
+## Cumulative implementation accounting (2026-12-15, continuation AB)
+
+- Source checkpoint `829435b94d6593657777049d9b6c97b4d21cc23c`. Four code commits, three implementation files: `459215072f6205fd1c3d0ebb5670bf476450a2bc`, `3126c04951ed30d1b683a570f52f6d250129cc50`, `a27a940097598f829ebee8ab3109b26c3938b8fb`, `829435b94d6593657777049d9b6c97b4d21cc23c`.
+- Code implemented 53/120 (44.17%); partial 41; retained 7; documented 2; pending 17. Code + retained + documented = 62/120 (51.67%). 099 moved from pending to retained-with-evidence. Other improvements are partial; no acceptance-only gate promoted.
+- Exact GitHub compare from start checkpoint to code checkpoint lists only the three named non-frozen UI/media paths, four commits, no intervening commits; no changes to BLE/OBD, protected cross-directory transport, Xcode project, lockfiles, compatibility, entitlements or Info.plist in this batch. Prior full-tree freeze evidence is historical; this batch uses the scoped compare rather than repeating full recursive tree enumeration.
+- No Xcode build, XCTest, Actions invocation, device or performance run. No measured gains or runtime acceptance claimed. No PTools repository edits.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -417,10 +435,10 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read. Start checkpoint `d41
 | CD-MODERN-051 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-052 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-053 | CODE IMPLEMENTED — SceneKit groups compare value/source/freshness/synthetic and retain wheel time integration; verification delegated |
-| CD-MODERN-054 | PARTIAL — cancellable route thumbnail waiter ownership, existing bounded versioned image cache; broader artwork/asset cache audit remains |
+| CD-MODERN-054 | PARTIAL — versioned route thumbnails, cancellable waiter ownership, music artwork single-flight per URL/size with PTools downsampling, decoded bitmap cost and invalidation; remaining media/asset audit and pressure validation delegated |
 | CD-MODERN-055 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-056 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-057 | PARTIAL — music search stable category/ID/occurrence diffable snapshots and same-snapshot actions, existing feedback/history diffable; other lists remain |
+| CD-MODERN-057 | PARTIAL — previous stable trip/feedback/music search lists and garage documents; health summary reuses stable metric cards and chart redraw is value/geometry gated; broader lists remain |
 | CD-MODERN-058 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-059 | PARTIAL — page-owned cancellable bounded document import, off-main local file write, direct temporary PDF scan rendering and cleanup; PToolsDocuments candidate/other media and physical interruption recovery remain |
 | CD-MODERN-060 | PENDING |
@@ -454,7 +472,7 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read. Start checkpoint `d41
 | CD-MODERN-088 | RETAINED — pinned PTAudioSessionCoordinator has global category/configure/activate/deactivate but no owner/priority leases; actual ordinary MusicKit playback has no direct app AVAudioSession mutation, remaining native callers are navigation/fuel voice and PTT. No global session changes; hardware verification delegated |
 | CD-MODERN-089 | PARTIAL |
 | CD-MODERN-090 | PENDING |
-| CD-MODERN-091 | PARTIAL — stable feedback history presentation and scrollable accessible center; remaining compose/attachment duplication audit |
+| CD-MODERN-091 | PARTIAL — compose locks form during submission, latches successful completion, serializes same-owner draft saves before clearing and defers success presentation to owning foreground scene; remaining attachment consolidation and cross-owner draft policy remain |
 | CD-MODERN-092 | PARTIAL — document lifecycle and bounded file IO improved; feedback attachment generic picker/transfer candidate remains |
 | CD-MODERN-093 | CODE IMPLEMENTED — staged sanitized local history journal matched to committed ciphertext, recovery before upload/list, UUID idempotency and stale acknowledgement, confirmed conflicts persisted and excluded from subsequent batches, failure isolation and purge barriers; verification delegated |
 | CD-MODERN-094 | PARTIAL — journal contains only existing sanitized local preview with protected storage, no raw diagnostics or attachment plaintext; purge disk failure and wider research audit remain |
@@ -462,13 +480,13 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read. Start checkpoint `d41
 | CD-MODERN-096 | PARTIAL — MetricKit/signposts retained, payload-count logging uses PToolsLogging; pinned PToolsObservability product not linked and full local span/metric integration remains |
 | CD-MODERN-097 | PARTIAL — typed local-only app flags with unchanged defaults and native Bool format; full PToolsConfiguration actor/product migration not adopted |
 | CD-MODERN-098 | RETAINED — pinned PToolsFeedback is semantic haptics, not the encrypted feedback subsystem; no new haptic policy |
-| CD-MODERN-099 | PENDING |
+| CD-MODERN-099 | RETAINED — pinned PTHTTPServer public configuration exposes loopback/localNetwork only, and makeParameters does not set requiredInterfaceType; existing Pit Wall requires Wi-Fi-specific listener. Retain native bounded HTTP server and token/CSP/stop semantics; no adapter or runtime comparison claimed |
 | CD-MODERN-100 | PENDING |
 | CD-MODERN-101 | PARTIAL — target Swift language/isolation settings recorded; compiler diagnostics pending |
 | CD-MODERN-102 | PARTIAL — settings presenter and typed UI routes MainActor-scoped; broader audit remains |
-| CD-MODERN-103 | PARTIAL — trace worker cancellation, history thumbnail waiter cancellation and page-owned music search navigation tasks; wider owner audit remains |
+| CD-MODERN-103 | PARTIAL — previous trace/snapshot/music cancellation and feedback owner-scoped pending success presentation and picker late-result guard; wider owner audit remains |
 | CD-MODERN-104 | PARTIAL — explicit nonisolated Sendable trip value types and immutable report capture; broader cross-actor audit remains |
-| CD-MODERN-105 | PARTIAL — trace 64 KiB chunks, 4 MiB line/8 MiB encoded batch limit and worker cancellation, legacy JSON off-main decode; full replay retains event array; prior document and BlackBox IO improvements remain |
+| CD-MODERN-105 | PARTIAL — previous bounded trace/document IO and cancellation; music artwork uses target pixel budget and shared in-flight load but bitmap decode remains on MainActor; broader media CPU/IO and pressure audit remain |
 | CD-MODERN-106 | PARTIAL — repository validates supported schema before decode and preserves existing JSON/date/float contracts; PToolsModel/Date candidate and fixture coverage remain |
 | CD-MODERN-107 | PARTIAL — existing SnapKit top constraints follow measured PTools nav geometry, not full PToolsConstraintLayout adoption |
 | CD-MODERN-108 | PENDING |
