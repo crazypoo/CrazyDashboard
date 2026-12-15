@@ -600,24 +600,28 @@ extension PTFeedbackComposeViewController: PHPickerViewControllerDelegate {
                 }
             }
         }
-        // Keep compatibility for object-only image providers.
-        let image = try await loadImage(from: provider)
-        try Task.checkCancellation()
-        return try PTFeedbackAttachmentBuilder.sanitizedJPEG(from: image)
-    }
-
-    private static func loadImage(from provider: NSItemProvider) async throws -> UIImage {
-        try await withCheckedThrowingContinuation { continuation in
-            provider.loadObject(ofClass: UIImage.self) { object, error in
+        // Object-only providers retain the UIKit sanitizer for orientation
+        // compatibility, but share the same cancellable Progress and one-shot
+        // continuation. Only the sanitized draft leaves the UI owner.
+        let transfer = PTSelectedImageTransfer<PTFeedbackAttachmentDraft>()
+        return try await transfer.load { finish in
+            provider.loadObject(ofClass: UIImage.self) { [weak transfer] object, error in
                 if let error {
-                    continuation.resume(throwing: error)
+                    finish(.failure(error))
                     return
                 }
                 guard let image = object as? UIImage else {
-                    continuation.resume(throwing: PTFeedbackError.storageFailure("无法读取所选截图"))
+                    finish(.failure(PTFeedbackError.storageFailure("无法读取所选截图")))
                     return
                 }
-                continuation.resume(returning: image)
+                Task { @MainActor in
+                    guard transfer?.isPending == true else { return }
+                    do {
+                        finish(.success(try PTFeedbackAttachmentBuilder.sanitizedJPEG(from: image)))
+                    } catch {
+                        finish(.failure(error))
+                    }
+                }
             }
         }
     }
