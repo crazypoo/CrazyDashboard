@@ -6,6 +6,7 @@
 //
 
 import PhotosUI
+import UniformTypeIdentifiers
 import UIKit
 import PooTools
 import SnapKit
@@ -566,12 +567,11 @@ extension PTFeedbackComposeViewController: PHPickerViewControllerDelegate {
             self.attachmentTask = Task { @MainActor [weak self] in
                 var sanitized: [PTFeedbackAttachmentDraft] = []
                 for result in results.prefix(3) {
-                    guard !Task.isCancelled, let self else { return }
-                    guard result.itemProvider.canLoadObject(ofClass: UIImage.self) else { continue }
+                    guard !Task.isCancelled else { return }
                     do {
-                        let image = try await self.loadImage(from: result.itemProvider)
-                        guard !Task.isCancelled, self.attachmentGeneration == generation else { return }
-                        sanitized.append(try PTFeedbackAttachmentBuilder.sanitizedJPEG(from: image))
+                        let draft = try await Self.loadScreenshot(from: result.itemProvider)
+                        guard !Task.isCancelled, let self, self.attachmentGeneration == generation else { return }
+                        sanitized.append(draft)
                     } catch { continue }
                 }
                 guard !Task.isCancelled, let self, self.attachmentGeneration == generation else { return }
@@ -584,7 +584,30 @@ extension PTFeedbackComposeViewController: PHPickerViewControllerDelegate {
         }
     }
 
-    private func loadImage(from provider: NSItemProvider) async throws -> UIImage {
+    private static func loadScreenshot(from provider: NSItemProvider) async throws -> PTFeedbackAttachmentDraft {
+        try Task.checkCancellation()
+        if let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }) {
+            // The provider's temporary URL is valid only during this callback.
+            // Return only sanitized JPEG bytes, never copy the source file.
+            return try await withCheckedThrowingContinuation { continuation in
+                provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
+                    do {
+                        if let error { throw error }
+                        guard let url else { throw PTFeedbackError.storageFailure("无法读取所选截图") }
+                        continuation.resume(returning: try PTFeedbackAttachmentBuilder.sanitizedJPEG(fromFile: url))
+                    } catch {
+                        continuation.resume(throwing: error)
+                    }
+                }
+            }
+        }
+        // Keep compatibility for object-only image providers.
+        let image = try await loadImage(from: provider)
+        try Task.checkCancellation()
+        return try PTFeedbackAttachmentBuilder.sanitizedJPEG(from: image)
+    }
+
+    private static func loadImage(from provider: NSItemProvider) async throws -> UIImage {
         try await withCheckedThrowingContinuation { continuation in
             provider.loadObject(ofClass: UIImage.self) { object, error in
                 if let error {
