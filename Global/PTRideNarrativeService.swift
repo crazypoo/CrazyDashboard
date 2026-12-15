@@ -9,6 +9,7 @@
 
 import Foundation
 import PooTools
+import PToolsLogging
 
 #if canImport(FoundationModels)
 import FoundationModels
@@ -47,7 +48,7 @@ public final class PTRideNarrativeService {
                     return text
                 }
             } catch {
-                PTNSLogConsole("ℹ️ [骑行回顾] Foundation Models 不可用，使用本地回退: \(error.localizedDescription)")
+                PTLogger.debug("ride.narrative.local_fallback", category: .general)
             }
         }
 #endif
