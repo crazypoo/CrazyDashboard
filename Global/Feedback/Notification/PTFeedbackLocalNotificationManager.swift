@@ -14,6 +14,7 @@ public final class PTFeedbackLocalNotificationManager {
     public static let notificationKind = "feedback"
 
     private let center = UNUserNotificationCenter.current()
+    private var authorizationTask: Task<Bool, Never>?
     private init() {}
 
     public func authorizationStatus() async -> UNAuthorizationStatus {
@@ -22,11 +23,28 @@ public final class PTFeedbackLocalNotificationManager {
 
     @discardableResult
     public func requestVisibleAuthorization() async -> Bool {
-        do {
-            return try await center.requestAuthorization(options: [.alert, .badge, .sound])
-        } catch {
-            return false
+        if let authorizationTask { return await authorizationTask.value }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return false }
+            defer { self.authorizationTask = nil }
+            let before = await self.authorizationStatus()
+            switch before {
+            case .authorized, .provisional, .ephemeral: return true
+            case .denied: return false
+            case .notDetermined:
+                guard UIApplication.shared.applicationState == .active else { return false }
+                do {
+                    _ = try await self.center.requestAuthorization(options: [.alert, .badge, .sound])
+                } catch {
+                    return false
+                }
+                let actual = await self.authorizationStatus()
+                return actual == .authorized || actual == .provisional || actual == .ephemeral
+            @unknown default: return false
+            }
         }
+        authorizationTask = task
+        return await task.value
     }
 
     public func deliverStatusChanges(_ changes: [PTFeedbackStatusChange]) async {
