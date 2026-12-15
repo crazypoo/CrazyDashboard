@@ -589,15 +589,14 @@ extension PTFeedbackComposeViewController: PHPickerViewControllerDelegate {
         if let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }) {
             // The provider's temporary URL is valid only during this callback.
             // Return only sanitized JPEG bytes, never copy the source file.
-            return try await withCheckedThrowingContinuation { continuation in
+            let transfer = PTSelectedImageTransfer<PTFeedbackAttachmentDraft>()
+            return try await transfer.load { finish in
                 provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
                     do {
                         if let error { throw error }
                         guard let url else { throw PTFeedbackError.storageFailure("无法读取所选截图") }
-                        continuation.resume(returning: try PTFeedbackAttachmentBuilder.sanitizedJPEG(fromFile: url))
-                    } catch {
-                        continuation.resume(throwing: error)
-                    }
+                        finish(.success(try PTFeedbackAttachmentBuilder.sanitizedJPEG(fromFile: url)))
+                    } catch { finish(.failure(error)) }
                 }
             }
         }
