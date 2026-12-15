@@ -104,6 +104,8 @@ final class PTFeatureSuggestionListViewController: PTMotoBaseViewController {
         guard refreshTask == nil else { return }
         generation &+= 1
         let expected = generation
+        // A cancelled refresh is not a completed empty/content result.
+        didFinishRefresh = false
         didFailRefresh = false
         refreshTask = Task { @MainActor [weak self] in
             var failed = false
