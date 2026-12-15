@@ -63,6 +63,7 @@ public final class PTMusicPlaybackManager: ObservableObject {
             lastErrorDescription = nil
             refreshSnapshot()
         } catch {
+            try requireCurrentPlayback(generation)
             publishPlaybackError(error, generation: generation)
             throw error
         }
@@ -92,6 +93,7 @@ public final class PTMusicPlaybackManager: ObservableObject {
             lastErrorDescription = nil
             refreshSnapshot()
         } catch {
+            try requireCurrentPlayback(generation)
             publishPlaybackError(error, generation: generation)
             throw error
         }
@@ -107,6 +109,7 @@ public final class PTMusicPlaybackManager: ObservableObject {
             lastErrorDescription = nil
             refreshSnapshot()
         } catch {
+            try requireCurrentPlayback(generation)
             publishPlaybackError(error, generation: generation)
             throw error
         }
@@ -203,6 +206,7 @@ public final class PTMusicPlaybackManager: ObservableObject {
             lastErrorDescription = nil
             refreshSnapshot()
         } catch {
+            try requireCurrentPlayback(generation)
             publishPlaybackError(error, generation: generation)
             throw error
         }
@@ -262,6 +266,7 @@ public func play(
         lastErrorDescription = nil
         refreshSnapshot()
     } catch {
+        try requireCurrentPlayback(generation)
         publishPlaybackError(error, generation: generation)
         throw error
     }
@@ -281,6 +286,7 @@ public func play(
                 refreshSnapshot()
             }
         } catch {
+            try requireCurrentPlayback(generation)
             publishPlaybackError(error, generation: generation)
             throw error
         }
@@ -298,6 +304,7 @@ public func play(
                 refreshSnapshot()
             }
         } catch {
+            try requireCurrentPlayback(generation)
             publishPlaybackError(error, generation: generation)
             throw error
         }

@@ -71,7 +71,7 @@ final class PTLyricsViewController: PTMotoBaseViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard isFullLyricsAllowed?() ?? false else {
+        guard canDisplayDocument else {
             dismiss(animated: true)
             return
         }
@@ -229,13 +229,18 @@ final class PTLyricsViewController: PTMotoBaseViewController {
     // ES: UIKit invoca el temporizador en el bucle principal y conserva el aislamiento de la vista.
     // 中文：UIKit 会在主运行循环中调用定时器，保持页面状态的主线程隔离。
     @objc private func playbackTimerFired(_ timer: Timer) {
-        guard isFullLyricsAllowed?() ?? false else {
+        guard canDisplayDocument else {
             stopPlaybackTimer()
             endPlaybackObservation()
             dismiss(animated: true)
             return
         }
         updateActiveLine()
+    }
+
+    private var canDisplayDocument: Bool {
+        (isFullLyricsAllowed?() ?? false)
+            && (document.source != .lrclib || PTLyricsSettings.onlineLookupEnabled)
     }
 
     private func stopPlaybackTimer() {

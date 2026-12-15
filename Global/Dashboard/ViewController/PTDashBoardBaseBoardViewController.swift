@@ -153,11 +153,18 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
             presentLyricsMessage(key: messageKey)
             return
         }
-//        guard canPresentFullLyrics() else {
-//            presentLyricsMessage(key: "lyrics_park_before_viewing")
-//            return
-//        }
         guard presentedViewController == nil else { return }
+        // The destination already enforces the existing parked-only rule.
+        // Check it before presentation as well, avoiding a flash of full lyrics.
+        guard canPresentFullLyrics() else {
+            presentLyricsMessage(key: "lyrics_park_before_viewing")
+            return
+        }
+        guard document.source != .lrclib || PTLyricsSettings.onlineLookupEnabled else {
+            dashBoard.musicNowPlaying.reloadLyrics()
+            presentLyricsMessage(key: "lyrics_online_disabled")
+            return
+        }
 
         let lyricsViewController = PTLyricsViewController(
             snapshot: snapshot,
