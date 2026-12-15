@@ -28,6 +28,7 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
     private let refreshButton = UIButton(type: .system)
     private let exportButton = UIButton(type: .system)
     private var isObservingRepository = false
+    private var summaryLabels: [(title: UILabel, value: UILabel)] = []
 
     init(
         vehicleID: UUID,
@@ -214,7 +215,7 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
             vehicleLabel.text = localized("garage_no_vehicle", fallback: "Vehicle unavailable")
             stateLabel.text = localized("empty_data_normal", fallback: "No health data")
             sourceLabel.text = nil
-            summaryStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+            clearSummaryCards()
             chartView.samples = []
             chartDetailLabel.text = nil
             return
@@ -229,11 +230,15 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
         refreshChart()
     }
 
-    private func rebuildSummary(_ summary: PTVehicleHealthSummary) {
+    private func clearSummaryCards() {
         summaryStack.arrangedSubviews.forEach {
             summaryStack.removeArrangedSubview($0)
             $0.removeFromSuperview()
         }
+        summaryLabels.removeAll()
+    }
+
+    private func rebuildSummary(_ summary: PTVehicleHealthSummary) {
 
         let battery = summary.battery.latest.map { String(format: "%.2f V", $0) } ?? "--"
         let resting = summary.restingVoltage.latest.map { String(format: "%.2f V", $0) } ?? "--"
@@ -255,6 +260,14 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
             (localized("obd_diagnostic_battery_running", fallback: "Running"), running)
         ]
 
+        if summaryLabels.count == rows.count {
+            for (labels, item) in zip(summaryLabels, rows) {
+                if labels.title.text != item.0 { labels.title.text = item.0 }
+                if labels.value.text != item.1 { labels.value.text = item.1 }
+            }
+            return
+        }
+        clearSummaryCards()
         for pair in stride(from: 0, to: rows.count, by: 2) {
             let end = min(pair + 2, rows.count)
             let row = UIStackView()
@@ -294,6 +307,7 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
 
         card.addArrangedSubview(titleLabel)
         card.addArrangedSubview(valueLabel)
+        summaryLabels.append((titleLabel, valueLabel))
         return card
     }
 
@@ -388,15 +402,27 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
 // 中文：轻量 Core Animation 图表让健康页面无额外依赖并保持内存有界。
 @MainActor
 private final class PTVehicleHealthChartView: UIView {
-    struct Sample {
+    struct Sample: Equatable {
         let date: Date
         let value: Double
     }
 
     var samples: [Sample] = [] {
-        didSet { setNeedsLayout() }
+        didSet {
+            guard samples != oldValue else { return }
+            needsLineRedraw = true
+            setNeedsLayout()
+        }
     }
-    var lineColor: UIColor = .systemBlue
+    var lineColor: UIColor = .systemBlue {
+        didSet {
+            guard lineColor != oldValue else { return }
+            needsLineRedraw = true
+            setNeedsLayout()
+        }
+    }
+    private var lastLayoutBounds: CGRect?
+    private var needsLineRedraw = true
 
     private let lineLayer = CAShapeLayer()
     private let gridLayer = CAShapeLayer()
@@ -421,13 +447,27 @@ private final class PTVehicleHealthChartView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        gridLayer.frame = bounds
-        lineLayer.frame = bounds
-        redraw()
+        let boundsChanged = lastLayoutBounds != bounds
+        guard boundsChanged || needsLineRedraw else { return }
+        lastLayoutBounds = bounds
+        needsLineRedraw = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        if boundsChanged {
+            gridLayer.frame = bounds
+            lineLayer.frame = bounds
+            redrawGrid()
+        }
+        redrawLine()
     }
 
-    private func redraw() {
+    private func redrawGrid() {
         let inset = bounds.insetBy(dx: 18, dy: 18)
+        guard inset.width > 0, inset.height > 0 else {
+            gridLayer.path = nil
+            return
+        }
         let grid = UIBezierPath()
         for index in 0...3 {
             let y = inset.minY + inset.height * CGFloat(index) / 3
@@ -435,12 +475,17 @@ private final class PTVehicleHealthChartView: UIView {
             grid.addLine(to: CGPoint(x: inset.maxX, y: y))
         }
         gridLayer.path = grid.cgPath
+    }
 
+    private func redrawLine() {
+        let inset = bounds.insetBy(dx: 18, dy: 18)
         guard samples.count >= 2,
               inset.width > 0,
               inset.height > 0,
-              let minimum = samples.map(\.value).min(),
-              let maximum = samples.map(\.value).max() else {
+              samples.allSatisfy({ $0.value.isFinite }),
+              let minimum = samples.lazy.map(\.value).min(),
+              let maximum = samples.lazy.map(\.value).max(),
+              (maximum - minimum).isFinite else {
             lineLayer.path = nil
             return
         }
