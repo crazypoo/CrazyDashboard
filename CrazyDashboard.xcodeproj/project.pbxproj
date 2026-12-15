@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		CD9000000000000000000003 /* CrazyDashboardPToolsCompatibility in Frameworks */ = {isa = PBXBuildFile; productRef = CD9000000000000000000002 /* CrazyDashboardPToolsCompatibility */; };
+		CD9000000000000000000005 /* CrazyDashboardPToolsCompatibility in Frameworks */ = {isa = PBXBuildFile; productRef = CD9000000000000000000004 /* CrazyDashboardPToolsCompatibility */; };
 		5512F332302B7F26001AFED4 /* PTOBDCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5512F331302B7F26001AFED4 /* PTOBDCommand.swift */; };
 		5512F399302C4CAC001AFED4 /* PTDashboardHacker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5512F398302C4CAC001AFED4 /* PTDashboardHacker.swift */; };
 		5512F3DE302C8CA7001AFED4 /* PTBLELogger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5512F3DD302C8CA7001AFED4 /* PTBLELogger.swift */; };
@@ -1066,6 +1068,7 @@
 				5564B5C3305426FB0044E1C3 /* JLPackageResKit.xcframework in Frameworks */,
 				5A200D40EF300920887AD052 /* Pods_PTSpeed.framework in Frameworks */,
 				55E61692301B45B50075F883 /* QWeatherSDK in Frameworks */,
+				CD9000000000000000000003 /* CrazyDashboardPToolsCompatibility in Frameworks */,
 				5577E6762FD657F30004733F /* libz.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1074,6 +1077,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				CD9000000000000000000005 /* CrazyDashboardPToolsCompatibility in Frameworks */,
 				55F52C61303D4025007527C2 /* XCTest.framework in Frameworks */,
 				650000010000000000000011 /* libsqlite3.tbd in Frameworks */,
 			);
@@ -2344,6 +2348,10 @@
 				555DC848303820E6002B003B /* PBXTargetDependency */,
 			);
 			name = PTSpeed;
+			packageProductDependencies = (
+				55E61691301B45B50075F883 /* QWeatherSDK */,
+				CD9000000000000000000002 /* CrazyDashboardPToolsCompatibility */,
+			);
 			productName = PTSpeed;
 			productReference = 5577E6382FD657030004733F /* XP400Ride.app */;
 			productType = "com.apple.product-type.application";
@@ -2362,6 +2370,9 @@
 				55F52C65303D4025007527C2 /* PBXTargetDependency */,
 			);
 			name = PTSpeedTests;
+			packageProductDependencies = (
+				CD9000000000000000000004 /* CrazyDashboardPToolsCompatibility */,
+			);
 			productName = PTSpeedTests;
 			productReference = 55F52C62303D4025007527C2 /* PTSpeedTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -2433,6 +2444,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				55E61690301B45B50075F883 /* XCRemoteSwiftPackageReference "qweather-ios-sdk" */,
+				CD9000000000000000000001 /* XCLocalSwiftPackageReference "Packages/PToolsCompatibility" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5577E5BE2FD5C1DB0004733F /* Products */;
@@ -3377,8 +3389,6 @@
 					"-framework",
 					"\"Accelerate\"",
 					"-framework",
-					"\"Alamofire\"",
-					"-framework",
 					"\"AudioToolbox\"",
 					"-framework",
 					"\"Bugly\"",
@@ -3399,41 +3409,13 @@
 					"-framework",
 					"\"Foundation\"",
 					"-framework",
-					"\"IQKeyboardCore\"",
-					"-framework",
-					"\"IQKeyboardManagerSwift\"",
-					"-framework",
-					"\"IQKeyboardNotification\"",
-					"-framework",
-					"\"IQKeyboardReturnManager\"",
-					"-framework",
-					"\"IQKeyboardToolbar\"",
-					"-framework",
-					"\"IQKeyboardToolbarManager\"",
-					"-framework",
-					"\"IQTextInputViewNotification\"",
-					"-framework",
-					"\"IQTextView\"",
-					"-framework",
-					"\"KakaJSON\"",
-					"-framework",
-					"\"Kingfisher\"",
-					"-framework",
 					"\"LookinServer\"",
 					"-framework",
-					"\"Lottie\"",
-					"-framework",
 					"\"Photos\"",
-					"-framework",
-					"\"PooTools\"",
 					"-framework",
 					"\"QuartzCore\"",
 					"-framework",
 					"\"Security\"",
-					"-framework",
-					"\"SmartCodable\"",
-					"-framework",
-					"\"SnapKit\"",
 					"-framework",
 					"\"SystemConfiguration\"",
 					"-framework",
@@ -3515,8 +3497,6 @@
 					"-framework",
 					"\"Accelerate\"",
 					"-framework",
-					"\"Alamofire\"",
-					"-framework",
 					"\"AudioToolbox\"",
 					"-framework",
 					"\"Bugly\"",
@@ -3537,39 +3517,11 @@
 					"-framework",
 					"\"Foundation\"",
 					"-framework",
-					"\"IQKeyboardCore\"",
-					"-framework",
-					"\"IQKeyboardManagerSwift\"",
-					"-framework",
-					"\"IQKeyboardNotification\"",
-					"-framework",
-					"\"IQKeyboardReturnManager\"",
-					"-framework",
-					"\"IQKeyboardToolbar\"",
-					"-framework",
-					"\"IQKeyboardToolbarManager\"",
-					"-framework",
-					"\"IQTextInputViewNotification\"",
-					"-framework",
-					"\"IQTextView\"",
-					"-framework",
-					"\"KakaJSON\"",
-					"-framework",
-					"\"Kingfisher\"",
-					"-framework",
-					"\"Lottie\"",
-					"-framework",
 					"\"Photos\"",
-					"-framework",
-					"\"PooTools\"",
 					"-framework",
 					"\"QuartzCore\"",
 					"-framework",
 					"\"Security\"",
-					"-framework",
-					"\"SmartCodable\"",
-					"-framework",
-					"\"SnapKit\"",
 					"-framework",
 					"\"SystemConfiguration\"",
 					"-framework",
@@ -3743,6 +3695,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		CD9000000000000000000001 /* XCLocalSwiftPackageReference "Packages/PToolsCompatibility" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/PToolsCompatibility;
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		55E61690301B45B50075F883 /* XCRemoteSwiftPackageReference "qweather-ios-sdk" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -3755,6 +3714,16 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		CD9000000000000000000002 /* CrazyDashboardPToolsCompatibility */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9000000000000000000001 /* XCLocalSwiftPackageReference "Packages/PToolsCompatibility" */;
+			productName = CrazyDashboardPToolsCompatibility;
+		};
+		CD9000000000000000000004 /* CrazyDashboardPToolsCompatibility */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9000000000000000000001 /* XCLocalSwiftPackageReference "Packages/PToolsCompatibility" */;
+			productName = CrazyDashboardPToolsCompatibility;
+		};
 		55E61691301B45B50075F883 /* QWeatherSDK */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 55E61690301B45B50075F883 /* XCRemoteSwiftPackageReference "qweather-ios-sdk" */;
