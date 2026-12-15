@@ -553,7 +553,8 @@ nonisolated public enum PTCrazyTracePackageReader {
     // VIN, coordinates, protocol bytes or arbitrary imported strings.
     public static func readSummaryPage(from directoryURL: URL, offset: Int = 0,
                                        limit: Int = 32, fileManager: FileManager = .default) throws -> PTCrazyTraceSummaryPage {
-        let page = try projectPage(from: directoryURL, offset: offset, limit: limit, fileManager: fileManager) { event in
+        let page = try projectPage(from: directoryURL, offset: offset, limit: limit, fileManager: fileManager,
+                                   maximumHeaderBytes: 1024 * 1024) { event in
             PTCrazyTraceSummaryRow(sequence: event.sequence, elapsed: event.elapsed,
                                    domain: event.domain.rawValue, direction: event.direction.rawValue)
         }
@@ -563,10 +564,12 @@ nonisolated public enum PTCrazyTracePackageReader {
     }
 
     private static func projectPage<Row>(from directoryURL: URL, offset: Int, limit: Int,
-                                         fileManager: FileManager, project: (PTCrazyTraceEvent) -> Row) throws
+                                         fileManager: FileManager, maximumHeaderBytes: Int? = nil,
+                                         project: (PTCrazyTraceEvent) -> Row) throws
         -> (manifest: PTCrazyTracePackageManifest, metadata: PTCrazyTracePackageMetadata, offset: Int, total: Int, rows: [Row]) {
         try Task.checkCancellation()
-        let (root, manifest, metadata, timeline) = try validatedHeader(from: directoryURL, fileManager: fileManager)
+        let (root, manifest, metadata, timeline) = try validatedHeader(from: directoryURL, fileManager: fileManager,
+                                                                        maximumHeaderBytes: maximumHeaderBytes)
         let start = max(0, offset)
         let count = min(max(1, limit), 64)
         var rows: [Row] = []
@@ -591,7 +594,8 @@ nonisolated public enum PTCrazyTracePackageReader {
         return (manifest, metadata, min(start, total), total, rows)
     }
 
-    private static func validatedHeader(from directoryURL: URL, fileManager: FileManager) throws
+    private static func validatedHeader(from directoryURL: URL, fileManager: FileManager,
+                                        maximumHeaderBytes: Int? = nil) throws
         -> (root: URL, manifest: PTCrazyTracePackageManifest, metadata: PTCrazyTracePackageMetadata, timeline: URL) {
         let rootURL = directoryURL.standardizedFileURL
         let manifestURL = try packageFileURL(named: "manifest.json", in: rootURL)
@@ -599,7 +603,8 @@ nonisolated public enum PTCrazyTracePackageReader {
             throw PTCrazyTracePackageError.missingFile("manifest.json")
         }
         let decoder = JSONDecoder.crazyTraceDecoder
-        let manifest = try decoder.decode(PTCrazyTracePackageManifest.self, from: Data(contentsOf: manifestURL))
+        let manifest = try decoder.decode(PTCrazyTracePackageManifest.self,
+                                          from: readHeaderData(at: manifestURL, maximumBytes: maximumHeaderBytes))
         guard (1...PTCrazyTracePackageManifest.currentFormatVersion).contains(manifest.formatVersion) else {
             throw PTCrazyTracePackageError.unsupportedFormat(manifest.formatVersion)
         }
@@ -648,7 +653,8 @@ nonisolated public enum PTCrazyTracePackageReader {
 
         let metadataURL = try packageFileURL(named: "metadata.json", in: rootURL)
         guard fileManager.fileExists(atPath: metadataURL.path) else { throw PTCrazyTracePackageError.missingFile("metadata.json") }
-        let metadata = try decoder.decode(PTCrazyTracePackageMetadata.self, from: Data(contentsOf: metadataURL))
+        let metadata = try decoder.decode(PTCrazyTracePackageMetadata.self,
+                                          from: readHeaderData(at: metadataURL, maximumBytes: maximumHeaderBytes))
         guard (1...PTCrazyTraceDocument.currentSchemaVersion).contains(metadata.schemaVersion) else {
             throw PTCrazyTracePackageError.unsupportedFormat(metadata.schemaVersion)
         }
@@ -660,6 +666,26 @@ nonisolated public enum PTCrazyTracePackageReader {
         let timelineURL = try packageFileURL(named: "timeline.jsonl", in: rootURL)
         guard fileManager.fileExists(atPath: timelineURL.path) else { throw PTCrazyTracePackageError.missingFile("timeline.jsonl") }
         return (rootURL, manifest, metadata, timelineURL)
+    }
+
+    // Only the new inspection API imposes a header budget. Existing replay
+    // and raw page compatibility paths retain their previous decoder limits.
+    private static func readHeaderData(at url: URL, maximumBytes: Int?) throws -> Data {
+        guard let maximumBytes else { return try Data(contentsOf: url) }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, let size = values.fileSize,
+              size > 0, size <= maximumBytes else { throw PTCrazyTracePackageError.invalidPackage }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var result = Data()
+        result.reserveCapacity(size)
+        while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+            try Task.checkCancellation()
+            guard chunk.count <= maximumBytes - result.count else { throw PTCrazyTracePackageError.invalidPackage }
+            result.append(chunk)
+        }
+        guard result.count == size else { throw PTCrazyTracePackageError.invalidPackage }
+        return result
     }
 
     /// EN: Streams timeline events in bounded batches for large replay and export jobs.
