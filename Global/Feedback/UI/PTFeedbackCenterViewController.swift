@@ -18,6 +18,9 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
     private var connectivityTask: Task<Void, Never>?
     private var refreshGeneration: UInt64 = 0
     private var notificationActionInFlight = false
+    private var pageVisible = false
+    private var maintenanceActionInFlight = false
+    private var maintenanceState: PTFeedbackManager.LocalMaintenanceState?
     private lazy var networkLabel: UILabel = {
         let view = UILabel()
         view.textColor = .secondaryLabel
@@ -76,6 +79,21 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         guard let self else { return }
         Task { await self.handleNotificationAction() }
     }
+    private lazy var maintenanceLabel: UILabel = {
+        let label = UILabel()
+        label.textColor = .secondaryLabel
+        label.font = .preferredFont(forTextStyle: .footnote)
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
+        label.isHidden = true
+        return label
+    }()
+    private lazy var retryPurgeButton = makeButton(title: "") { [weak self] in
+        self?.retryMaintenance(history: false)
+    }
+    private lazy var retryHistoryButton = makeButton(title: "") { [weak self] in
+        self?.confirmHistoryRetry()
+    }
     private lazy var queueLabel: UILabel = {
         let view = UILabel()
         view.textColor = .tertiaryLabel
@@ -108,7 +126,11 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         stack.distribution = .fill
         [composeButton, historyButton, trendingButton, announcementButton, notificationButton]
             .forEach(stack.addArrangedSubview)
-        [explanationLabel, stack, queueLabel, networkLabel].forEach(contentStack.addArrangedSubview)
+        retryPurgeButton.isHidden = true
+        retryHistoryButton.isHidden = true
+        [explanationLabel, stack, maintenanceLabel, retryPurgeButton, retryHistoryButton, queueLabel, networkLabel].forEach(contentStack.addArrangedSubview)
+        NotificationCenter.default.addObserver(self, selector: #selector(sceneActivated(_:)),
+            name: UIScene.didActivateNotification, object: nil)
         view.addSubview(scrollView)
         scrollView.addSubview(contentStack)
         scrollView.snp.makeConstraints { make in
@@ -124,12 +146,14 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        pageVisible = true
         beginRefresh()
         observeConnectivity()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        pageVisible = false
         refreshGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
@@ -138,15 +162,24 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         networkLabel.isHidden = true
     }
 
+    @objc private func sceneActivated(_ notification: Notification) {
+        guard pageVisible, let scene = notification.object as? UIScene,
+              viewIfLoaded?.window?.windowScene === scene else { return }
+        beginRefresh()
+    }
+
     private func beginRefresh() {
-        guard refreshTask == nil else { return }
+        guard pageVisible, refreshTask == nil else { return }
         refreshGeneration &+= 1
         let generation = refreshGeneration
         refreshTask = Task { @MainActor [weak self] in
             await PTFeedbackBootstrap.configureFromInfoPlist()
-            guard !Task.isCancelled, let self, self.refreshGeneration == generation else { return }
-            await self.refreshState(generation: generation)
-            if self.refreshGeneration == generation { self.refreshTask = nil }
+            guard !Task.isCancelled, self?.refreshGeneration == generation, self?.pageVisible == true else { return }
+            let state = await PTFeedbackManager.shared.localMaintenanceState()
+            guard !Task.isCancelled, self?.refreshGeneration == generation, self?.pageVisible == true else { return }
+            self?.applyMaintenance(state)
+            await self?.refreshState(generation: generation)
+            if self?.refreshGeneration == generation { self?.refreshTask = nil }
         }
     }
 
@@ -191,6 +224,99 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         return view
     }
 
+    private func maintenanceText(_ simplified: String, _ traditional: String, _ english: String, _ spanish: String) -> String {
+        let language = PTDashboardConfig.selectedLanguageIdentifier
+        if language.hasPrefix("zh-Hant") { return traditional }
+        if language.hasPrefix("zh") { return simplified }
+        if language.hasPrefix("es") { return spanish }
+        return english
+    }
+
+    private func applyMaintenance(_ state: PTFeedbackManager.LocalMaintenanceState) {
+        maintenanceState = state
+        var lines: [String] = []
+        if state.pendingPurgeRequired {
+            lines.append(maintenanceText(
+                "待发送的加密反馈尚未确认清除。提交与上传已暂停，请重试清理。",
+                "待傳送的加密回饋尚未確認清除。提交與上傳已暫停，請重試清理。",
+                "Deletion of pending encrypted feedback is not confirmed. Submission and upload are paused. Retry deletion.",
+                "No se ha confirmado la eliminación de los comentarios cifrados pendientes. El envío está pausado. Reintenta la eliminación."
+            ))
+        }
+        if state.historyPurgeFailed {
+            lines.append(maintenanceText(
+                "本地反馈历史清除失败，记录可能仍然存在。",
+                "本機回饋歷史清除失敗，記錄可能仍然存在。",
+                "Local feedback history could not be cleared. Records may still exist.",
+                "No se pudo borrar el historial local. Es posible que aún existan registros."
+            ))
+        }
+        if maintenanceActionInFlight || state.pendingPurgeInProgress || state.historyPurgeInProgress {
+            lines.append(maintenanceText("正在清理…", "正在清理…", "Deleting…", "Eliminando…"))
+        }
+        maintenanceLabel.text = lines.joined(separator: "\n")
+        maintenanceLabel.isHidden = lines.isEmpty
+        retryPurgeButton.setTitle(maintenanceText("重试清除待发送反馈", "重試清除待傳送回饋", "Retry deleting pending feedback", "Reintentar eliminar comentarios pendientes"), for: .normal)
+        retryHistoryButton.setTitle(maintenanceText("重试清除本地历史", "重試清除本機歷史", "Retry clearing local history", "Reintentar borrar historial local"), for: .normal)
+        retryPurgeButton.isHidden = !state.pendingPurgeRequired
+        retryHistoryButton.isHidden = !state.historyPurgeFailed
+        let busy = maintenanceActionInFlight || state.pendingPurgeInProgress || state.historyPurgeInProgress
+        retryPurgeButton.isEnabled = !busy
+        retryHistoryButton.isEnabled = !busy
+        composeButton.isEnabled = !busy && !state.pendingPurgeRequired
+    }
+
+    private var canPerformMaintenance: Bool {
+        pageVisible && !maintenanceActionInFlight &&
+        navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil
+    }
+
+    private func confirmHistoryRetry() {
+        guard canPerformMaintenance, maintenanceState?.historyPurgeFailed == true else { return }
+        let alert = UIAlertController(
+            title: maintenanceText("清除本地反馈历史", "清除本機回饋歷史", "Clear local feedback history", "Borrar historial local"),
+            message: maintenanceText("这将删除当前本地历史，包括上次失败后新增的记录。不会删除 CloudKit 中已提交的数据。",
+                "這將刪除目前本機歷史，包括上次失敗後新增的記錄。不會刪除 CloudKit 中已提交的資料。",
+                "This removes the current local history, including records added since the failed attempt. It does not delete submitted CloudKit data.",
+                "Se borrará el historial local actual, incluidos los registros añadidos después del fallo. No se borrarán los datos enviados a CloudKit."),
+            preferredStyle: .alert
+        )
+        alert.addAction(UIAlertAction(title: PTFeedbackPresentation.text("button_cancel", fallback: "取消"), style: .cancel))
+        alert.addAction(UIAlertAction(title: maintenanceText("清除", "清除", "Clear", "Borrar"), style: .destructive) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                // UIKit may still be dismissing the confirmation.
+                self?.retryMaintenance(history: true, confirmed: true)
+            }
+        })
+        present(alert, animated: true)
+    }
+
+    private func retryMaintenance(history: Bool, confirmed: Bool = false) {
+        guard pageVisible, !maintenanceActionInFlight,
+              navigationController?.topViewController === self,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              history ? (confirmed && maintenanceState?.historyPurgeFailed == true) : (canPerformMaintenance && maintenanceState?.pendingPurgeRequired == true)
+        else { return }
+        maintenanceActionInFlight = true
+        if let maintenanceState { applyMaintenance(maintenanceState) }
+        Task { @MainActor [weak self] in
+            let manager = PTFeedbackManager.shared
+            if history { await manager.retryFailedLocalHistoryPurge() }
+            else { await manager.retryPendingEncryptedPurge() }
+            let state = await manager.localMaintenanceState()
+            guard let self else { return }
+            self.maintenanceActionInFlight = false
+            guard self.pageVisible else { return }
+            self.refreshGeneration &+= 1
+            self.refreshTask?.cancel()
+            self.refreshTask = nil
+            self.applyMaintenance(state)
+            self.beginRefresh()
+        }
+    }
+
     private func refreshState(generation: UInt64) async {
         let feedbackCount = await PTFeedbackManager.shared.pendingUploadCount()
         let attachmentCount = await PTFeedbackAttachmentManager.shared.pendingCount()
@@ -198,7 +324,9 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         let attachmentConflicts = await PTFeedbackAttachmentManager.shared.conflictCount()
         let conflicts = bodyConflicts + attachmentConflicts
         let recoveryFailures = await PTFeedbackManager.shared.pendingHistoryRecoveryFailureCount()
-        guard !Task.isCancelled, generation == refreshGeneration else { return }
+        let maintenance = await PTFeedbackManager.shared.localMaintenanceState()
+        guard !Task.isCancelled, pageVisible, generation == refreshGeneration else { return }
+        applyMaintenance(maintenance)
         let total = max(0, feedbackCount + attachmentCount - conflicts)
         var lines: [String] = []
         if total > 0 {
