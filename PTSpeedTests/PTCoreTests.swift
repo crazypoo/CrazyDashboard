@@ -170,6 +170,28 @@ final class PTCoreTests: XCTestCase {
         )
     }
 
+    func testHistoryIndexIsVehicleAndDateBoundedAndKeepsOriginalOrder() {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let vehicle = UUID()
+        let other = UUID()
+        let reports = [
+            makeTripReport(start: base.addingTimeInterval(20), vehicleID: vehicle, id: "later"),
+            makeTripReport(start: base, vehicleID: other, id: "other"),
+            makeTripReport(start: base, vehicleID: vehicle, id: "first"),
+            makeTripReport(start: base.addingTimeInterval(10), vehicleID: vehicle, id: "middle"),
+            makeTripReport(start: base, vehicleID: nil, id: "unbound")
+        ]
+        let index = PTTripHistoryIndex(reports: reports)
+        XCTAssertEqual(index.offset(id: "first"), 2)
+        XCTAssertEqual(index.offsets(vehicleID: vehicle), [0, 2, 3])
+        XCTAssertEqual(index.offsets(vehicleID: other), [1])
+        XCTAssertEqual(index.offsets(vehicleID: nil), [4])
+        let range = DateInterval(start: base, end: base.addingTimeInterval(10))
+        XCTAssertEqual(index.offsets(vehicleID: vehicle, in: range), [2, 3])
+        XCTAssertTrue(index.offsets(vehicleID: UUID()).isEmpty)
+        XCTAssertTrue(index.offsets(vehicleID: vehicle, in: DateInterval(start: base.addingTimeInterval(100), duration: 10)).isEmpty)
+    }
+
     func testHistoryMergeHandlesDuplicateIDsAndSingleSourceTombstones() throws {
         let base = Date(timeIntervalSince1970: 1_700_000_000)
         let first = makeTripReport(start: base, id: "same")

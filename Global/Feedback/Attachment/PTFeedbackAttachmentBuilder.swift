@@ -18,6 +18,9 @@ public enum PTFeedbackAttachmentBuilder {
         quality: CGFloat = 0.82
     ) throws -> PTFeedbackAttachmentDraft {
         let size = scaledSize(for: image.size)
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else {
+            throw PTFeedbackError.storageFailure("Invalid screenshot dimensions")
+        }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true

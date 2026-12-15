@@ -226,3 +226,8 @@ Code checkpoint: `72066e79cddec38d2967c17fe18e160feaf50058`. Continuation commit
 
 - 020/063/064: critical mutations before initial history load completes use a synchronous actor read/merge/atomic-local-write transaction. No incomplete startup array overwrites the prior local document or writes to cloud before reconciliation. Old revisions are rejected before transform; decode failure leaves original bytes intact. After an empty initial read, pending mutation is republished. No debounce of critical finish/delete/clear. Added fixture for merge, stale revision and transform failure. Cross-device cloud conflict, corrupt-load policy and crash-injection validation remain open.
 - 091/103: presentation transitions no longer save untouched UI over an unresolved existing draft.
+
+## Continuation batch I
+
+- 062: extracted value-only PTTripHistoryIndex for stable ID, vehicle and binary-search date range lookup. Preserves original report order, nil vehicle isolation and inclusive date boundaries. Index rebuild tied to history mutation. Added deterministic fixture; no JSON/AppGroup/schema changes.
+- 092: reject invalid screenshot dimensions before invoking UIGraphicsImageRenderer.

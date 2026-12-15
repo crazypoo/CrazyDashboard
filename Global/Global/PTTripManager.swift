@@ -195,6 +195,76 @@ nonisolated struct PTTripHistorySnapshot: Sendable {
     let modifiedAt: Date
 }
 
+// In-memory only; indexes carry array offsets rather than copying full trace arrays.
+nonisolated struct PTTripHistoryIndex: Sendable {
+    private struct Entry: Sendable {
+        let offset: Int
+        let date: Date
+    }
+    private struct Bucket: Sendable {
+        let original: [Int]
+        let sorted: [Entry]
+
+        init(_ entries: [Entry]) {
+            original = entries.map(\.offset)
+            sorted = entries.sorted {
+                if $0.date == $1.date { return $0.offset < $1.offset }
+                return $0.date < $1.date
+            }
+        }
+
+        func offsets(in interval: DateInterval?) -> [Int] {
+            guard let interval else { return original }
+            // DateInterval contains both endpoints. Binary-search each boundary
+            // and return matching offsets in their original history order.
+            var low = 0
+            var high = sorted.count
+            while low < high {
+                let mid = low + (high - low) / 2
+                if sorted[mid].date < interval.start { low = mid + 1 }
+                else { high = mid }
+            }
+            let first = low
+            high = sorted.count
+            while low < high {
+                let mid = low + (high - low) / 2
+                if sorted[mid].date <= interval.end { low = mid + 1 }
+                else { high = mid }
+            }
+            return sorted[first..<low].map(\.offset).sorted()
+        }
+    }
+
+    private let byID: [String: Int]
+    private let byVehicle: [UUID: Bucket]
+    private let withoutVehicle: Bucket
+
+    init(reports: [PTTripReport]) {
+        var ids: [String: Int] = [:]
+        var vehicles: [UUID: [Entry]] = [:]
+        var unassigned: [Entry] = []
+        for (offset, report) in reports.enumerated() {
+            if ids[report.id] == nil { ids[report.id] = offset }
+            let entry = Entry(offset: offset, date: report.startTime)
+            if let vehicleID = report.vehicleID {
+                vehicles[vehicleID, default: []].append(entry)
+            } else {
+                unassigned.append(entry)
+            }
+        }
+        byID = ids
+        byVehicle = vehicles.mapValues { Bucket($0) }
+        withoutVehicle = Bucket(unassigned)
+    }
+
+    func offset(id: String) -> Int? { byID[id] }
+
+    func offsets(vehicleID: UUID?, in interval: DateInterval? = nil) -> [Int] {
+        if let vehicleID { return byVehicle[vehicleID]?.offsets(in: interval) ?? [] }
+        return withoutVehicle.offsets(in: interval)
+    }
+}
+
 extension PTTripReport {
     private enum CodingKeys: String, CodingKey {
         case schemaVersion, id, vehicleID, startTime, endTime, durationMinutes, maxSpeedKmh, maxRpm
@@ -289,39 +359,24 @@ public class PTTripManager: NSObject {
     }
 
     // 🚨 升级 3：对外暴露的历史记录数组，你的 UI 将直接读取这个属性！
-    private var historyIndexByID: [String: Int] = [:]
-    private var historyIndicesByVehicle: [UUID: [Int]] = [:]
-    private var historyIndicesWithoutVehicle: [Int] = []
+    private var historyIndex = PTTripHistoryIndex(reports: [])
     public private(set) var tripHistoryRevision: UInt64 = 0
     public private(set) var tripHistory: [PTTripReport] = [] {
         didSet {
-            historyIndexByID.removeAll(keepingCapacity: true)
-            historyIndicesByVehicle.removeAll(keepingCapacity: true)
-            historyIndicesWithoutVehicle.removeAll(keepingCapacity: true)
-            for (index, report) in tripHistory.enumerated() {
-                if historyIndexByID[report.id] == nil { historyIndexByID[report.id] = index }
-                if let vehicleID = report.vehicleID {
-                    historyIndicesByVehicle[vehicleID, default: []].append(index)
-                } else {
-                    historyIndicesWithoutVehicle.append(index)
-                }
-            }
+            historyIndex = PTTripHistoryIndex(reports: tripHistory)
             tripHistoryRevision &+= 1
         }
     }
 
     @nonobjc func historyReport(id: String) -> PTTripReport? {
-        guard let index = historyIndexByID[id], tripHistory.indices.contains(index) else { return nil }
+        guard let index = historyIndex.offset(id: id), tripHistory.indices.contains(index) else { return nil }
         return tripHistory[index]
     }
 
     @nonobjc func historyReports(vehicleID: UUID?, in interval: DateInterval? = nil) -> [PTTripReport] {
-        let indices = vehicleID.map { historyIndicesByVehicle[$0] ?? [] } ?? historyIndicesWithoutVehicle
-        return indices.compactMap { index in
+        historyIndex.offsets(vehicleID: vehicleID, in: interval).compactMap { index in
             guard tripHistory.indices.contains(index) else { return nil }
-            let report = tripHistory[index]
-            guard interval?.contains(report.startTime) ?? true else { return nil }
-            return report
+            return tripHistory[index]
         }
     }
 
