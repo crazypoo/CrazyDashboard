@@ -51,6 +51,46 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     private var latestTripStats: PTLiveTripStats?
     private var latestMotion: PTMotionData?
     private var latestLocationPresentation: (course: Double, altitude: Double)?
+
+    // Immutable presentation-only values. The resolver, source priority,
+    // freshness rules, raw publication and safety callbacks are untouched.
+    private struct DashboardDisplaySnapshot {
+        let speedKmh: Double?
+        let lean: Double?
+        let gForceX: Double?
+        let gForceY: Double?
+        let gForceZ: Double?
+        let pitch: Double?
+        let animatedSpeed: Bool
+
+        init(_ projection: PTDashboardProjection) {
+            speedKmh = projection.speedKmh
+            lean = projection.double(for: .lean)
+            gForceX = projection.double(for: .gForceX)
+            gForceY = projection.double(for: .gForceY)
+            gForceZ = projection.double(for: .gForceZ)
+            pitch = projection.double(for: .pitch)
+            animatedSpeed = projection.snapshot.mode == .live
+        }
+    }
+
+    private struct LeanPresentation: Equatable {
+        let current: Double
+        let leftMax: Double
+        let rightMax: Double
+    }
+
+    private struct GForcePresentation: Equatable {
+        let x: Double
+        let y: Double
+    }
+
+    private var renderedLean: LeanPresentation?
+    private var renderedGForce: GForcePresentation?
+    private var renderedBump: Double?
+    private var renderedPitch: Double?
+    private var renderedPitchLanguage: String?
+    private var renderedGForceBounds: CGSize?
     
     lazy var lightControl: PTIndicatorPanel = {
         let view = PTIndicatorPanel()
@@ -121,6 +161,12 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
             ghostLiveStore.suspendPresentation()
             return
         }
+        // A reattached view must restore from the latest values even when
+        // its detached presentation happened to have the same numbers.
+        renderedLean = nil
+        renderedGForce = nil
+        renderedBump = nil
+        renderedPitch = nil
         if let latestTripStats { tripStatsView.updateStats(with: latestTripStats) }
         if let latestMotion, PTVehicleTelemetryBridge.shared.mode == .live {
             renderMotion(latestMotion)
@@ -168,10 +214,10 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
 
     private func renderMotion(_ motionData: PTMotionData) {
         self.speedometer.updateEnvironment(altitude: nil, pressureKpa: motionData.pressure)
-        self.gForceView.updateGForce(x: motionData.gForceX, y: motionData.gForceY)
-        self.leanAngleGauge.updateLean(current: motionData.roll, leftMax: motionData.maxLeftLean, rightMax: motionData.maxRightLean)
-        self.bumpMeter.updateBump(zForce: motionData.gForceZ)
-        self.pitchGauge.updatePitch(degrees: motionData.pitch)
+        renderGForce(x: motionData.gForceX, y: motionData.gForceY)
+        renderLean(current: motionData.roll, leftMax: motionData.maxLeftLean, rightMax: motionData.maxRightLean)
+        renderBump(motionData.gForceZ)
+        renderPitch(motionData.pitch)
  
     }
         
@@ -202,11 +248,12 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     }
 
     private func applyUnifiedTelemetry(_ projection: PTDashboardProjection) {
-        if let speed = projection.speedKmh {
+        let display = DashboardDisplaySnapshot(projection)
+        if let speed = display.speedKmh {
             lastUnifiedSpeedKmh = speed
             speedometer.updateSpeed(
                 CGFloat(PTDashboardConfig.shared.appShowMileage(speed)),
-                animated: projection.snapshot.mode == .live
+                animated: display.animatedSpeed
             )
         } else if lastUnifiedSpeedKmh != nil {
             // EN: Remove an expired speed instead of leaving the last source on screen.
@@ -215,23 +262,51 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
             lastUnifiedSpeedKmh = nil
             speedometer.updateSpeed(0, animated: false)
         }
-        if let lean = projection.double(for: .lean) {
-            leanAngleGauge.updateLean(
-                current: lean,
-                leftMax: lean < 0 ? abs(lean) : 0,
-                rightMax: lean > 0 ? lean : 0
-            )
+        if let lean = display.lean {
+            renderLean(current: lean, leftMax: lean < 0 ? abs(lean) : 0, rightMax: lean > 0 ? lean : 0)
         }
-        if let gForceX = projection.double(for: .gForceX),
-           let gForceY = projection.double(for: .gForceY) {
-            gForceView.updateGForce(x: gForceX, y: gForceY)
+        if let gForceX = display.gForceX, let gForceY = display.gForceY {
+            renderGForce(x: gForceX, y: gForceY)
         }
-        if let gForceZ = projection.double(for: .gForceZ) {
-            bumpMeter.updateBump(zForce: gForceZ)
-        }
-        if let pitch = projection.double(for: .pitch) {
-            pitchGauge.updatePitch(degrees: pitch)
-        }
+        if let gForceZ = display.gForceZ { renderBump(gForceZ) }
+        if let pitch = display.pitch { renderPitch(pitch) }
+    }
+
+    // Both live motion and resolved/replayed data touch the same views. Cache
+    // the last actual presentation, not separate last inputs from each path.
+    private func renderLean(current: Double, leftMax: Double, rightMax: Double) {
+        guard [current, leftMax, rightMax].allSatisfy({
+            $0.isFinite && $0 > Double(Int.min) && $0 < Double(Int.max)
+        }) else { return }
+        let value = LeanPresentation(current: current, leftMax: leftMax, rightMax: rightMax)
+        guard renderedLean != value else { return }
+        renderedLean = value
+        leanAngleGauge.updateLean(current: current, leftMax: leftMax, rightMax: rightMax)
+    }
+
+    private func renderGForce(x: Double, y: Double) {
+        guard x.isFinite, y.isFinite else { return }
+        let value = GForcePresentation(x: x, y: y)
+        let size = gForceView.bounds.size
+        guard renderedGForce != value || renderedGForceBounds != size else { return }
+        renderedGForce = value
+        renderedGForceBounds = size
+        gForceView.updateGForce(x: x, y: y)
+    }
+
+    private func renderBump(_ value: Double) {
+        guard value.isFinite, renderedBump != value else { return }
+        renderedBump = value
+        bumpMeter.updateBump(zForce: value)
+    }
+
+    private func renderPitch(_ value: Double) {
+        guard value.isFinite, value > Double(Int.min), value < Double(Int.max) else { return }
+        let language = PTDashboardConfig.selectedLanguageIdentifier
+        guard renderedPitch != value || renderedPitchLanguage != language else { return }
+        renderedPitch = value
+        renderedPitchLanguage = language
+        pitchGauge.updatePitch(degrees: value)
     }
 
     // MARK: - UI 排版
