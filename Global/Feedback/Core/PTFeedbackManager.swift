@@ -360,6 +360,36 @@ public actor PTFeedbackManager {
         isFeedbackEnabled() && !purgingPendingData && !purgingLocalHistory && consentGeneration == generation
     }
 
+    // A retry button is not a new deletion request. Another scene may
+    // already have completed the original purge before the tap arrives.
+    public func retryPendingEncryptedPurge() async {
+        guard pendingEncryptedPurgeRequired(), !purgingPendingData else { return }
+        await purgePendingEncryptedFeedback()
+    }
+
+    public func retryFailedLocalHistoryPurge() async {
+        guard localHistoryPurgeFailed, !purgingLocalHistory else { return }
+        await purgeLocalFeedbackHistory()
+    }
+
+    public struct LocalMaintenanceState: Sendable {
+        public let submissionEnabled: Bool
+        public let pendingPurgeRequired: Bool
+        public let pendingPurgeInProgress: Bool
+        public let historyPurgeFailed: Bool
+        public let historyPurgeInProgress: Bool
+    }
+
+    public func localMaintenanceState() -> LocalMaintenanceState {
+        LocalMaintenanceState(
+            submissionEnabled: isFeedbackEnabled() && !purgingPendingData && !purgingLocalHistory,
+            pendingPurgeRequired: pendingEncryptedPurgeRequired(),
+            pendingPurgeInProgress: purgingPendingData,
+            historyPurgeFailed: localHistoryPurgeFailed,
+            historyPurgeInProgress: purgingLocalHistory
+        )
+    }
+
     public func pendingEncryptedPurgeRequired() -> Bool {
         PTLocalAppFlags.feedbackPendingPurge.isEnabled(in: defaults)
     }
