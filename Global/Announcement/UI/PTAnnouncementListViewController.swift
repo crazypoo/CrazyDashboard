@@ -168,6 +168,9 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
     }
 
     private func apply(_ input: [PTAnnouncement]) {
+        let metrics = PTOrdinaryPerformanceMetrics.shared
+        let token = metrics.begin(.announcementList)
+        defer { metrics.end(token) }
         var seen = Set<String>()
         let next = input.filter { seen.insert($0.id).inserted }
         let language = PTDashboardConfig.selectedLanguageIdentifier
