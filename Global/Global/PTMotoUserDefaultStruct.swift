@@ -84,6 +84,8 @@ nonisolated enum PTLocalAppFlags {
     static let localPerformanceMetrics = PTLocalAppFlag("CrazyDashboard.Performance.LocalMetricsEnabled", defaultValue: false)
     // Preserve the existing feedback setting's historical default, not a new grant.
     static let feedbackSubmission = PTLocalAppFlag("CrazyDashboard.Feedback.Consent", defaultValue: true)
+    // A requested but unconfirmed deletion must survive process restart.
+    static let feedbackPendingPurge = PTLocalAppFlag("CrazyDashboard.Feedback.PendingPurgeRequired", defaultValue: false)
 }
 
 // A typed local presentation preference that preserves the historical native
