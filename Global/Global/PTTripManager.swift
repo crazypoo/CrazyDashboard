@@ -17,7 +17,7 @@ public struct PTTripOffRoadEvent: Codable, Sendable {
     public let info: String
 }
 
-public struct PTLiveTripStats {
+public nonisolated struct PTLiveTripStats: Sendable {
     public let runTime: TimeInterval       // 运行时长 (秒)
     public let idleTime: TimeInterval      // 怠速时长 (秒)
     public let distanceKm: Double          // 当前行驶里程 (km)
@@ -193,6 +193,150 @@ nonisolated struct PTTripHistorySnapshot: Sendable {
     let deletedTripIDs: [String: Date]
     let clearedAt: Date?
     let modifiedAt: Date
+}
+
+// Pure history codec and repository boundary, separate from the manager's
+// vehicle callbacks and recording lifecycle. The existing actor remains the
+// sole local/cloud file writer and all legacy JSON field names are preserved.
+private nonisolated enum PTTripHistoryRepositoryError: LocalizedError {
+    case unsupportedSchemaVersion(Int)
+
+    var errorDescription: String? {
+        switch self {
+        case .unsupportedSchemaVersion(let version): return "Unsupported trip history schema: \(version)"
+        }
+    }
+}
+
+private nonisolated enum PTTripHistoryRepository {
+    /// EN: Decode history off the main thread and keep legacy array files readable.
+    /// ES: Decodifica el historial fuera del hilo principal y conserva la lectura de archivos heredados en forma de array.
+    /// 中文：在后台解码历史记录，并继续兼容旧版数组格式文件。
+    nonisolated static func decodeHistory(_ data: Data) throws -> PTTripHistorySnapshot {
+        let decoder = JSONDecoder()
+        decoder.nonConformingFloatDecodingStrategy = .convertFromString(
+            positiveInfinity: "INF",
+            negativeInfinity: "-INF",
+            nan: "NaN"
+        )
+
+        if let document = try? decoder.decode(PTTripHistoryDocument.self, from: data) {
+            // Unknown future formats must not be treated as corruption or
+            // silently rewritten as schema v3 by an older app.
+            guard (1...3).contains(document.schemaVersion) else {
+                throw PTTripHistoryRepositoryError.unsupportedSchemaVersion(document.schemaVersion)
+            }
+            return PTTripHistorySnapshot(
+                trips: document.trips,
+                deletedTripIDs: document.deletedTripIDs,
+                clearedAt: document.clearedAt,
+                modifiedAt: document.modifiedAt
+            )
+        }
+        return PTTripHistorySnapshot(
+            trips: try decoder.decode([PTTripReport].self, from: data),
+            deletedTripIDs: [:],
+            clearedAt: nil,
+            modifiedAt: Date()
+        )
+    }
+
+    // EN: Merge local and cloud snapshots by stable ID, keeping the newer copy and honoring tombstones.
+    // ES: Fusiona instantáneas locales y de nube por ID estable, conserva la copia más nueva y respeta las lápidas.
+    // 中文：按稳定 ID 合并本地和云端快照，保留较新副本并尊重删除墓碑。
+    nonisolated static func mergeHistory(
+        local: PTTripHistorySnapshot?,
+        remote: PTTripHistorySnapshot?
+    ) -> PTTripHistorySnapshot? {
+        let sources = [local, remote].compactMap { $0 }
+        guard !sources.isEmpty else { return nil }
+
+        // A malformed legacy snapshot may repeat an ID. Do not trap in
+        // Dictionary(uniqueKeysWithValues:); keep the newest end time, local first on ties.
+        var tripsByID: [String: PTTripReport] = [:]
+        var deletedTripIDs: [String: Date] = [:]
+        var clearedAt: Date?
+        var modifiedAt = Date.distantPast
+        for source in sources {
+            for trip in source.trips {
+                if let previous = tripsByID[trip.id], previous.endTime >= trip.endTime { continue }
+                tripsByID[trip.id] = trip
+            }
+            for (id, date) in source.deletedTripIDs where date > (deletedTripIDs[id] ?? .distantPast) {
+                deletedTripIDs[id] = date
+            }
+            clearedAt = maxDate(clearedAt, source.clearedAt)
+            modifiedAt = max(modifiedAt, source.modifiedAt)
+        }
+        let visibleTrips = tripsByID.values.filter { trip in
+            guard let deletedAt = deletedTripIDs[trip.id] else {
+                return clearedAt.map { $0 < trip.endTime } ?? true
+            }
+            return deletedAt < trip.endTime && (clearedAt.map { $0 < trip.endTime } ?? true)
+        }
+        return PTTripHistorySnapshot(
+            trips: visibleTrips.sorted {
+                if $0.startTime == $1.startTime { return $0.id < $1.id }
+                return $0.startTime > $1.startTime
+            },
+            deletedTripIDs: deletedTripIDs,
+            clearedAt: clearedAt,
+            modifiedAt: modifiedAt
+        )
+    }
+
+    nonisolated private static func maxDate(_ lhs: Date?, _ rhs: Date?) -> Date? {
+        switch (lhs, rhs) {
+        case let (lhs?, rhs?): return max(lhs, rhs)
+        case let (value?, nil), let (nil, value?): return value
+        case (nil, nil): return nil
+        }
+    }
+
+    nonisolated static func encodeHistory(_ snapshot: PTTripHistorySnapshot) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        encoder.nonConformingFloatEncodingStrategy = .convertToString(
+            positiveInfinity: "INF", negativeInfinity: "-INF", nan: "NaN"
+        )
+        return try encoder.encode(PTTripHistoryDocument(
+            schemaVersion: 3, trips: snapshot.trips, deletedTripIDs: snapshot.deletedTripIDs,
+            clearedAt: snapshot.clearedAt, modifiedAt: snapshot.modifiedAt
+        ))
+    }
+
+
+    static func commitLocal(_ snapshot: PTTripHistorySnapshot, fileName: String,
+                            revision: Int64, preserveCorruptInput: Bool) async throws -> PTDataPersistenceWriteResult {
+        try await PTDataPersistenceActor.shared.mergeAndWriteLocalData(
+            fileName: fileName, revision: revision, preserveCorruptInput: preserveCorruptInput
+        ) { previousData in
+            let previous = try previousData.map { try decodeHistory($0) }
+            let merged = mergeHistory(local: snapshot, remote: previous) ?? snapshot
+            return try encodeHistory(merged)
+        }
+    }
+
+    static func reconcileCloud(fileName: String, revision: Int64) async throws
+        -> (result: PTDataPersistenceWriteResult, mergedData: Data?) {
+        try await PTDataPersistenceActor.shared.reconcileCloudRevision(fileName: fileName, revision: revision) { local, remote in
+            let current = try decodeHistory(local)
+            guard let remote else { return local }
+            let cloud = try decodeHistory(remote)
+            return try encodeHistory(mergeHistory(local: current, remote: cloud) ?? current)
+        }
+    }
+}
+
+private nonisolated enum PTTripPresentationStatistics {
+    static func averageSpeed(distanceKm: Double, durationSeconds: TimeInterval) -> Double {
+        let durationHours = durationSeconds / 3600.0
+        return durationHours > 0 ? distanceKm / durationHours : 0.0
+    }
+
+    static func minimumSpeed(_ recordedMinimum: Double) -> Double {
+        recordedMinimum == 999.0 ? 0.0 : recordedMinimum
+    }
 }
 
 // In-memory only; indexes carry array offsets rather than copying full trace arrays.
@@ -503,8 +647,7 @@ public class PTTripManager: NSObject {
         
         let runTime = Date().timeIntervalSince(start)
         let distance = currentDistanceKm
-        let durationHours = runTime / 3600.0
-        let avgSpeed = durationHours > 0 ? (distance / durationHours) : 0.0
+        let avgSpeed = PTTripPresentationStatistics.averageSpeed(distanceKm: distance, durationSeconds: runTime)
         
         let stats = PTLiveTripStats(
             runTime: runTime,
@@ -512,7 +655,7 @@ public class PTTripManager: NSObject {
             distanceKm: distance,
             avgSpeedKmh: avgSpeed,
             maxSpeedKmh: maxSpeed,
-            minSpeedKmh: minSpeed == 999.0 ? 0.0 : minSpeed,
+            minSpeedKmh: PTTripPresentationStatistics.minimumSpeed(minSpeed),
             best0To100Time: best0To100Time,
             currentSlipRatio: currentLiveSlipRatio,
             tractionLevelName: currentTractionLevelName
@@ -534,83 +677,13 @@ public class PTTripManager: NSObject {
         case failed(String)
     }
 
-    /// EN: Decode history off the main thread and keep legacy array files readable.
-    /// ES: Decodifica el historial fuera del hilo principal y conserva la lectura de archivos heredados en forma de array.
-    /// 中文：在后台解码历史记录，并继续兼容旧版数组格式文件。
+    // Preserve the established fixture/API entry points.
     nonisolated static func decodeHistory(_ data: Data) throws -> PTTripHistorySnapshot {
-        let decoder = JSONDecoder()
-        decoder.nonConformingFloatDecodingStrategy = .convertFromString(
-            positiveInfinity: "INF",
-            negativeInfinity: "-INF",
-            nan: "NaN"
-        )
-
-        if let document = try? decoder.decode(PTTripHistoryDocument.self, from: data) {
-            return PTTripHistorySnapshot(
-                trips: document.trips,
-                deletedTripIDs: document.deletedTripIDs,
-                clearedAt: document.clearedAt,
-                modifiedAt: document.modifiedAt
-            )
-        }
-        return PTTripHistorySnapshot(
-            trips: try decoder.decode([PTTripReport].self, from: data),
-            deletedTripIDs: [:],
-            clearedAt: nil,
-            modifiedAt: Date()
-        )
+        try PTTripHistoryRepository.decodeHistory(data)
     }
 
-    // EN: Merge local and cloud snapshots by stable ID, keeping the newer copy and honoring tombstones.
-    // ES: Fusiona instantáneas locales y de nube por ID estable, conserva la copia más nueva y respeta las lápidas.
-    // 中文：按稳定 ID 合并本地和云端快照，保留较新副本并尊重删除墓碑。
-    nonisolated static func mergeHistory(
-        local: PTTripHistorySnapshot?,
-        remote: PTTripHistorySnapshot?
-    ) -> PTTripHistorySnapshot? {
-        let sources = [local, remote].compactMap { $0 }
-        guard !sources.isEmpty else { return nil }
-
-        // A malformed legacy snapshot may repeat an ID. Do not trap in
-        // Dictionary(uniqueKeysWithValues:); keep the newest end time, local first on ties.
-        var tripsByID: [String: PTTripReport] = [:]
-        var deletedTripIDs: [String: Date] = [:]
-        var clearedAt: Date?
-        var modifiedAt = Date.distantPast
-        for source in sources {
-            for trip in source.trips {
-                if let previous = tripsByID[trip.id], previous.endTime >= trip.endTime { continue }
-                tripsByID[trip.id] = trip
-            }
-            for (id, date) in source.deletedTripIDs where date > (deletedTripIDs[id] ?? .distantPast) {
-                deletedTripIDs[id] = date
-            }
-            clearedAt = maxDate(clearedAt, source.clearedAt)
-            modifiedAt = max(modifiedAt, source.modifiedAt)
-        }
-        let visibleTrips = tripsByID.values.filter { trip in
-            guard let deletedAt = deletedTripIDs[trip.id] else {
-                return clearedAt.map { $0 < trip.endTime } ?? true
-            }
-            return deletedAt < trip.endTime && (clearedAt.map { $0 < trip.endTime } ?? true)
-        }
-        return PTTripHistorySnapshot(
-            trips: visibleTrips.sorted {
-                if $0.startTime == $1.startTime { return $0.id < $1.id }
-                return $0.startTime > $1.startTime
-            },
-            deletedTripIDs: deletedTripIDs,
-            clearedAt: clearedAt,
-            modifiedAt: modifiedAt
-        )
-    }
-
-    nonisolated private static func maxDate(_ lhs: Date?, _ rhs: Date?) -> Date? {
-        switch (lhs, rhs) {
-        case let (lhs?, rhs?): return max(lhs, rhs)
-        case let (value?, nil), let (nil, value?): return value
-        case (nil, nil): return nil
-        }
+    nonisolated static func mergeHistory(local: PTTripHistorySnapshot?, remote: PTTripHistorySnapshot?) -> PTTripHistorySnapshot? {
+        PTTripHistoryRepository.mergeHistory(local: local, remote: remote)
     }
 
     /// EN: Loading is asynchronous so first launch never performs large disk or cloud I/O on the UI thread.
@@ -778,18 +851,6 @@ public class PTTripManager: NSObject {
     /// EN: Encode and persist a snapshot in a utility task; the actor serializes writes and rejects stale snapshots.
     /// ES: Codifica y guarda una instantánea en una tarea de utilidad; el actor serializa las escrituras y rechaza instantáneas obsoletas.
     /// 中文：在后台任务编码并保存快照，由 actor 串行写入并拒绝过期快照。
-    nonisolated private static func encodeHistory(_ snapshot: PTTripHistorySnapshot) throws -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        encoder.nonConformingFloatEncodingStrategy = .convertToString(
-            positiveInfinity: "INF", negativeInfinity: "-INF", nan: "NaN"
-        )
-        return try encoder.encode(PTTripHistoryDocument(
-            schemaVersion: 3, trips: snapshot.trips, deletedTripIDs: snapshot.deletedTripIDs,
-            clearedAt: snapshot.clearedAt, modifiedAt: snapshot.modifiedAt
-        ))
-    }
-
     private func saveHistory() {
         markHistoryMutation()
         historyWriteRevision &+= 1
@@ -803,13 +864,10 @@ public class PTTripManager: NSObject {
             do {
                 // Every user mutation commits locally immediately. Merge the
                 // on-disk version first so unseen records and tombstones survive.
-                let localResult = try await PTDataPersistenceActor.shared.mergeAndWriteLocalData(
-                    fileName: fileName, revision: revision, preserveCorruptInput: !isInitialLoad
-                ) { previousData in
-                    let previous = try previousData.map { try Self.decodeHistory($0) }
-                    let merged = Self.mergeHistory(local: snapshot, remote: previous) ?? snapshot
-                    return try Self.encodeHistory(merged)
-                }
+                let localResult = try await PTTripHistoryRepository.commitLocal(
+                    snapshot, fileName: fileName, revision: revision,
+                    preserveCorruptInput: !isInitialLoad
+                )
                 guard !localResult.didSkipStaleWrite else { return }
                 await MainActor.run { [weak self] in
                     guard let self, self.historyWriteRevision == revision else { return }
@@ -854,14 +912,7 @@ public class PTTripManager: NSObject {
                 guard historyWriteRevision == revision, !Task.isCancelled else { return }
                 if attempt > 0 { try await Task.sleep(for: .seconds(2)) }
                 guard historyWriteRevision == revision, !Task.isCancelled else { return }
-                let reconciled = try await PTDataPersistenceActor.shared.reconcileCloudRevision(
-                    fileName: fileName, revision: revision
-                ) { local, remote in
-                    let current = try Self.decodeHistory(local)
-                    guard let remote else { return local }
-                    let cloud = try Self.decodeHistory(remote)
-                    return try Self.encodeHistory(Self.mergeHistory(local: current, remote: cloud) ?? current)
-                }
+                let reconciled = try await PTTripHistoryRepository.reconcileCloud(fileName: fileName, revision: revision)
                 guard !reconciled.result.didSkipStaleWrite, historyWriteRevision == revision else { return }
                 let merged: PTTripHistorySnapshot?
                 if let data = reconciled.mergedData {
@@ -1048,8 +1099,7 @@ public class PTTripManager: NSObject {
         
         let finalDistance = currentDistanceKm
         
-        let durationHours = durationSec / 3600.0
-        let hardwareAvgSpeed = durationHours > 0 ? (finalDistance / durationHours) : 0.0
+        let hardwareAvgSpeed = PTTripPresentationStatistics.averageSpeed(distanceKm: finalDistance, durationSeconds: durationSec)
         
         guard durationMin > 0 || finalDistance > 0.1 else {
             PTNSLogConsole("⚠️ [行程记录] 本次连接时间过短或未产生位移，已忽略。")
@@ -1113,7 +1163,7 @@ public class PTTripManager: NSObject {
             best0To100Time: best0To100Time,
             gpsAvgSpeedKmh: hardwareAvgSpeed, // 虽然参数名还叫 gpsAvgSpeedKmh，但它现在是更准的表显平均速度
             gpsMaxSpeedKmh: maxSpeed,         // 保持一致
-            gpsMinSpeedKmh: minSpeed == 999.0 ? 0.0 : minSpeed,
+            gpsMinSpeedKmh: PTTripPresentationStatistics.minimumSpeed(minSpeed),
             
             gpxFileName: generatedFileName,
             
@@ -1136,26 +1186,8 @@ public class PTTripManager: NSObject {
         NotificationCenter.default.post(name: MotorcycleTripReportGenerated, object: report)
         
         if let fileName = generatedFileName {
-            // EN: Persist GPX off the main thread before asking the map SDK to render its snapshot.
-            // ES: Guarda el GPX fuera del hilo principal antes de pedir al SDK del mapa la instantánea.
-            // 中文：先在后台完成 GPX 持久化，再请求地图 SDK 生成缩略图。
-            Task { [routePointsForExport, coordinatesForSnapshot, reviewEvents] in
-                do {
-                    _ = try await PTGPXRecorder.shared.exportGPXAsync(
-                        from: routePointsForExport,
-                        fileName: fileName
-                    )
-                    await MainActor.run {
-                        PTRouteSnapshotManager.shared.generateAndSaveSnapshot(
-                            coordinates: coordinatesForSnapshot,
-                            gpxFileName: fileName,
-                            reviewEvents: reviewEvents
-                        )
-                    }
-                } catch {
-                    PTNSLogConsole("❌ [行程报告] GPX 保存失败 [\(fileName)]: \(error.localizedDescription)")
-                }
-            }
+            exportCompletedRoute(fileName: fileName, routePointsForExport: routePointsForExport,
+                                 coordinatesForSnapshot: coordinatesForSnapshot, reviewEvents: reviewEvents)
         }
 
         // EN: Persist local event clips after the ride report is built; no telemetry transport is added.
@@ -1191,6 +1223,30 @@ public class PTTripManager: NSObject {
         }
 
         PTNSLogConsole("🏁 [行程报告生成] 已提交持久化，当前共保存 \(tripHistory.count) 条记录。")
+    }
+
+    private func exportCompletedRoute(fileName: String, routePointsForExport: [PTRoutePoint],
+                                      coordinatesForSnapshot: [CLLocationCoordinate2D], reviewEvents: [PTRideReviewEvent]) {
+        // EN: Persist GPX off the main thread before asking the map SDK to render its snapshot.
+        // ES: Guarda el GPX fuera del hilo principal antes de pedir al SDK del mapa la instantánea.
+        // 中文：先在后台完成 GPX 持久化，再请求地图 SDK 生成缩略图。
+        Task { [routePointsForExport, coordinatesForSnapshot, reviewEvents] in
+            do {
+                _ = try await PTGPXRecorder.shared.exportGPXAsync(
+                    from: routePointsForExport,
+                    fileName: fileName
+                )
+                await MainActor.run {
+                    PTRouteSnapshotManager.shared.generateAndSaveSnapshot(
+                        coordinates: coordinatesForSnapshot,
+                        gpxFileName: fileName,
+                        reviewEvents: reviewEvents
+                    )
+                }
+            } catch {
+                PTNSLogConsole("❌ [行程报告] GPX 保存失败 [\(fileName)]: \(error.localizedDescription)")
+            }
+        }
     }
 
     public var isRecordingRide: Bool {
