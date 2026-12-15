@@ -29,9 +29,12 @@ public actor PTFeedbackStatusStore {
 
     public func upsert(_ record: PTFeedbackLocalRecord) throws {
         var values = try load()
+        // Retried submission must not reset a previously delivered developer
+        // response, status revision or original local submission identity.
+        guard values[record.feedbackID] == nil else { return }
         values[record.feedbackID] = record
-        cache = values
         try persist(values)
+        cache = values
     }
 
     public func records() throws -> [PTFeedbackLocalRecord] {
@@ -98,8 +101,8 @@ public actor PTFeedbackStatusStore {
             }
         }
 
-        cache = values
         try persist(values)
+        cache = values
         return changes
     }
 
@@ -118,7 +121,12 @@ public actor PTFeedbackStatusStore {
         do {
             let data = try Data(contentsOf: fileURL)
             let records = try JSONDecoder().decode([PTFeedbackLocalRecord].self, from: data)
-            let values = Dictionary(uniqueKeysWithValues: records.map { ($0.feedbackID, $0) })
+            var values: [UUID: PTFeedbackLocalRecord] = [:]
+            for record in records {
+                if let old = values[record.feedbackID],
+                   old.statusRevision >= record.statusRevision { continue }
+                values[record.feedbackID] = record
+            }
             cache = values
             return values
         } catch {

@@ -15,6 +15,7 @@ public actor PTFeedbackAttachmentManager {
     private var flushRequestedWhileBusy = false
     private var consentGeneration: UInt64 = 0
     private var purgingPendingData = false
+    private var activeAttachmentIDs = Set<UUID>()
 
     private init() {}
 
@@ -31,6 +32,8 @@ public actor PTFeedbackAttachmentManager {
         let generation = consentGeneration
         for draft in drafts.prefix(3) {
             guard !Task.isCancelled, canContinueUpload(generation: generation) else { break }
+            guard activeAttachmentIDs.insert(draft.attachmentID).inserted else { continue }
+            defer { activeAttachmentIDs.remove(draft.attachmentID) }
             do {
                 let envelope = try PTFeedbackAttachmentEncryptor.encrypt(
                     draft,

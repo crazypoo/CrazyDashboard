@@ -22,6 +22,8 @@ public actor PTFeedbackManager {
     private var uploadRequestedWhileBusy = false
     private var consentGeneration: UInt64 = 0
     private var purgingPendingData = false
+    private var activeSubmissions = Set<UUID>()
+    private var localHistoryGeneration: UInt64 = 0
 
     public init(
         queue: PTFeedbackUploadQueue = .shared,
@@ -95,6 +97,13 @@ public actor PTFeedbackManager {
             )
         }
 
+        guard activeSubmissions.insert(draft.feedbackID).inserted else {
+            throw PTFeedbackError.storageFailure("Feedback submission already in progress.")
+        }
+        defer { activeSubmissions.remove(draft.feedbackID) }
+        let generation = consentGeneration
+        let historyGeneration = localHistoryGeneration
+        try Task.checkCancellation()
         let payload = try PTFeedbackPrivacySanitizer.sanitize(
             draft: draft,
             context: context,
@@ -116,6 +125,10 @@ public actor PTFeedbackManager {
         }
 
         try await queue.enqueue(envelope)
+        // If consent changed while queueing, retain or purge the ciphertext
+        // according to the explicit purge operation, but never start upload.
+        guard canContinueUpload(generation: generation), !Task.isCancelled,
+              localHistoryGeneration == historyGeneration else { throw CancellationError() }
 
         let preview = String(
             payload.body.prefix(160)
@@ -131,6 +144,8 @@ public actor PTFeedbackManager {
             )
         )
 
+        guard canContinueUpload(generation: generation), !Task.isCancelled,
+              localHistoryGeneration == historyGeneration else { throw CancellationError() }
         var uploadedImmediately = false
 
         if configuration.autoFlushAfterSubmit {
@@ -290,6 +305,7 @@ public actor PTFeedbackManager {
     }
 
     public func purgeLocalFeedbackHistory() async {
+        localHistoryGeneration &+= 1
         await statusStore.removeAll()
     }
 }
