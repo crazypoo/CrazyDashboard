@@ -483,8 +483,17 @@ public class PTRouteSnapshotManager: NSObject, MAMapViewDelegate {
         let coordinates: [CLLocationCoordinate2D]
         let gpxFileName: String
         let reviewEvents: [PTRideReviewEvent]
-        var completions: [(URL?) -> Void]
+        var completions: [Waiter]
+        var retainForCompletedRide: Bool
+
+        var hasDemand: Bool { retainForCompletedRide || !completions.isEmpty }
     }
+
+    private struct Waiter {
+        let token: UUID?
+        let callback: (URL?) -> Void
+    }
+
     private var tempMapView: MAMapView?
     private var active: Request?
     private var pending: [Request] = []
@@ -494,28 +503,69 @@ public class PTRouteSnapshotManager: NSObject, MAMapViewDelegate {
     private let maximumWaitersPerRequest = 8
 
     public func generateAndSaveSnapshot(coordinates: [CLLocationCoordinate2D], gpxFileName: String, reviewEvents: [PTRideReviewEvent] = [], completion: ((URL?) -> Void)? = nil) {
+        enqueueSnapshot(coordinates: coordinates, gpxFileName: gpxFileName, reviewEvents: reviewEvents,
+                        token: nil, completion: completion)
+    }
+
+    // History cells own only their waiter. A completed-ride export or another
+    // visible cell sharing the request keeps its own demand.
+    @nonobjc public func generateCancellableSnapshot(
+        coordinates: [CLLocationCoordinate2D], gpxFileName: String,
+        reviewEvents: [PTRideReviewEvent], token: UUID, completion: @escaping (URL?) -> Void
+    ) {
+        enqueueSnapshot(coordinates: coordinates, gpxFileName: gpxFileName, reviewEvents: reviewEvents,
+                        token: token, completion: completion)
+    }
+
+    private func enqueueSnapshot(coordinates: [CLLocationCoordinate2D], gpxFileName: String,
+                                 reviewEvents: [PTRideReviewEvent], token: UUID?, completion: ((URL?) -> Void)?) {
         DispatchQueue.main.async { [weak self] in
             guard let self, coordinates.count > 1 else { completion?(nil); return }
+            let waiter = completion.map { Waiter(token: token, callback: $0) }
+            let retain = token == nil
             if self.active?.gpxFileName == gpxFileName {
-                if let completion {
+                if retain { self.active?.retainForCompletedRide = true }
+                if let waiter {
                     if (self.active?.completions.count ?? 0) < self.maximumWaitersPerRequest {
-                        self.active?.completions.append(completion)
-                    } else { completion(nil) }
+                        self.active?.completions.append(waiter)
+                    } else { waiter.callback(nil) }
                 }
                 return
             }
             if let index = self.pending.firstIndex(where: { $0.gpxFileName == gpxFileName }) {
-                if let completion {
+                if retain { self.pending[index].retainForCompletedRide = true }
+                if let waiter {
                     if self.pending[index].completions.count < self.maximumWaitersPerRequest {
-                        self.pending[index].completions.append(completion)
-                    } else { completion(nil) }
+                        self.pending[index].completions.append(waiter)
+                    } else { waiter.callback(nil) }
                 }
                 return
             }
             guard self.pending.count < self.maximumPending else { completion?(nil); return }
             self.pending.append(Request(coordinates: coordinates, gpxFileName: gpxFileName,
-                                        reviewEvents: reviewEvents, completions: completion.map { [$0] } ?? []))
+                                        reviewEvents: reviewEvents, completions: waiter.map { [$0] } ?? [],
+                                        retainForCompletedRide: retain))
             self.startNext()
+        }
+    }
+
+    @nonobjc public func cancelSnapshotRequest(_ token: UUID) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            var cancelled: [Waiter] = []
+            if let waiters = self.active?.completions.filter({ $0.token == token }) {
+                cancelled.append(contentsOf: waiters)
+                self.active?.completions.removeAll { $0.token == token }
+            }
+            for index in self.pending.indices {
+                cancelled.append(contentsOf: self.pending[index].completions.filter { $0.token == token })
+                self.pending[index].completions.removeAll { $0.token == token }
+            }
+            self.pending.removeAll { !$0.hasDemand }
+            // AMap has no verified cancellation contract for takeSnapshot.
+            // Keep the single active SDK slot until its callback/timeout;
+            // with no waiters, skip the subsequent encoding and write.
+            cancelled.forEach { $0.callback(nil) }
         }
     }
 
@@ -527,7 +577,7 @@ public class PTRouteSnapshotManager: NSObject, MAMapViewDelegate {
         guard active == nil, !pending.isEmpty else { return }
         let request = pending.removeFirst()
         active = request
-        guard stillHasReport(request) else { finish(request.id, url: nil); return }
+        guard request.hasDemand, stillHasReport(request) else { finish(request.id, url: nil); return }
         let mapView = MAMapView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
         mapView.delegate = self
         mapView.isZoomEnabled = false
@@ -561,7 +611,7 @@ public class PTRouteSnapshotManager: NSObject, MAMapViewDelegate {
                 self.snapshotTimeout = nil
                 self.tempMapView?.delegate = nil
                 self.tempMapView = nil
-                guard state == 1, let image, self.stillHasReport(request) else {
+                guard state == 1, let image, self.active?.hasDemand == true, self.stillHasReport(request) else {
                     self.finish(id, url: nil)
                     return
                 }
@@ -573,7 +623,7 @@ public class PTRouteSnapshotManager: NSObject, MAMapViewDelegate {
                         encoder.cancel()
                     }
                     guard let self, self.active?.id == id else { return }
-                    guard !Task.isCancelled, let data, self.stillHasReport(request) else {
+                    guard !Task.isCancelled, let data, self.active?.hasDemand == true, self.stillHasReport(request) else {
                         self.finish(id, url: nil)
                         return
                     }
@@ -611,7 +661,7 @@ public class PTRouteSnapshotManager: NSObject, MAMapViewDelegate {
         tempMapView?.delegate = nil
         tempMapView = nil
         active = nil
-        request.completions.forEach { $0(url) }
+        request.completions.forEach { $0.callback(url) }
         startNext()
     }
 

@@ -154,7 +154,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             guard let cell = cell as? PTTripDataCell else { return }
             cell.suspendPresentation()
             guard let reportID = cell.cellModel?.id else { return }
-            self?.pendingThumbnails.removeAll { $0.reportID == reportID }
+            self?.cancelHistoryThumbnails(for: reportID)
         }
         // EN: Open the stable report snapshot when the summary card is selected.
         // ES: Abre la instantánea estable del informe al seleccionar la tarjeta de resumen.
@@ -225,7 +225,8 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                   coordinates.count > 1 else { return }
             self.snapshotReadTasks[key] = nil
             handedOff = true
-            PTRouteSnapshotManager.shared.generateAndSaveSnapshot(coordinates: coordinates, gpxFileName: gpxFileName, reviewEvents: latest.reviewEvents) { [weak self] newURL in
+            PTRouteSnapshotManager.shared.generateCancellableSnapshot(coordinates: coordinates, gpxFileName: gpxFileName,
+                reviewEvents: latest.reviewEvents, token: requestID) { [weak self] newURL in
                 DispatchQueue.main.async {
                     guard let self, self.snapshotRequestsInFlight[key] == requestID else { return }
                     if newURL == nil { self.rememberThumbnailFailure(key) }
@@ -246,6 +247,26 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                 }
             }
         }
+    }
+
+    private func cancelHistoryThumbnails(for reportID: String? = nil) {
+        if let reportID {
+            pendingThumbnails.removeAll { $0.reportID == reportID }
+        } else {
+            pendingThumbnails.removeAll()
+        }
+        let keys = snapshotRequestsInFlight.keys.filter { key in
+            reportID.map { key.hasPrefix($0 + "|") } ?? true
+        }
+        for key in keys {
+            if let task = snapshotReadTasks[key] {
+                // Preserve the read slot until its worker actually exits.
+                task.cancel()
+            } else if let id = snapshotRequestsInFlight.removeValue(forKey: key) {
+                PTRouteSnapshotManager.shared.cancelSnapshotRequest(id)
+            }
+        }
+        drainPendingThumbnails()
     }
 
     private func rememberThumbnailFailure(_ key: String) {
@@ -310,7 +331,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         shareTask?.cancel()
         shareTask = nil
         if !snapshotRequestsInFlight.isEmpty { retryThumbnailsOnAppearance = true }
-        snapshotReadTasks.values.forEach { $0.cancel() }
+        cancelHistoryThumbnails()
     }
 
     private var canPresentHistoryShare: Bool {
