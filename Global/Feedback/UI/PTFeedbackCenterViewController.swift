@@ -7,9 +7,23 @@ import UIKit
 import UserNotifications
 import PooTools
 import SnapKit
+import PToolsConnectivity
 
 @MainActor
 final class PTFeedbackCenterViewController: PTMotoBaseViewController {
+    private var refreshTask: Task<Void, Never>?
+    private var connectivityTask: Task<Void, Never>?
+    private var refreshGeneration: UInt64 = 0
+    private var notificationActionInFlight = false
+    private lazy var networkLabel: UILabel = {
+        let view = UILabel()
+        view.textColor = .secondaryLabel
+        view.font = .preferredFont(forTextStyle: .footnote)
+        view.adjustsFontForContentSizeCategory = true
+        view.numberOfLines = 0
+        view.isHidden = true
+        return view
+    }()
     private lazy var explanationLabel: UILabel = {
         let view = UILabel()
         view.numberOfLines = 0
@@ -72,7 +86,7 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         stack.distribution = .fillEqually
         [composeButton, historyButton, trendingButton, announcementButton, notificationButton]
             .forEach(stack.addArrangedSubview)
-        view.addSubviews([explanationLabel, stack, queueLabel])
+        view.addSubviews([explanationLabel, stack, queueLabel, networkLabel])
         explanationLabel.snp.makeConstraints { make in
             make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total + 24)
             make.left.right.equalToSuperview().inset(24)
@@ -86,15 +100,59 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
             make.top.equalTo(stack.snp.bottom).offset(16)
             make.left.right.equalTo(stack)
         }
-        Task {
-            await PTFeedbackBootstrap.configureFromInfoPlist()
-            await refreshState()
+        networkLabel.snp.makeConstraints { make in
+            make.top.equalTo(queueLabel.snp.bottom).offset(8)
+            make.left.right.equalTo(stack)
         }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        Task { await refreshState() }
+        beginRefresh()
+        observeConnectivity()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        refreshGeneration &+= 1
+        refreshTask?.cancel()
+        refreshTask = nil
+        connectivityTask?.cancel()
+        connectivityTask = nil
+        networkLabel.isHidden = true
+    }
+
+    private func beginRefresh() {
+        guard refreshTask == nil else { return }
+        refreshGeneration &+= 1
+        let generation = refreshGeneration
+        refreshTask = Task { @MainActor [weak self] in
+            await PTFeedbackBootstrap.configureFromInfoPlist()
+            guard !Task.isCancelled, let self, self.refreshGeneration == generation else { return }
+            await self.refreshState(generation: generation)
+            if self.refreshGeneration == generation { self.refreshTask = nil }
+        }
+    }
+
+    private func observeConnectivity() {
+        guard connectivityTask == nil else { return }
+        let monitor = PTConnectivityMonitor()
+        connectivityTask = Task { @MainActor [weak self] in
+            let stream = await monitor.snapshots()
+            for await snapshot in stream {
+                guard !Task.isCancelled, let self else { break }
+                // NWPath is advisory only. Never block submission or cloud retry.
+                self.networkLabel.isHidden = snapshot.status != .unsatisfied
+                if snapshot.status == .unsatisfied {
+                    let language = PTDashboardConfig.selectedLanguageIdentifier
+                    self.networkLabel.text = language.hasPrefix("zh")
+                        ? (language.hasPrefix("zh-Hant") ? "目前網絡不可用；仍可提交到本機佇列。" : "当前网络不可用；仍可提交到本地队列。")
+                        : (language.hasPrefix("es") ? "Sin conexión; aún puedes enviar a la cola local." : "Offline. Feedback can still be queued locally.")
+                }
+            }
+            // Each page owns its own monitor rather than stopping the shared one.
+            await monitor.stop()
+        }
     }
 
     private func makeButton(
@@ -110,18 +168,20 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         return view
     }
 
-    private func refreshState() async {
+    private func refreshState(generation: UInt64) async {
         let feedbackCount = await PTFeedbackManager.shared.pendingUploadCount()
         let attachmentCount = await PTFeedbackAttachmentManager.shared.pendingCount()
+        guard !Task.isCancelled, generation == refreshGeneration else { return }
         let total = feedbackCount + attachmentCount
         queueLabel.text = total > 0
             ? PTFeedbackPresentation.text("feedback_pending_prefix", fallback: "等待 CloudKit 上传") + ": \(total)"
             : nil
-        await refreshNotificationButton()
+        await refreshNotificationButton(generation: generation)
     }
 
-    private func refreshNotificationButton() async {
+    private func refreshNotificationButton(generation: UInt64) async {
         let status = await PTFeedbackLocalNotificationManager.shared.authorizationStatus()
+        guard !Task.isCancelled, generation == refreshGeneration else { return }
         let title: String
         switch status {
         case .authorized, .provisional, .ephemeral:
@@ -137,6 +197,11 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
     }
 
     private func handleNotificationAction() async {
+        guard !notificationActionInFlight else { return }
+        notificationActionInFlight = true
+        notificationButton.isEnabled = false
+        let generation = refreshGeneration
+        defer { notificationActionInFlight = false; notificationButton.isEnabled = true }
         let manager = PTFeedbackLocalNotificationManager.shared
         let status = await manager.authorizationStatus()
         switch status {
@@ -151,6 +216,6 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         @unknown default:
             break
         }
-        await refreshNotificationButton()
+        await refreshNotificationButton(generation: generation)
     }
 }

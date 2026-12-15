@@ -9,7 +9,20 @@ import Foundation
 public enum PTFeedbackBootstrap {
     /// Safe to call more than once. Visible notification permission is never
     /// requested here.
+    private static var inFlight: Task<Void, Never>?
+
     public static func configureFromInfoPlist() async {
+        if let inFlight {
+            await inFlight.value
+            return
+        }
+        let task = Task { @MainActor in await configure() }
+        inFlight = task
+        await task.value
+        inFlight = nil
+    }
+
+    private static func configure() async {
         // Build74 community surfaces use the same CloudKit container but do
         // not depend on Feedback encryption being configured successfully.
         if let cloudKit = try? PTCloudKitConfiguration.feedbackFromInfoPlist() {

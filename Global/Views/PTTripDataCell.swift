@@ -21,6 +21,10 @@ class PTTripDataCell: PTBaseSwipeCell {
         cache.totalCostLimit = 12 * 1024 * 1024
         return cache
     }()
+    private static let memoryWarningRegistration: UUID = PTMemoryWarningCoordinator.shared.register {
+        thumbnailCache.removeAllObjects()
+        Task { await PTRideDNAListSummaryCache.shared.removeAll() }
+    }
     private var thumbnailTask: Task<Void, Never>?
     private var thumbnailRequestID = UUID()
     private var summaryTask: Task<Void, Never>?
@@ -138,6 +142,7 @@ class PTTripDataCell: PTBaseSwipeCell {
     // MARK: - 🛠 初始化与布局
     public override init(frame: CGRect) {
         super.init(frame: frame)
+        _ = Self.memoryWarningRegistration
         setupUI()
         setupConstraints()
         buildStatsGrid()

@@ -759,5 +759,10 @@ actor PTRideDNAListSummaryCache {
         return value
     }
 
+    func removeAll() {
+        entries.removeAll(keepingCapacity: false)
+        accessOrder.removeAll(keepingCapacity: false)
+    }
+
     var cachedCount: Int { entries.count }
 }

@@ -118,7 +118,7 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         guard window != nil else {
-            ghostLiveStore.stop()
+            ghostLiveStore.suspendPresentation()
             return
         }
         if let latestTripStats { tripStatsView.updateStats(with: latestTripStats) }
@@ -193,15 +193,12 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
 
     func vehicleTelemetryDidUpdate(_ snapshot: PTUnifiedVehicleTelemetrySnapshot) {
         latestTelemetrySnapshot = snapshot
+        if let location = snapshot.location {
+            latestCoordinate = CLLocationCoordinate2D(latitude: location.latitude, longitude: location.longitude)
+        }
         guard window != nil else { return }
         applyUnifiedTelemetry(PTVehicleTelemetryProjections.dashboard(from: snapshot))
-        if let location = snapshot.location {
-            latestCoordinate = CLLocationCoordinate2D(
-                latitude: location.latitude,
-                longitude: location.longitude
-            )
-            updateLiveGhost(timestamp: snapshot.updatedAt)
-        }
+        if snapshot.location != nil { updateLiveGhost(timestamp: snapshot.updatedAt) }
     }
 
     private func applyUnifiedTelemetry(_ projection: PTDashboardProjection) {
@@ -459,7 +456,6 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     // 中文：实时 Ghost 仅用于信息展示，未确认路线重叠时立即隐藏。
     private func updateLiveGhost(timestamp: Date) {
         guard window != nil, PTTripManager.shared.isRecordingRide,
-              dashboardContextEngine.snapshot.primaryContext != .warning,
               let coordinate = latestCoordinate else {
             ghostStatusLabel.isHidden = true
             return

@@ -624,10 +624,15 @@ final class PTRideGhostLiveStore {
         }
     }
 
-    func stop() {
+    func suspendPresentation() {
+        // Preserve monotonic route progress and time origin across view detach.
         loadGeneration &+= 1
         loadTask?.cancel()
         loadTask = nil
+    }
+
+    func stop() {
+        suspendPresentation()
         loadedReportID = nil
         resolver = PTRideGhostLiveResolver(route: nil)
         publish(.unavailable)

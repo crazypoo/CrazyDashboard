@@ -11,6 +11,10 @@ import SnapKit
 final class PTMyFeedbackViewController: PTMotoBaseViewController {
 
     private var records: [PTFeedbackLocalRecord] = []
+    private var refreshTask: Task<Void, Never>?
+    private var generation: UInt64 = 0
+    private var didLoadLocal = false
+    private let loadingIndicator = UIActivityIndicatorView(style: .medium)
 
     private lazy var tableView: UITableView = {
         let view = UITableView(
@@ -57,7 +61,8 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
         
         view.addSubviews([
             tableView,
-            emptyLabel
+            emptyLabel,
+            loadingIndicator
         ])
 
         tableView.snp.makeConstraints { make in
@@ -71,38 +76,66 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
             make.left.right.equalToSuperview().inset(40)
         }
 
-        Task {
-            await loadLocalThenRefreshRemote()
-        }
+        loadingIndicator.snp.makeConstraints { $0.center.equalToSuperview() }
+        emptyLabel.isHidden = true
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        refreshRequested()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        generation &+= 1
+        refreshTask?.cancel()
+        refreshTask = nil
+        loadingIndicator.stopAnimating()
+        tableView.refreshControl?.endRefreshing()
     }
 
     @objc
     private func refreshRequested() {
-        Task {
-            await loadLocalThenRefreshRemote()
+        guard refreshTask == nil else { return }
+        generation &+= 1
+        let revision = generation
+        if records.isEmpty && !didLoadLocal {
+            emptyLabel.isHidden = true
+            loadingIndicator.startAnimating()
+        }
+        refreshTask = Task { @MainActor [weak self] in
+            let local = try? await PTFeedbackManager.shared.feedbackRecords()
+            guard let self, !Task.isCancelled, self.generation == revision else { return }
+            if let local {
+                self.didLoadLocal = true
+                self.applyRecords(local)
+            }
+            let remote = try? await PTFeedbackManager.shared.refreshStatuses()
+            guard !Task.isCancelled, self.generation == revision else { return }
+            if let remote {
+                self.didLoadLocal = true
+                self.applyRecords(remote)
+            }
+            self.loadingIndicator.stopAnimating()
+            self.tableView.refreshControl?.endRefreshing()
+            self.refreshTask = nil
+            self.emptyLabel.isHidden = !self.records.isEmpty
+            if self.records.isEmpty {
+                self.emptyLabel.text = self.didLoadLocal
+                    ? PTFeedbackPresentation.text("feedback_empty", fallback: "还没有提交过反馈")
+                    : PTFeedbackPresentation.text("feedback_submit_failed", fallback: "读取反馈失败")
+            }
         }
     }
 
-    private func loadLocalThenRefreshRemote() async {
-        if let local = try? await PTFeedbackManager.shared.feedbackRecords() {
-            records = local
-            updateUI()
+    private func applyRecords(_ next: [PTFeedbackLocalRecord]) {
+        if records != next {
+            records = next
+            tableView.reloadData()
         }
-
-        do {
-            records = try await PTFeedbackManager.shared.refreshStatuses()
-        } catch {
-            // Local history remains usable when CloudKit is unavailable.
-        }
-
-        tableView.refreshControl?.endRefreshing()
-        updateUI()
-    }
-
-    private func updateUI() {
+        // Keep the table available for pull-to-refresh even with no records.
+        tableView.isHidden = false
         emptyLabel.isHidden = !records.isEmpty
-        tableView.isHidden = records.isEmpty
-        tableView.reloadData()
     }
 }
 
@@ -154,6 +187,7 @@ extension PTMyFeedbackViewController: UITableViewDelegate {
             animated: true
         )
 
+        guard records.indices.contains(indexPath.row) else { return }
         let controller = PTFeedbackDetailViewController(
             record: records[indexPath.row]
         )
