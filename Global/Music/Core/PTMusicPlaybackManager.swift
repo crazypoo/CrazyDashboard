@@ -34,6 +34,10 @@ public final class PTMusicPlaybackManager: ObservableObject {
     private var progressTimer: AnyCancellable?
     private var refreshTask: Task<Void, Never>?
     private var playbackGeneration: UInt64 = 0
+    // Track only calls actually issued by this manager, not external
+    // MusicKit playback or the PTT/navigation audio session.
+    private var inFlightPlayCount: [PTMusicPlayerMode: Int] = [:]
+    private var deferredPauseModes = Set<PTMusicPlayerMode>()
 
     private init() {
         bindPlayerObservers()
@@ -55,10 +59,12 @@ public final class PTMusicPlaybackManager: ObservableObject {
 
     public func play() async throws {
         let generation = beginPlaybackOperation()
+        let selectedMode = mode
         let player = activePlayer
+        deferredPauseModes.remove(selectedMode)
         do {
             try Task.checkCancellation()
-            try await player.play()
+            try await issuePlay(player, mode: selectedMode)
             try requireCurrentPlayback(generation)
             lastErrorDescription = nil
             refreshSnapshot()
@@ -71,6 +77,9 @@ public final class PTMusicPlaybackManager: ObservableObject {
 
     public func pause() {
         playbackGeneration &+= 1
+        if inFlightPlayCount[mode, default: 0] > 0 {
+            deferredPauseModes.insert(mode)
+        }
         activePlayer.pause()
         refreshSnapshot()
     }
@@ -179,6 +188,7 @@ public final class PTMusicPlaybackManager: ObservableObject {
 
         let startingSong = startingAt ?? songs.first
         let generation = beginPlaybackOperation()
+        deferredPauseModes.remove(mode)
 
         do {
             try requireCurrentPlayback(generation)
@@ -190,7 +200,7 @@ public final class PTMusicPlaybackManager: ObservableObject {
                 )
                 try await systemPlayer.prepareToPlay()
                 try requireCurrentPlayback(generation)
-                try await systemPlayer.play()
+                try await issuePlay(systemPlayer, mode: .system)
 
             case .application:
                 applicationPlayer.queue = ApplicationMusicPlayer.Queue(
@@ -199,7 +209,7 @@ public final class PTMusicPlaybackManager: ObservableObject {
                 )
                 try await applicationPlayer.prepareToPlay()
                 try requireCurrentPlayback(generation)
-                try await applicationPlayer.play()
+                try await issuePlay(applicationPlayer, mode: .application)
             }
 
             try requireCurrentPlayback(generation)
@@ -239,6 +249,7 @@ public func play(
 
     let startingTrack = startingAt ?? tracks.first
     let generation = beginPlaybackOperation()
+    deferredPauseModes.remove(mode)
 
     do {
         try requireCurrentPlayback(generation)
@@ -250,7 +261,7 @@ public func play(
             )
             try await systemPlayer.prepareToPlay()
             try requireCurrentPlayback(generation)
-            try await systemPlayer.play()
+            try await issuePlay(systemPlayer, mode: .system)
 
         case .application:
             applicationPlayer.queue = ApplicationMusicPlayer.Queue(
@@ -259,7 +270,7 @@ public func play(
             )
             try await applicationPlayer.prepareToPlay()
             try requireCurrentPlayback(generation)
-            try await applicationPlayer.play()
+            try await issuePlay(applicationPlayer, mode: .application)
         }
 
         try requireCurrentPlayback(generation)
@@ -308,6 +319,28 @@ public func play(
             publishPlaybackError(error, generation: generation)
             throw error
         }
+    }
+
+    private func issuePlay(_ player: MusicPlayer, mode selectedMode: PTMusicPlayerMode) async throws {
+        try Task.checkCancellation()
+        inFlightPlayCount[selectedMode, default: 0] += 1
+        defer {
+            // MusicKit may finish a previously issued play after a local
+            // pause. Reapply only that explicit pause, unless superseded by
+            // a newer play on the same player. Never pause the other mode.
+            if deferredPauseModes.contains(selectedMode) {
+                player.pause()
+                if mode == selectedMode { refreshSnapshot() }
+            }
+            let remaining = max(0, inFlightPlayCount[selectedMode, default: 1] - 1)
+            if remaining == 0 {
+                inFlightPlayCount[selectedMode] = nil
+                deferredPauseModes.remove(selectedMode)
+            } else {
+                inFlightPlayCount[selectedMode] = remaining
+            }
+        }
+        try await player.play()
     }
 
     private func beginPlaybackOperation() -> UInt64 {
