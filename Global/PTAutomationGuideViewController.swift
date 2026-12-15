@@ -467,9 +467,8 @@ final class PTAutomationGuideViewController: PTMotoBaseViewController {
     private func copyScheme(_ example: String) {
         UIPasteboard.general.string = example
         let feedback = localized("automation_guide_scheme_copied")
-        PTNSLogConsole("[自动化说明] \(feedback): \(example)")
         UIAccessibility.post(notification: .announcement, argument: feedback)
-        PTProgressHUD.show(text: feedback)
+        PTProgressHUD.show(text: feedback, in: view)
     }
 
     private func openSystemSettings() {
