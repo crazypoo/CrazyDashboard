@@ -15,6 +15,7 @@ class SceneDelegate: PTWindowSceneDelegate {
     private var foregroundUpdateTask: Task<Void, Never>?
     private var weatherAttachmentTask: Task<Void, Never>?
     private var attachedWeatherOverlay: PTWeatherOverlayView?
+    private var weatherDecorationKey: String?
     
     lazy var snifferOverlay: PTECUSnifferOverlay = {
         let view = PTECUSnifferOverlay(frame: AppWindows?.bounds ?? .zero)
@@ -109,7 +110,22 @@ class SceneDelegate: PTWindowSceneDelegate {
                 window.addSubview(overlay)
             }
             PTLaunchAnimationPresenter.bringToFrontIfVisible(in: scene)
+            PTWeatherManager.shared.renderLatestDecoration(in: scene)
         }
+    }
+
+    func applyWeatherDecoration(key: String, in scene: UIWindowScene,
+                                render: (PTWeatherOverlayView) -> Void) {
+        guard scene.delegate === self, scene.activationState == .foregroundActive,
+              let overlay = attachedWeatherOverlay, overlay.window?.windowScene === scene,
+              weatherDecorationKey != key else { return }
+        weatherDecorationKey = key
+        render(overlay)
+    }
+
+    private func suspendWeatherDecoration() {
+        attachedWeatherOverlay?.stopWeather()
+        weatherDecorationKey = nil
     }
 
     // EN: Lazily attach the developer surface so launch never starts its timer or obscures normal controls.
@@ -133,6 +149,7 @@ class SceneDelegate: PTWindowSceneDelegate {
         foregroundUpdateTask = nil
         weatherAttachmentTask?.cancel()
         weatherAttachmentTask = nil
+        suspendWeatherDecoration()
         attachedWeatherOverlay?.removeFromSuperview()
         attachedWeatherOverlay = nil
         if let windowScene = scene as? UIWindowScene {
@@ -155,7 +172,11 @@ class SceneDelegate: PTWindowSceneDelegate {
         drainPendingExternalURLs(in: windowScene)
         drainPendingSpotlightIdentifiers(in: windowScene)
         drainPendingSystemRoute(in: windowScene)
-        if attachedWeatherOverlay?.superview == nil { scheduleWeatherAttachment(in: windowScene) }
+        if attachedWeatherOverlay?.window?.windowScene !== windowScene {
+            scheduleWeatherAttachment(in: windowScene)
+        } else {
+            PTWeatherManager.shared.renderLatestDecoration(in: windowScene)
+        }
         (UIApplication.shared.delegate as? AppDelegate)?.ordinaryNotificationSceneDidActivate()
 
         // EN: Start the opt-in Pit Wall only while the iPhone scene is visibly active.
@@ -186,6 +207,7 @@ class SceneDelegate: PTWindowSceneDelegate {
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
+        suspendWeatherDecoration()
         foregroundPresentationGeneration &+= 1
         foregroundUpdateTask?.cancel()
         foregroundUpdateTask = nil
