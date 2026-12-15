@@ -76,8 +76,9 @@ public actor PTFeedbackAttachmentManager {
                     // acknowledge its success, but recheck consent before the next.
                     await queue.remove(attachmentID: envelope.attachmentID, matchingHash: envelope.payloadHash)
                 } catch PTFeedbackError.cloudDuplicateConflict {
-                    // A different remote envelope is not a successful upload.
-                    // Keep local data and allow other entries in this batch.
+                    // Persist the blocked state; do not let a known conflict
+                    // occupy the next batch. Explicit local purge still works.
+                    await queue.markConflict(attachmentID: envelope.attachmentID, matchingHash: envelope.payloadHash)
                     continue
                 } catch {
                     return // no immediate retry storm
@@ -98,6 +99,8 @@ public actor PTFeedbackAttachmentManager {
         defer { purgingPendingData = false }
         await queue.purgeAll()
     }
+
+    public func conflictCount() async -> Int { await queue.conflictCount() }
 
     public func pendingCount() async -> Int {
         await queue.pendingCount()

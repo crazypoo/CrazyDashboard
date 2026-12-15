@@ -68,8 +68,9 @@ public actor PTFeedbackManager {
             if defaults === UserDefaults.standard {
                 await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: true)
             }
-            await queue.purgeAll()
-            try? await statusStore.discardAllStagedHistory()
+            if (try? await queue.purgeAllPersisted()) != nil {
+                try? await statusStore.discardAllStagedHistory()
+            }
         } else if didChange, defaults === UserDefaults.standard {
             // An injected defaults suite must not mutate the shared queue.
             await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: false)
@@ -329,6 +330,8 @@ public actor PTFeedbackManager {
         return try await statusStore.records()
     }
 
+    public func conflictCount() async -> Int { await queue.conflictCount() }
+
     public func pendingUploadCount() async -> Int {
         await queue.pendingCount()
     }
@@ -345,8 +348,9 @@ public actor PTFeedbackManager {
         if defaults === UserDefaults.standard {
             await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: true)
         }
-        await queue.purgeAll()
-        try? await statusStore.discardAllStagedHistory()
+        if (try? await queue.purgeAllPersisted()) != nil {
+            try? await statusStore.discardAllStagedHistory()
+        }
     }
 
     public func purgeLocalFeedbackHistory() async {

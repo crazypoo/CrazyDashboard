@@ -54,8 +54,8 @@ public actor PTCloudKitFeedbackRepository {
         } catch let error as CKError where error.code == .serverRecordChanged {
             // Server-side triage/reply fields may legitimately have changed.
             // A duplicate is successful only if the immutable encrypted envelope matches.
-            guard let server = error.userInfo[CKRecordChangedErrorServerRecordKey] as? CKRecord,
-                  PTFeedbackCloudIdentity.matches(server: server, submitted: record,
+            guard let server = error.userInfo[CKRecordChangedErrorServerRecordKey] as? CKRecord else { throw error }
+            guard PTFeedbackCloudIdentity.matches(server: server, submitted: record,
                     stringFields: ["feedbackID", "appBuild", "payloadHash"],
                     numberFields: ["schemaVersion", "cryptoVersion", "payloadByteCount"]) else {
                 throw PTFeedbackError.cloudDuplicateConflict

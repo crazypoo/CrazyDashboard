@@ -186,11 +186,24 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
     private func refreshState(generation: UInt64) async {
         let feedbackCount = await PTFeedbackManager.shared.pendingUploadCount()
         let attachmentCount = await PTFeedbackAttachmentManager.shared.pendingCount()
+        let bodyConflicts = await PTFeedbackManager.shared.conflictCount()
+        let attachmentConflicts = await PTFeedbackAttachmentManager.shared.conflictCount()
+        let conflicts = bodyConflicts + attachmentConflicts
         guard !Task.isCancelled, generation == refreshGeneration else { return }
-        let total = feedbackCount + attachmentCount
-        queueLabel.text = total > 0
-            ? PTFeedbackPresentation.text("feedback_pending_prefix", fallback: "等待 CloudKit 上传") + ": \(total)"
-            : nil
+        let total = max(0, feedbackCount + attachmentCount - conflicts)
+        var lines: [String] = []
+        if total > 0 {
+            lines.append(PTFeedbackPresentation.text("feedback_pending_prefix", fallback: "等待 CloudKit 上传") + ": \(total)")
+        }
+        if conflicts > 0 {
+            let language = PTDashboardConfig.selectedLanguageIdentifier
+            let message = language.hasPrefix("zh-Hant") ? "雲端衝突，已保留本機加密資料"
+                : language.hasPrefix("zh") ? "云端冲突，已保留本地加密数据"
+                : language.hasPrefix("es") ? "Conflictos de iCloud; datos cifrados conservados"
+                : "iCloud conflicts; encrypted local data retained"
+            lines.append(message + ": \(conflicts)")
+        }
+        queueLabel.text = lines.isEmpty ? nil : lines.joined(separator: "\n")
         await refreshNotificationButton(generation: generation)
     }
 

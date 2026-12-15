@@ -21,6 +21,7 @@ public actor PTFeedbackAttachmentQueue {
         let payloadByteCount: Int
         let fileName: String
         let createdAt: Date
+        var conflictBlocked: Bool? = nil
     }
 
     private let fm = FileManager.default
@@ -90,7 +91,7 @@ public actor PTFeedbackAttachmentQueue {
                       let item = try? decoder.decode(Stored.self, from: data) else { return nil }
                 let base = item.attachmentID.uuidString.lowercased()
                 guard url.lastPathComponent == base + ".json",
-                      item.fileName == base + ".bin" else { return nil }
+                      item.fileName == base + ".bin", item.conflictBlocked != true else { return nil }
                 return item
             }
             .sorted { $0.createdAt < $1.createdAt }
@@ -127,6 +128,24 @@ public actor PTFeedbackAttachmentQueue {
         }
         try? fm.removeItem(at: directory.appendingPathComponent(base + ".json"))
         try? fm.removeItem(at: directory.appendingPathComponent(base + ".bin"))
+    }
+
+    func markConflict(attachmentID: UUID, matchingHash: String) {
+        let marker = directory.appendingPathComponent(attachmentID.uuidString.lowercased() + ".json")
+        guard let data = try? Data(contentsOf: marker),
+              var item = try? JSONDecoder().decode(Stored.self, from: data),
+              item.attachmentID == attachmentID, item.payloadHash == matchingHash else { return }
+        item.conflictBlocked = true
+        if let updated = try? JSONEncoder().encode(item) { try? updated.write(to: marker, options: .atomic) }
+    }
+
+    public func conflictCount() -> Int {
+        guard let urls = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return 0 }
+        return urls.filter { url in
+            guard url.pathExtension == "json", let data = try? Data(contentsOf: url),
+                  let item = try? JSONDecoder().decode(Stored.self, from: data) else { return false }
+            return item.conflictBlocked == true
+        }.count
     }
 
     public func purgeAll() {

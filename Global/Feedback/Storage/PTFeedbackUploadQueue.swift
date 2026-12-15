@@ -25,6 +25,7 @@ public actor PTFeedbackUploadQueue {
         let createdAt: Date
         var retryCount: Int
         var lastError: String?
+        var conflictBlocked: Bool? = nil
     }
 
     private let fileManager: FileManager
@@ -124,7 +125,21 @@ public actor PTFeedbackUploadQueue {
         recoverStagedEntries()
         let base = feedbackID.uuidString.lowercased()
         let marker = directoryURL.appendingPathComponent(base + ".json")
-        guard fileManager.fileExists(atPath: marker.path) else { return nil }
+        guard fileManager.fileExists(atPath: marker.path) else {
+            // A complete staged ciphertext whose commit marker could not be
+            // moved is recoverable, not absent. Keep its local history journal.
+            let staged = directoryURL.appendingPathComponent(base + ".pending")
+            if let data = try? Data(contentsOf: staged),
+               let item = try? JSONDecoder().decode(StoredEnvelope.self, from: data),
+               item.feedbackID == feedbackID, item.payloadFileName == base + ".bin",
+               [base + ".bin", base + ".staging"].contains(where: {
+                   PTFeedbackQueueTransaction.validPayload(directoryURL.appendingPathComponent($0),
+                                                           bytes: item.payloadByteCount, hash: item.payloadHash)
+               }) {
+                throw PTFeedbackError.storageFailure("Committed feedback marker requires recovery.")
+            }
+            return nil
+        }
         let stored = try JSONDecoder().decode(StoredEnvelope.self, from: Data(contentsOf: marker))
         guard stored.feedbackID == feedbackID, stored.payloadFileName == base + ".bin",
               PTFeedbackQueueTransaction.validPayload(directoryURL.appendingPathComponent(stored.payloadFileName),
@@ -159,7 +174,8 @@ public actor PTFeedbackUploadQueue {
                 }
                 let base = item.feedbackID.uuidString.lowercased()
                 guard url.lastPathComponent == base + ".json",
-                      item.payloadFileName == base + ".bin" else { return nil }
+                      item.payloadFileName == base + ".bin",
+                      item.conflictBlocked != true else { return nil }
                 return item
             }
             .sorted { $0.createdAt < $1.createdAt }
@@ -228,6 +244,9 @@ public actor PTFeedbackUploadQueue {
         // Persist only a bounded error classification, not arbitrary server
         // descriptions that may contain identifiers or request details.
         stored.lastError = String(reflecting: type(of: error)).prefix(120).description
+        if case PTFeedbackError.cloudDuplicateConflict = error {
+            stored.conflictBlocked = true
+        }
 
         guard let updated = try? JSONEncoder().encode(stored) else {
             return
@@ -253,10 +272,22 @@ public actor PTFeedbackUploadQueue {
         }.count
     }
 
+    public func conflictCount() -> Int {
+        guard let files = try? fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil) else { return 0 }
+        return files.filter { url in
+            guard url.pathExtension == "json",
+                  let data = try? Data(contentsOf: url),
+                  let item = try? JSONDecoder().decode(StoredEnvelope.self, from: data) else { return false }
+            return item.conflictBlocked == true
+        }.count
+    }
+
     public func purgeAll() {
-        try? fileManager.removeItem(
-            at: directoryURL
-        )
+        try? purgeAllPersisted()
+    }
+
+    func purgeAllPersisted() throws {
+        if fileManager.fileExists(atPath: directoryURL.path) { try fileManager.removeItem(at: directoryURL) }
     }
 
     private func matchesCurrentEntry(_ id: UUID, hash: String?) -> Bool {
