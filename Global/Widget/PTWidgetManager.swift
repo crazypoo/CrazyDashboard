@@ -14,6 +14,11 @@ public class PTWidgetDataManager: NSObject {
     public static let shared = PTWidgetDataManager()
     private let appGroupID = PTWidgetDataKeys.appGroupID
     private let iCloudFileName = "PTWidgetDataSnapshot.json"
+    private var lastAcceptedStatus: PTWidgetSharedStatus?
+    private var lastAcceptedAt: ContinuousClock.Instant?
+    private var cloudRevision: Int64 = 0
+    private var pendingCloudStatus: PTWidgetSharedStatus?
+    private var cloudTask: Task<Void, Never>?
     
     private var sharedDefaults: UserDefaults? {
         return UserDefaults(suiteName: appGroupID)
@@ -39,45 +44,48 @@ public class PTWidgetDataManager: NSObject {
             // 中文：保存 App 自己维护的语言标识，避免繁体中文被第三方解析器回退成其他语言。
             languageIdentifier: PTDashboardConfig.selectedLanguageIdentifier
         )
+        let now = ContinuousClock.now
+        // Collapse only identical bursts. Periodic real telemetry refreshes still advance freshness.
+        if let lastAcceptedStatus, let lastAcceptedAt,
+           lastAcceptedStatus.hasSameContent(as: status),
+           lastAcceptedAt.duration(to: now) < .seconds(2) { return }
+        self.lastAcceptedStatus = status
+        self.lastAcceptedAt = now
         status.write(to: defaults)
-        let cloudFileName = iCloudFileName
-
-        // 中文：App Group 继续作为 Widget 实时源；Español: App Group sigue siendo la fuente en tiempo real del Widget.
-        let snapshotData: Data
-        do {
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            snapshotData = try encoder.encode(status)
-        } catch {
-            PTNSLogConsole("❌ [Widget同步] iCloud 快照编码失败: \(error.localizedDescription)")
-            return
-        }
-
-        // EN: Watch receives the newest state immediately; persistence only transports Sendable Data.
-        // ES: Watch recibe el estado más reciente de inmediato; la persistencia solo transporta Data Sendable.
-        // 中文：Watch 立即接收最新状态；持久化任务只传递可安全跨并发域的 Data。
         PTWatchConnectivityManager.shared.update(status: status)
-        let revision = Int64(updateDate.timeIntervalSince1970 * 1_000)
-        Task.detached(priority: .utility) { [snapshotData, cloudFileName, revision] in
+        WidgetCenter.shared.reloadTimelines(ofKind: "XP400Widget")
+        enqueueCloud(status)
+    }
+
+    private func enqueueCloud(_ status: PTWidgetSharedStatus) {
+        pendingCloudStatus = status
+        guard cloudTask == nil else { return }
+        cloudTask = Task { @MainActor [weak self] in
+            await self?.drainCloudQueue()
+        }
+    }
+
+    private func drainCloudQueue() async {
+        defer { cloudTask = nil }
+        while let status = pendingCloudStatus {
+            pendingCloudStatus = nil
+            cloudRevision = max(cloudRevision + 1, Int64(Date().timeIntervalSince1970 * 1_000))
+            let revision = cloudRevision
+            let fileName = iCloudFileName
             do {
+                let encoder = JSONEncoder()
+                encoder.dateEncodingStrategy = .iso8601
+                let data = try encoder.encode(status)
                 let result = try await PTDataPersistenceActor.shared.writeData(
-                    snapshotData,
-                    fileName: cloudFileName,
-                    revision: revision,
-                    syncToICloud: true
+                    data, fileName: fileName, revision: revision, syncToICloud: true
                 )
                 if let cloudErrorDescription = result.cloudErrorDescription {
                     PTNSLogConsole("⚠️ [Widget同步] 本地快照已保存，但 iCloud 同步失败: \(cloudErrorDescription)")
-                } else if !result.didSkipStaleWrite {
-                    PTNSLogConsole("☁️ [Widget同步] 数据快照已原子保存并同步 iCloud: \(cloudFileName)")
                 }
             } catch {
                 PTNSLogConsole("❌ [Widget同步] 数据快照保存失败: \(error.localizedDescription)")
             }
         }
-        
-        WidgetCenter.shared.reloadTimelines(ofKind: "XP400Widget")
-        PTNSLogConsole("📲 [Widget同步] 已将最新机车数据 (含高德地址) 推送到共享沙盒！")
     }
 
     // EN: Propagate a language-only change without pretending that vehicle telemetry was refreshed.
@@ -86,6 +94,7 @@ public class PTWidgetDataManager: NSObject {
     public func updateLanguageIdentifier(_ languageIdentifier: String) {
         guard let defaults = sharedDefaults else { return }
         let current = PTWidgetSharedStatus.read(from: defaults)
+        guard current.languageIdentifier != languageIdentifier else { return }
         let status = PTWidgetSharedStatus(
             fuelLevel: current.fuelLevel,
             tripKm: current.tripKm,
@@ -97,6 +106,12 @@ public class PTWidgetDataManager: NSObject {
             languageIdentifier: languageIdentifier
         )
         status.write(to: defaults)
+        // Do not create a new cloud publication on a language-only event. If a
+        // normal publication is queued, keep its original vehicle timestamp.
+        if let pending = pendingCloudStatus, pending.lastUpdateTime == status.lastUpdateTime {
+            pendingCloudStatus = status
+        }
+        lastAcceptedStatus = status
         PTWatchConnectivityManager.shared.update(status: status)
         WidgetCenter.shared.reloadTimelines(ofKind: "XP400Widget")
     }

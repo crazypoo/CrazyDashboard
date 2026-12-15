@@ -15,7 +15,12 @@ import UniformTypeIdentifiers
 class PTTripDataCell: PTBaseSwipeCell {
     static let ID = "PTTripDataCell"
 
-    private static let thumbnailCache = NSCache<NSString, UIImage>()
+    private static let thumbnailCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 48
+        cache.totalCostLimit = 12 * 1024 * 1024
+        return cache
+    }()
     private var thumbnailTask: Task<Void, Never>?
     private var thumbnailRequestID = UUID()
     
@@ -325,15 +330,14 @@ class PTTripDataCell: PTBaseSwipeCell {
     private func loadThumbnailImage() {
         thumbnailTask?.cancel()
         thumbnailTask = nil
+        let requestID = UUID()
+        thumbnailRequestID = requestID
 
         guard let gpxName = cellModel?.gpxFileName else {
             thumbnailImageView.image = nil
             return
         }
         let imageName = gpxName.replacingOccurrences(of: ".gpx", with: ".jpg")
-
-        let requestID = UUID()
-        thumbnailRequestID = requestID
 
         // EN: Clear reused content before loading the image for the current trip.
         // ES: Limpiamos el contenido reutilizado antes de cargar la imagen del viaje actual.
@@ -367,7 +371,8 @@ class PTTripDataCell: PTBaseSwipeCell {
                 guard let self,
                       self.thumbnailRequestID == requestID,
                       let image = UIImage(data: imageData) else { return }
-                Self.thumbnailCache.setObject(image, forKey: imageName as NSString)
+                let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? imageData.count
+                Self.thumbnailCache.setObject(image, forKey: imageName as NSString, cost: cost)
                 self.thumbnailImageView.image = image
             }
         }
@@ -383,37 +388,19 @@ class PTTripDataCell: PTBaseSwipeCell {
     }
 
     private static func downsampledImageData(at url: URL) async -> Data? {
-        await Task.detached(priority: .userInitiated) {
-            guard let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil) else {
-                return nil
-            }
-
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 512
-            ]
-            guard let image = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary) else {
-                return nil
-            }
-
-            let output = NSMutableData()
-            guard let destination = CGImageDestinationCreateWithData(
-                output,
-                UTType.jpeg.identifier as CFString,
-                1,
-                nil
-            ) else {
-                return nil
-            }
-
-            CGImageDestinationAddImage(
-                destination,
-                image,
-                [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary
-            )
-            return CGImageDestinationFinalize(destination) ? Data(output) : nil
-        }.value
+        // PTools owns ImageIO decode policy. Keep UIImage inside the worker and return only Data.
+        let worker = Task.detached(priority: .userInitiated) {
+            guard !Task.isCancelled,
+                  let image = PTImageDownsampler.decode(
+                      url: url, targetSize: CGSize(width: 512, height: 512), scale: 1
+                  ), !Task.isCancelled else { return nil as Data? }
+            return image.jpegData(compressionQuality: 0.8)
+        }
+        return await withTaskCancellationHandler {
+            await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
     }
 }
 

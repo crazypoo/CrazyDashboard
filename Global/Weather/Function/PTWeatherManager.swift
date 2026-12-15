@@ -38,6 +38,10 @@ final class PTWeatherManager {
     private var retryCount: Int = 0
     /// 最大允许连续失败次数
     private let maxRetryLimit: Int = 5
+    private var requestGeneration: UInt64 = 0
+    private var requestTask: Task<Void, Never>?
+    private weak var lastEffectScene: SceneDelegate?
+    private var lastAppliedEffect: String?
 
     private init() {}
 
@@ -82,13 +86,10 @@ final class PTWeatherManager {
             let distanceMoved = location.distance(from: lastLoc)
             
             if timeElapsed < timeThreshold && distanceMoved < distanceThreshold {
-                PTNSLogConsole("🛑 [天气服务] 拦截请求！距离上次请求仅过去 \(Int(timeElapsed/60)) 分钟，移动距离 \(Int(distanceMoved)) 米。")
                 
                 // 🌟 如果此时 App 是刚刚重启的，界面上可能没有特效，我们需要从本地读出来并恢复
                 if let cachedEffect = UserDefaults.standard.string(forKey: kLastWeatherEffect) {
-                    DispatchQueue.main.async {
-                        self.playCachedAnimation(effectCode: cachedEffect)
-                    }
+                    self.playCachedAnimation(effectCode: cachedEffect)
                 }
                 return
             } else {
@@ -104,10 +105,15 @@ final class PTWeatherManager {
         
         PTNSLogConsole("🛰️ [天气服务] 准备向 Apple 索取最新天气... (当前重试次数: \(retryCount))")
         
-        // 第三步：发起异步网络请求
-        Task {
+        // Cancel superseded work; only the latest accepted location may update UI or retry state.
+        requestGeneration &+= 1
+        let generation = requestGeneration
+        requestTask?.cancel()
+        requestTask = Task { @MainActor [weak self] in
+            guard let self else { return }
             do {
                 let weather = try await weatherService.weather(for: location)
+                guard !Task.isCancelled, self.requestGeneration == generation else { return }
                 let currentCondition = weather.currentWeather.condition
                 PTNSLogConsole("🌤️ 实时天气获取成功: \(currentCondition.description)")
                 
@@ -117,11 +123,12 @@ final class PTWeatherManager {
                 let effectCode = "Apple_\(currentCondition.description)"
                 UserDefaults.standard.set(effectCode, forKey: kLastWeatherEffect)
                 
-                DispatchQueue.main.async {
-                    self.applyWeatherAnimation(for: currentCondition)
-                }
+                self.playCachedAnimation(effectCode: effectCode)
+                self.requestTask = nil
                 
             } catch {
+                guard !Task.isCancelled, self.requestGeneration == generation else { return }
+                self.requestTask = nil
                 PTNSLogConsole("❌ [天气服务] 请求失败: \(error.localizedDescription)")
                 
                 // 🌟 第四步：失败与重试逻辑的智能分流
@@ -134,7 +141,7 @@ final class PTWeatherManager {
                 } else {
                     // 情况 B：触发熔断保护，进入 30 分钟休眠期，并开启降级方案
                     PTNSLogConsole("⛔ [天气服务] 已连续失败 \(self.maxRetryLimit) 次！触发熔断保护。")
-                    self.fetchQWeatherFallback(for: location)
+                    self.fetchQWeatherFallback(for: location, generation: generation)
                 }
             }
         }
@@ -142,13 +149,13 @@ final class PTWeatherManager {
     
     // MARK: - 和风天气 (QWeather) 降级方案
     /// 使用和风天气 API 获取备用天气数据
-    private func fetchQWeatherFallback(for location: CLLocation) {
+    private func fetchQWeatherFallback(for location: CLLocation, generation: UInt64) {
         guard let qWeatherService else {
             PTNSLogConsole("ℹ️ [和风降级服务] 服务尚未初始化，跳过备用请求。")
             return
         }
 
-        Task { @MainActor [weak self, qWeatherService] in
+        requestTask = Task { @MainActor [weak self, qWeatherService] in
             guard let self else { return }
             do {
                 let lon = String(format: "%.2f", location.coordinate.longitude)
@@ -156,16 +163,18 @@ final class PTWeatherManager {
                 let parameter = WeatherParameter(location: "\(lon),\(lat)")
                 
                 let response = try await qWeatherService.weatherNow(parameter)
+                guard !Task.isCancelled, self.requestGeneration == generation else { return }
                 let iconCode = response.now.icon
                 
                 // 🌟 成功拿到和风天气后，持久化和风的特征码，并播放动画
                 let effectCode = "QWeather_\(iconCode)"
                 UserDefaults.standard.set(effectCode, forKey: kLastWeatherEffect)
                 
-                DispatchQueue.main.async {
-                    self.applyQWeatherAnimation(iconCode: iconCode)
-                }
+                self.playCachedAnimation(effectCode: effectCode)
+                self.requestTask = nil
             } catch {
+                guard !Task.isCancelled, self.requestGeneration == generation else { return }
+                self.requestTask = nil
                 PTNSLogConsole("❌ [和风降级服务] 请求彻底失败: \(error)")
             }
         }
@@ -173,7 +182,10 @@ final class PTWeatherManager {
 
     private func playCachedAnimation(effectCode: String) {
         guard let scene = PTWindowSceneDelegate.sceneDelegate() as? SceneDelegate else { return }
-        
+        guard lastEffectScene !== scene || lastAppliedEffect != effectCode else { return }
+        lastEffectScene = scene
+        lastAppliedEffect = effectCode
+
         // 解析缓存的代码
         if effectCode.hasPrefix("QWeather_") {
             let icon = effectCode.replacingOccurrences(of: "QWeather_", with: "")

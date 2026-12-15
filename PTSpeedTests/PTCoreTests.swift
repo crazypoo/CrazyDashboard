@@ -170,6 +170,20 @@ final class PTCoreTests: XCTestCase {
         )
     }
 
+    func testWidgetContentComparisonIgnoresOnlyTimestamp() {
+        let first = PTWidgetSharedStatus(fuelLevel: 42, tripKm: 10, isConnected: true,
+                                         parkedLat: 1, parkedLon: 2, address: "A",
+                                         lastUpdateTime: Date(timeIntervalSince1970: 1), languageIdentifier: "en")
+        let repeated = PTWidgetSharedStatus(fuelLevel: 42, tripKm: 10, isConnected: true,
+                                            parkedLat: 1, parkedLon: 2, address: "A",
+                                            lastUpdateTime: Date(timeIntervalSince1970: 2), languageIdentifier: "en")
+        let disconnected = PTWidgetSharedStatus(fuelLevel: 42, tripKm: 10, isConnected: false,
+                                                parkedLat: 1, parkedLon: 2, address: "A",
+                                                lastUpdateTime: repeated.lastUpdateTime, languageIdentifier: "en")
+        XCTAssertTrue(first.hasSameContent(as: repeated))
+        XCTAssertFalse(first.hasSameContent(as: disconnected))
+    }
+
     func testWidgetApplicationContextRoundTrip() {
         let source = PTWidgetSharedStatus(
             fuelLevel: 72,

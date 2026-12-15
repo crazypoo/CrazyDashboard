@@ -468,6 +468,9 @@ public class PTSpeedometerView: UIView {
     public func updateSpeed(_ currentSpeed: CGFloat, animated: Bool = true) {
         guard !isStartupAnimating else { return }
         if resetDisplayLink != nil { return } // 正在归零中，屏蔽残余的蓝牙数据
+        guard currentSpeed.isFinite, maxSpeed.isFinite, maxSpeed > 0 else { return }
+        // Non-animated calls may be layout/appearance changes and must still apply.
+        if animated, currentSpeedRaw == currentSpeed { return }
         _internalUpdateSpeed(currentSpeed, animated: animated)
     }
     
@@ -476,9 +479,11 @@ public class PTSpeedometerView: UIView {
         currentSpeedRaw = currentSpeed
         let safeSpeed = min(max(currentSpeed, 0), maxSpeed)
         if (unitLabel.text ?? "").contains(RPMUnit) {
-            speedLabel.text = String(format: "%.0f", safeSpeed / majorTickStep)
+            let text = String(format: "%.0f", safeSpeed / (majorTickStep > 0 ? majorTickStep : 1))
+            if speedLabel.text != text { speedLabel.text = text }
         } else {
-            speedLabel.text = "\(Int(safeSpeed))"
+            let text = "\(Int(safeSpeed))"
+            if speedLabel.text != text { speedLabel.text = text }
         }
         
         let speedRatio = safeSpeed / maxSpeed
@@ -492,8 +497,8 @@ public class PTSpeedometerView: UIView {
 
         let rotationTransform = CGAffineTransform(rotationAngle: targetAngle + .pi / 2)
         
-        if animated {
-            UIView.animate(withDuration: 0.2, delay: 0, options: .curveEaseOut, animations: {
+        if animated && !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .beginFromCurrentState], animations: {
                 self.needleView.transform = rotationTransform
             }, completion: nil)
             self.progressLayer.strokeEnd = speedRatio

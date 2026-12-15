@@ -54,10 +54,10 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         view.cellInCollection = { [weak self] collectionView, sectionModel, indexPath in
             guard let owner = self,
                   let rows = sectionModel.rows, rows.indices.contains(indexPath.row),
-                  let itemRow = Optional(rows[indexPath.row]),
-                  let box = itemRow.dataModel as? PTTripHistoryRowBox else {
+                  let box = rows[indexPath.row].dataModel as? PTTripHistoryRowBox else {
                 return nil
             }
+            let itemRow = rows[indexPath.row]
             let getCell = collectionView.dequeueReusableCell(withReuseIdentifier: itemRow.ID, for: indexPath)
             guard let cell = getCell as? PTTripDataCell else { return nil }
 
@@ -70,10 +70,10 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             }
 
             // 处理 GPX 导出交互
-            cell.gpxExportAction = { [weak owner] (gpxFileName, senderView) in
-                PTiCloudFileManager.shared.fetchCloudFileIfNeeded(fileName: gpxFileName) { [weak owner, weak senderView] localURL in
+            cell.gpxExportAction = { [weak owner, weak cell] (gpxFileName, senderView) in
+                PTiCloudFileManager.shared.fetchCloudFileIfNeeded(fileName: gpxFileName) { [weak owner, weak cell, weak senderView] localURL in
                     DispatchQueue.main.async {
-                        guard let owner, let senderView,
+                        guard let owner, let senderView, cell?.cellModel?.id == report.id,
                               let window = owner.viewIfLoaded?.window,
                               senderView.window === window,
                               window.windowScene?.activationState == .foregroundActive,

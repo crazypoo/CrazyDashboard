@@ -18,7 +18,8 @@ for path, sha in protected.items():
     if actual != sha:
         failures.append("manifest baseline mismatch: " + path)
 for args in [("diff", "--name-only", "-z", "--no-renames", base, "HEAD"),
-             ("diff", "--name-only", "-z", "--no-renames", "HEAD"),
+             ("diff", "--name-only", "-z", "--no-renames", "--cached", "HEAD"),
+             ("diff", "--name-only", "-z", "--no-renames"),
              ("ls-files", "--others", "--exclude-standard", "-z")]:
     for path in git(*args).decode().split("\0"):
         if frozen(path):

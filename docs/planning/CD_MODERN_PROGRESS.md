@@ -15,3 +15,12 @@ Base `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`. Scope: first code batch, not a 
 - 024–026: corrected earlier diagnosis: existing Context/Theme engines already had reference counting. Added idempotent owner identity for Dashboard, Twin and Pit Wall, and owner-ledger tests; runtime overlap/scene tests pending.
 - 030: active iPhone scene ID set; remove owner on resign/disconnect; CarPlay not included.
 - 041: multi-consumer ride stats; existing legacy callback retained; only presentation dispatch changed, no sampling or transport changes.
+
+## Third code batch
+
+- Follow-up: nil artwork after weak UIImage release does not bypass fallback; GPX export checks reused cell identity.
+- 046/047: repeated animated speed value does not restart pointer animation; begin-from-current-state and Reduce Motion; avoid identical corner-radius writes. No resolver/input changes.
+- 054: route thumbnails now use the actual PTools PTImageDownsampler API (512px), worker cancellation, bounded 48-image/12 MiB cache and request invalidation on nil model. UIKit/asset visual tests pending.
+- 071: weather request generation protects against stale Apple/QWeather results, cached effects deduplicated per scene, existing 30min/10km/5 retries and SDKs retained. WeatherKit/AMap real lifecycle pending.
+- 081/082/084: identical widget updates within 2 seconds suppressed; serialized latest-pending cloud writes; Watch and App Group immediate, connection/parking/language changes preserved; no new cloud scope. Added semantic comparison test.
+- Freeze script checks staged and unstaged separately.

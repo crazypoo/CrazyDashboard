@@ -118,7 +118,7 @@ public final class PTDashboardThemeEngine {
             return
         }
 
-        guard let lastArtworkData, !currentArtworkKey.isEmpty else {
+        guard let lastArtworkData, let track = lastTrackIdentifier, !track.isEmpty else {
             currentPalette = nil
             publish()
             return
@@ -136,13 +136,14 @@ public final class PTDashboardThemeEngine {
     // 中文：封面缺失或权限受限属于正常回退，不当作错误状态。
     public func updateArtwork(_ image: UIImage?, trackIdentifier: String) {
         // The same immutable UIImage instance needs neither another encode nor cancellation.
-        if lastArtworkImage === image, lastTrackIdentifier == trackIdentifier {
+        if lastTrackIdentifier == trackIdentifier,
+           (image != nil && lastArtworkImage === image || image == nil && lastArtworkData == nil) {
             retryCurrentArtworkIfNeeded()
             return
         }
         lastArtworkImage = image
         lastTrackIdentifier = trackIdentifier
-        let imageData = image.flatMap(Self.paletteData)
+        let imageData = image.flatMap { Self.paletteData($0) }
         let artworkKey = imageData.map {
             "\(trackIdentifier)|\(SHA256.hash(data: $0))"
         } ?? "\(trackIdentifier)|no-artwork"

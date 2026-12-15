@@ -118,6 +118,14 @@ public struct PTWidgetSharedStatus: Codable, Equatable, Sendable {
         PTWidgetSharedStatus(defaults: defaults) ?? .placeholder
     }
 
+    // Ignore the transport timestamp when deciding whether a repeated publication is useful.
+    nonisolated public func hasSameContent(as other: PTWidgetSharedStatus) -> Bool {
+        fuelLevel == other.fuelLevel && tripKm == other.tripKm &&
+        isConnected == other.isConnected && parkedLat == other.parkedLat &&
+        parkedLon == other.parkedLon && address == other.address &&
+        languageIdentifier == other.languageIdentifier
+    }
+
     nonisolated public func write(to defaults: UserDefaults) {
         defaults.set(fuelLevel, forKey: PTWidgetDataKeys.fuelLevel)
         defaults.set(tripKm, forKey: PTWidgetDataKeys.tripKm)

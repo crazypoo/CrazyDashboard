@@ -116,13 +116,13 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         // 当系统计算完真实的 AutoLayout bounds 后，这里会被自动调用。
         // 无论屏幕如何旋转、如何缩放，圆角永远是绝对精准的圆形。
         let speedRadius = speedometer.bounds.size.height / 2
-        if speedRadius > 0 {
+        if speedRadius > 0, speedometer.layer.cornerRadius != speedRadius {
             speedometer.layer.cornerRadius = speedRadius
             speedometer.clipsToBounds = true
         }
         
         let musicRadius = musicNowPlaying.bounds.size.height / 2
-        if musicRadius > 0 {
+        if musicRadius > 0, musicNowPlaying.layer.cornerRadius != musicRadius {
             musicNowPlaying.layer.cornerRadius = musicRadius
             musicNowPlaying.clipsToBounds = true
         }
