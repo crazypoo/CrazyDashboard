@@ -107,7 +107,9 @@ class PTTripDataCell: PTBaseSwipeCell {
         view.setImage(UIImage(.square.andArrowUp).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
         view.addActionHandlers { [weak self] sender in
             guard let self = self, let gpx = self.cellModel?.gpxFileName else {
-                PTProgressHUD.show(text: PTDashboardConfig.languageFunc(text: "alert_title"))
+                if let owner = self?.window {
+                    PTProgressHUD.show(text: PTDashboardConfig.languageFunc(text: "alert_title"), in: owner)
+                }
                 return
             }
             self.gpxExportAction?(gpx, sender)
