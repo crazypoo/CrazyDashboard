@@ -22,13 +22,18 @@ public class PTArcGaugeView: UIView {
     private let progressLayer = CAShapeLayer()
     private let tickLayer = CAShapeLayer()
     private let textContainerLayer = CALayer()
+    private var renderedSize: CGSize?
+    private var renderedScale: CGFloat?
     
     public let type: PTGaugeType
     
     public var progress: CGFloat = 0.0 {
         didSet {
+            guard progress.isFinite else { return }
             let safeProgress = max(0.0, min(1.0, progress))
-            progressLayer.strokeEnd = safeProgress
+            if progressLayer.strokeEnd != safeProgress {
+                progressLayer.strokeEnd = safeProgress
+            }
         }
     }
     
@@ -84,6 +89,10 @@ public class PTArcGaugeView: UIView {
         let h = self.bounds.height
         // 防止初始 bounds 为 0 时计算崩溃
         guard w > 0, h > 0 else { return }
+        let displayScale = traitCollection.displayScale
+        guard renderedSize != bounds.size || renderedScale != displayScale else { return }
+        renderedSize = bounds.size
+        renderedScale = displayScale
         
         // 🌟 1. 弦高定理求完美半径
         // 确保圆弧绝对贴合 width 和 height 组成的矩形，一像素都不会溢出
@@ -166,7 +175,7 @@ public class PTArcGaugeView: UIView {
             textLayer.font = UIFont.boldSystemFont(ofSize: 11)
             textLayer.foregroundColor = UIColor.white.cgColor
             textLayer.alignmentMode = .center
-            textLayer.contentsScale = UIScreen.main.scale
+            textLayer.contentsScale = displayScale
             
             textLayer.frame = CGRect(x: textX - 15, y: textY - 7, width: 30, height: 14)
             textContainerLayer.addSublayer(textLayer)

@@ -48,6 +48,9 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     private let ghostStatusLabel = UILabel()
     private var latestCoordinate: CLLocationCoordinate2D?
     private var latestTelemetrySnapshot = PTUnifiedVehicleTelemetrySnapshot.empty
+    private var latestTripStats: PTLiveTripStats?
+    private var latestMotion: PTMotionData?
+    private var latestLocationPresentation: (course: Double, altitude: Double)?
     
     lazy var lightControl: PTIndicatorPanel = {
         let view = PTIndicatorPanel()
@@ -72,7 +75,9 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         setupDashboardUI()
         
         PTTripManager.shared.addLiveStatsObserver(owner: dashboardEngineOwner) { [weak self] tripStats in
-            self?.tripStatsView.updateStats(with: tripStats)
+            guard let self else { return }
+            self.latestTripStats = tripStats
+            if self.window != nil { self.tripStatsView.updateStats(with: tripStats) }
         }
         ghostLiveStore.onChange = { [weak self] snapshot in
             self?.renderGhostStatus(snapshot)
@@ -110,6 +115,26 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         }
     }
     
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else {
+            ghostLiveStore.stop()
+            return
+        }
+        if let latestTripStats { tripStatsView.updateStats(with: latestTripStats) }
+        if let latestMotion, PTVehicleTelemetryBridge.shared.mode == .live {
+            renderMotion(latestMotion)
+        }
+        if let latestLocationPresentation, PTVehicleTelemetryBridge.shared.mode == .live {
+            compassRoller.updateHeading(latestLocationPresentation.course)
+            speedometer.updateEnvironment(altitude: latestLocationPresentation.altitude, pressureKpa: nil)
+        }
+        applyUnifiedTelemetry(PTVehicleTelemetryProjections.dashboard(from: latestTelemetrySnapshot))
+        renderDashboardContext(dashboardContextEngine.snapshot)
+        renderDashboardTheme(dashboardThemeEngine.tokens)
+        ghostLiveStore.start()
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         
@@ -131,18 +156,23 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     // MARK: - 数据绑定
     func motionSet(motionData: PTMotionData) {
         guard PTVehicleTelemetryBridge.shared.mode == .live else { return }
-        self.speedometer.updateEnvironment(altitude: nil, pressureKpa: motionData.pressure)
-        self.gForceView.updateGForce(x: motionData.gForceX, y: motionData.gForceY)
-        self.leanAngleGauge.updateLean(current: motionData.roll, leftMax: motionData.maxLeftLean, rightMax: motionData.maxRightLean)
-        self.bumpMeter.updateBump(zForce: motionData.gForceZ)
-        self.pitchGauge.updatePitch(degrees: motionData.pitch)
-        
-        // 处理机车事故警报 UI
+        latestMotion = motionData
+        if window != nil { renderMotion(motionData) }
+        // Warning inputs are never gated by view visibility.
         showEmergencyOverlay(motionData.isTipOverDetected)
         dashboardContextEngine.updateMotion(
             speedKmh: PTMotion.shared.currentSpeedKmh,
             warningActive: motionData.isTipOverDetected
         )
+    }
+
+    private func renderMotion(_ motionData: PTMotionData) {
+        self.speedometer.updateEnvironment(altitude: nil, pressureKpa: motionData.pressure)
+        self.gForceView.updateGForce(x: motionData.gForceX, y: motionData.gForceY)
+        self.leanAngleGauge.updateLean(current: motionData.roll, leftMax: motionData.maxLeftLean, rightMax: motionData.maxRightLean)
+        self.bumpMeter.updateBump(zForce: motionData.gForceZ)
+        self.pitchGauge.updatePitch(degrees: motionData.pitch)
+ 
     }
         
     @objc private func handleLocationUpdate(_ notification: Notification) {
@@ -150,6 +180,8 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         guard PTVehicleTelemetryBridge.shared.mode == .live else { return }
 
         latestCoordinate = tripData.currentLocation?.coordinate
+        latestLocationPresentation = (tripData.courseDegree, tripData.altitude)
+        guard window != nil else { return }
         updateLiveGhost(timestamp: tripData.currentLocation?.timestamp ?? Date())
 
         // EN: Location updates only drive heading and environment; speed is rendered by the unified resolver.
@@ -161,6 +193,7 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
 
     func vehicleTelemetryDidUpdate(_ snapshot: PTUnifiedVehicleTelemetrySnapshot) {
         latestTelemetrySnapshot = snapshot
+        guard window != nil else { return }
         applyUnifiedTelemetry(PTVehicleTelemetryProjections.dashboard(from: snapshot))
         if let location = snapshot.location {
             latestCoordinate = CLLocationCoordinate2D(
@@ -345,13 +378,17 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         dashboardThemeEngine.acquire(owner: dashboardEngineOwner)
         renderDashboardContext(dashboardContextEngine.snapshot)
         renderDashboardTheme(dashboardThemeEngine.tokens)
-        ghostLiveStore.start()
+        if window != nil { ghostLiveStore.start() }
     }
         
     private func showEmergencyOverlay(_ show: Bool) {
         // 防止重复触发动画，影响性能
         guard crashOverlay.isHidden == show else { return }
         
+        if window == nil || UIAccessibility.isReduceMotionEnabled {
+            crashOverlay.isHidden = !show
+            return
+        }
         UIView.transition(with: crashOverlay, duration: 0.3, options: .transitionCrossDissolve, animations: {
             self.crashOverlay.isHidden = !show
         }, completion: nil)
@@ -363,6 +400,7 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         speedometer.playStartupSweep(duration: 1.5)
         PTMOTOParkingManager.shared.clearParkingSpot()
         dashboardContextEngine.refresh()
+        if window != nil { ghostLiveStore.start() }
     }
     
     @objc func handleMotorcycleDisconnect() {
@@ -380,7 +418,7 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
 
     @objc private func handleDashboardThemeChange(_ notification: Notification) {
         guard let tokens = notification.userInfo?["tokens"] as? PTDashboardThemeTokens else { return }
-        renderDashboardTheme(tokens)
+        if window != nil { renderDashboardTheme(tokens) }
     }
 
     // EN: The Dashboard adapter touches only decorative surfaces; map and safety indicators keep their semantics.
@@ -420,7 +458,8 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     // ES: El Ghost en vivo es solo informativo y desaparece cuando no se prueba la superposición.
     // 中文：实时 Ghost 仅用于信息展示，未确认路线重叠时立即隐藏。
     private func updateLiveGhost(timestamp: Date) {
-        guard PTTripManager.shared.isRecordingRide,
+        guard window != nil, PTTripManager.shared.isRecordingRide,
+              dashboardContextEngine.snapshot.primaryContext != .warning,
               let coordinate = latestCoordinate else {
             ghostStatusLabel.isHidden = true
             return
@@ -434,7 +473,8 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     }
 
     private func renderGhostStatus(_ snapshot: PTRideGhostLiveSnapshot) {
-        guard PTTripManager.shared.isRecordingRide else {
+        guard window != nil, PTTripManager.shared.isRecordingRide,
+              dashboardContextEngine.snapshot.primaryContext != .warning else {
             ghostStatusLabel.isHidden = true
             return
         }

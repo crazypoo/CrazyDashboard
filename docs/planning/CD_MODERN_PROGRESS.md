@@ -243,3 +243,9 @@ Code checkpoint `e4ea0b0c7d8a1d781f4bc169d703349dae3beb48`. Code commits this co
 | CD-MODERN-118 | PENDING |
 | CD-MODERN-119 | PENDING |
 | CD-MODERN-120 | PARTIAL |
+
+## Continuation batch J
+
+- 048: latest-state context delivery drops superseded pending snapshots, immediate safety/maneuver/connection-degradation transitions, ordinary 20Hz budget retained. Motion presentation cannot clear an active ABS warning merely by delivering a new motion sample. Added policy XCTest; raw inputs untouched.
+- 044/045/046: dashboard off-window ordinary motion/telemetry/ride-stat rendering deferred, latest values reapplied on attachment, warnings still immediate; ArcGauge static geometry cached by size/scale, equal progress skipped; Speedometer stops detached display links and respects Reduce Motion for startup/reset, validates environment label inputs.
+- 049: Ghost route preparation moved off main actor, cancellation/generation guards, visibility stop/reload, protect warning overlay from late Ghost status. Existing overlap and route normalization algorithms retained. Actual iOS compilation and visual/ride tests pending.

@@ -573,6 +573,8 @@ nonisolated struct PTRideGhostLiveResolver: Sendable {
 final class PTRideGhostLiveStore {
     private var resolver = PTRideGhostLiveResolver(route: nil)
     private var loadTask: Task<Void, Never>?
+    private var loadGeneration: UInt64 = 0
+    private var loadedReportID: String?
     private(set) var snapshot = PTRideGhostLiveSnapshot.unavailable
     var onChange: ((PTRideGhostLiveSnapshot) -> Void)?
 
@@ -588,6 +590,9 @@ final class PTRideGhostLiveStore {
             .sorted { $0.startTime > $1.startTime }
             .first
         guard let report, let fileName = report.gpxFileName else { return }
+        guard loadedReportID != report.id else { return }
+        loadGeneration &+= 1
+        let generation = loadGeneration
 
         loadTask = Task { [weak self] in
             do {
@@ -596,26 +601,34 @@ final class PTRideGhostLiveStore {
                     restoreFromICloud: true
                 )
                 try Task.checkCancellation()
-                let points = try await Task.detached(priority: .utility) {
-                    try PTGPXParser.parseTrack(data: data)
-                }.value
-                let session = try PTRideReplayBuilder.makeSession(report: report, trackPoints: points)
-                let route = PTRideGhostRouteNormalizer.make(session: session)
-                guard !Task.isCancelled else { return }
-                self?.resolver = PTRideGhostLiveResolver(route: route)
-                self?.loadTask = nil
-            } catch is CancellationError {
-                self?.loadTask = nil
+                let worker = Task.detached(priority: .utility) {
+                    try Task.checkCancellation()
+                    let points = try PTGPXParser.parseTrack(data: data)
+                    try Task.checkCancellation()
+                    let session = try PTRideReplayBuilder.makeSession(report: report, trackPoints: points)
+                    try Task.checkCancellation()
+                    return PTRideGhostLiveResolver(route: PTRideGhostRouteNormalizer.make(session: session))
+                }
+                let resolver = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: { worker.cancel() }
+                guard !Task.isCancelled, let self, self.loadGeneration == generation else { return }
+                self.resolver = resolver
+                self.loadedReportID = report.id
+                self.loadTask = nil
             } catch {
-                self?.loadTask = nil
-                self?.publish(.unavailable)
+                guard let self, self.loadGeneration == generation else { return }
+                self.loadTask = nil
+                if !Task.isCancelled { self.publish(.unavailable) }
             }
         }
     }
 
     func stop() {
+        loadGeneration &+= 1
         loadTask?.cancel()
         loadTask = nil
+        loadedReportID = nil
         resolver = PTRideGhostLiveResolver(route: nil)
         publish(.unavailable)
     }
@@ -638,7 +651,11 @@ final class PTRideGhostLiveStore {
                 snapshot.routeProgress != next.routeProgress ||
                 snapshot.timeDeltaSeconds != next.timeDeltaSeconds ||
                 snapshot.speedDeltaKmh != next.speedDeltaKmh ||
-                snapshot.rpmDelta != next.rpmDelta else { return }
+                snapshot.rpmDelta != next.rpmDelta ||
+                snapshot.historicalSpeedKmh != next.historicalSpeedKmh ||
+                snapshot.historicalRPM != next.historicalRPM ||
+                snapshot.historicalRoadQuality != next.historicalRoadQuality ||
+                snapshot.fallbackAction != next.fallbackAction else { return }
         snapshot = next
         onChange?(next)
     }

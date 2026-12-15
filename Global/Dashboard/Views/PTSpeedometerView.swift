@@ -251,6 +251,21 @@ public class PTSpeedometerView: UIView {
         }
     }
     
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window == nil else { return }
+        // CADisplayLink owns its target; detach must break that retention.
+        let completion = sweepCompletion
+        sweepDisplayLink?.invalidate()
+        sweepDisplayLink = nil
+        sweepCompletion = nil
+        isStartupAnimating = false
+        resetDisplayLink?.invalidate()
+        resetDisplayLink = nil
+        stopRedlineFlashing()
+        completion?()
+    }
+
     // MARK: - 基础 UI 设置
     private func setupUI() {
         self.backgroundColor = UIColor.black.withAlphaComponent(0.6)
@@ -512,13 +527,16 @@ public class PTSpeedometerView: UIView {
     }
 
     public func updateEnvironment(altitude: Double?, pressureKpa: Double?) {
-        if let alt = altitude {
-            self.altitudeLabel.text = PTDashboardConfig.language(key: "elevation_value", Int(alt))
+        if let alt = altitude, alt.isFinite,
+           alt >= Double(Int.min), alt < Double(Int.max) {
+            let text = PTDashboardConfig.language(key: "elevation_value", Int(alt))
+            if altitudeLabel.text != text { altitudeLabel.text = text }
         }
-        
-        if let kpa = pressureKpa, kpa > 0 {
+        if let kpa = pressureKpa, kpa.isFinite, kpa > 0 {
             let hpa = kpa * 10.0
-            self.pressureLabel.text = PTDashboardConfig.language(key: "hpa_value", hpa)
+            guard hpa.isFinite else { return }
+            let text = PTDashboardConfig.language(key: "hpa_value", hpa)
+            if pressureLabel.text != text { pressureLabel.text = text }
         }
     }
     
@@ -529,7 +547,12 @@ public class PTSpeedometerView: UIView {
     public func playStartupSweep(duration: TimeInterval = 1.2, completion: (() -> Void)? = nil) {
         // 如果正在动画中，则忽略重复调用
         guard !isStartupAnimating else { return }
-        
+        if UIAccessibility.isReduceMotionEnabled || window == nil || !duration.isFinite || duration <= 0 {
+            completion?()
+            return
+        }
+        resetDisplayLink?.invalidate()
+        resetDisplayLink = nil
         isStartupAnimating = true
         sweepDuration = duration
         sweepCompletion = completion
@@ -580,7 +603,10 @@ public class PTSpeedometerView: UIView {
     /// 触发仪表盘带物理惯性的平滑归零
     public func resetToZeroWithAnimation() {
         // 如果正在播放通电自检动画，或者当前速度已经是 0，则忽略
-        guard !isStartupAnimating else { return }
+        if isStartupAnimating || UIAccessibility.isReduceMotionEnabled || window == nil {
+            resetForDisconnectedState()
+            return
+        }
         guard currentSpeedRaw > 0 else { return }
         
         // 记录开始归零时的瞬时速度

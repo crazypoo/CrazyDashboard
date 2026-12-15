@@ -21,6 +21,28 @@ nonisolated struct PTDashboardEngineOwners: Sendable {
     mutating func remove(_ id: UUID) -> Bool { ids.remove(id) != nil }
 }
 
+// Pure scheduling policy for presentation only. A return to the published state
+// invalidates a queued intermediate state; safety/navigation transitions bypass
+// the ordinary 20Hz presentation budget.
+nonisolated enum PTDashboardContextDelivery: Equatable {
+    case discardPending
+    case publishNow
+    case coalesce
+
+    static func decide(current: PTDashboardContextSnapshot,
+                       candidate: PTDashboardContextSnapshot,
+                       force: Bool, elapsed: TimeInterval) -> Self {
+        if force { return .publishNow }
+        if candidate.isEquivalentState(to: current) { return .discardPending }
+        for context in [PTDashboardContext.warning, .maneuver, .connectionDegraded] {
+            if current.activeContexts.contains(context) != candidate.activeContexts.contains(context) {
+                return .publishNow
+            }
+        }
+        return elapsed >= 0.05 ? .publishNow : .coalesce
+    }
+}
+
 @MainActor
 public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsumer {
     public static let shared = PTDashboardContextEngine()
@@ -39,6 +61,7 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
     private var navigationDistanceMeters: Double?
     private var navigationRoadName: String?
     private var motionWarningActive = false
+    private var absWarningActive = false
     private var lastPublishedAt = Date.distantPast
     private var pendingSnapshot: PTDashboardContextSnapshot?
     private var throttleTask: Task<Void, Never>?
@@ -122,6 +145,7 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
         mediaResetTask?.cancel()
         mediaResetTask = nil
         pendingSnapshot = nil
+        input.mediaChanged = false
     }
 
     public func refresh() {
@@ -136,7 +160,7 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
         input.speedKmh = sanitizedSpeed(speedKmh)
         input.isRiding = PTTripManager.shared.isRecordingRide
             || (input.speedKmh.map { $0 >= 3 } ?? false)
-        input.warningActive = motionWarningActive
+        input.warningActive = motionWarningActive || absWarningActive
         recompute()
     }
 
@@ -144,7 +168,8 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
         let speed = sanitizedSpeed(snapshot.speedKmh ?? PTMotion.shared.currentSpeedKmh)
         input.speedKmh = speed
         input.isRiding = PTTripManager.shared.isRecordingRide || (speed.map { $0 >= 3 } ?? false)
-        input.warningActive = motionWarningActive || snapshot.absLightOn == true
+        absWarningActive = snapshot.absLightOn == true
+        input.warningActive = motionWarningActive || absWarningActive
         updateConnection(PTVehicleConnectivityCoordinator.shared.snapshot, shouldRecompute: false)
         recompute()
     }
@@ -208,7 +233,6 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
             navigationDistanceMeters: navigationDistanceMeters,
             navigationRoadName: navigationRoadName
         )
-        guard force || !candidate.isEquivalentState(to: snapshot) else { return }
         enqueue(candidate, force: force)
     }
 
@@ -218,9 +242,17 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
     private func enqueue(_ candidate: PTDashboardContextSnapshot, force: Bool) {
         let now = Date()
         let elapsed = now.timeIntervalSince(lastPublishedAt)
-        if force || elapsed >= 0.05 {
+        switch PTDashboardContextDelivery.decide(current: snapshot, candidate: candidate,
+                                                force: force, elapsed: elapsed) {
+        case .discardPending:
+            cancelPendingDelivery()
+            return
+        case .publishNow:
+            cancelPendingDelivery()
             publish(candidate)
             return
+        case .coalesce:
+            break
         }
 
         pendingSnapshot = candidate
@@ -236,6 +268,12 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
             self?.throttleTask = nil
             self?.publishPending()
         }
+    }
+
+    private func cancelPendingDelivery() {
+        throttleTask?.cancel()
+        throttleTask = nil
+        pendingSnapshot = nil
     }
 
     private func publishPending() {

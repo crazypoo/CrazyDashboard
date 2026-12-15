@@ -72,6 +72,18 @@ final class PTDashboardContextBuild82Tests: XCTestCase {
         XCTAssertTrue(snapshot.presentation(for: .media).isVisible)
     }
 
+    func testPresentationQueueDropsIntermediateStateAndPrioritizesSafety() {
+        let parked = PTDashboardContextResolver.resolve(.init())
+        let riding = PTDashboardContextResolver.resolve(.init(isRiding: true))
+        let warning = PTDashboardContextResolver.resolve(.init(warningActive: true))
+        let maneuver = PTDashboardContextResolver.resolve(.init(isNavigating: true, isManeuver: true))
+        XCTAssertEqual(PTDashboardContextDelivery.decide(current: parked, candidate: riding, force: false, elapsed: 0.01), .coalesce)
+        XCTAssertEqual(PTDashboardContextDelivery.decide(current: parked, candidate: parked, force: false, elapsed: 0.01), .discardPending)
+        XCTAssertEqual(PTDashboardContextDelivery.decide(current: parked, candidate: warning, force: false, elapsed: 0.01), .publishNow)
+        XCTAssertEqual(PTDashboardContextDelivery.decide(current: warning, candidate: parked, force: false, elapsed: 0.01), .publishNow)
+        XCTAssertEqual(PTDashboardContextDelivery.decide(current: riding, candidate: maneuver, force: false, elapsed: 0.01), .publishNow)
+    }
+
     func testInvalidSpeedCannotCreateRidingState() {
         let snapshot = PTDashboardContextResolver.resolve(
             PTDashboardContextInput(speedKmh: .infinity)
