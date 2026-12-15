@@ -1,0 +1,47 @@
+# CD-MODERN dependency and upstream proposal checkpoint
+
+Reviewed CrazyDashboard `371b5a5f74d261febf95888dcc2e0855f03bd2fd` and pinned PTools `bb0fdadbfe61a9daa467e9703c235b665685e908` on 2026-12-15. Source-only findings; no compiler diagnostics, dependency resolution, performance measurements, or PTools repository edits.
+
+## 004 / 101 / 108 — static dependency boundary
+
+| Target | Direct SwiftPM products in project.pbxproj | Other boundary |
+|---|---|---|
+| PTSpeed | QWeatherSDK, CrazyDashboardPToolsCompatibility | CocoaPods checks/embed/resources; Jieli embed; Watch and Widget embedding |
+| PTSpeedTests | CrazyDashboardPToolsCompatibility | hosted test target depends on PTSpeed |
+| PTSpeedUITests | none declared | UI test host dependency |
+| xp400WidgetExtension | none declared | own synchronized group |
+| xp400watch Watch App | none declared | own synchronized group |
+
+The compatibility package exports module PooTools and pins upstream PTools, SnapKit 5.7.1, IQKeyboardManager 8.0.3, IQKeyboardToolbarManager 1.1.5 and IQKeyboardToolbar 1.1.4. It includes the aggregate ptools and explicit legacy product closure. It remains required by frozen sources. Do not remove it before resolving and compiling the full graph.
+
+Both checked-in Package.resolved files agree on PTools revision and QWeatherSDK 5.2.2. The workspace lock lists 29 identities; the project workspace lock lists 30, with additional swift-protobuf 1.37.0. This is a pre-existing difference, not evidence that the workspace build is broken or a reason to regenerate locks without macOS resolution. Do not upgrade or synchronize locks blindly.
+
+Project configuration declares Swift 5.0 for the app; hosted tests Swift 6.0 with complete strict-concurrency checking. MainActor default isolation is present in relevant app/watch settings. Minimum iOS 17 / watchOS 10.6 retained. Actual compiler warning inventory requires Xcode; no global language-mode changes. Full per-file imports, exact resource bundle ownership, membership audit and warnings are still outstanding.
+
+## 034 — tab selection decision
+
+The pinned PTools public `PTTabBarSelectionAnimationConfiguration` defaults to automatic style, system-like media crossfade, and interactive dragging only on iOS 26+. It exposes water, viscous, minimal and performance presets. The pinned drag-media guide specifies Reduce Motion fallback, committed-vs-preview selection separation and no per-frame view allocation. CrazyDashboard presently configures glass appearance and cached navigation controllers, not a fluid preset. Preserve that behavior; do not force water/viscous, change OS default dragging, or introduce a new riding-time toggle. Parking-only evaluation requires device UI/interaction tests. No new experimental feature enabled.
+
+## 109 / 110 — generic PTools backflow proposal
+
+The following are proposals/reuse decisions, not changes to PTools. All test inputs are synthetic generic values; no vehicle protocol, keys, diagnostic data, location history, real reports or proprietary fixtures are included.
+
+| Generic candidate | Pinned API evidence / decision | Isolated acceptance |
+|---|---|---|
+| Stable-ID asynchronous list | `PTCollectionModelStore` already separates stable diffable identity from mutable content. `PTLoadGenerationCoordinator` already supports begin, replaceTask, isCurrent and invalidate with cancellation. Do not create another list store or generation engine. Propose an integration recipe for item ID + resource version and exactly-once cleanup, including bounded keyed workers. | reorder/delete/rebind while task suspended; cancelled old completion cannot remove newer request; actual in-flight work stays bounded |
+| Shared consumer lease | App's owner-ID and last-owner stop behavior suggests a generic owner lease contract. Existing generation coordinator handles a single latest operation, not a demonstrated multi-owner contract. Investigate existing shared-service APIs before any upstream implementation; proposal is conditional, not proof of an upstream gap. | duplicate acquire/release, multiple owners, final owner stops service, stale release after reacquire |
+| Revision-gated persistence status | Propose an optional pure revision-result gate for UI status, not a new persistence backend. Preserve app-specific atomic commits, cloud reconciliation and tombstones in the app. Check PToolsStorage API overlap before implementation. | old failure after new success, old success after new failure, explicit delete invalidates retry |
+| Low-overhead display scheduling | PToolsCore already exposes injectable clocks, PTDeadline and PTSharedTimeScheduler (fixed-delay/fixed-period skipping missed slots); PToolsObservability already provides bounded recorder, redaction and local OSLog sink. Reuse before proposing an optional latest-value presentation adapter. No raw-stream throttle, no upload. | burst input, immediate critical-state delivery, deterministic fake-clock tests, bounded queue |
+| Read-only local HTTP | PToolsHTTPServer already has incremental parser, bounded headers/body, maxConnections, idleTimeout and handlerTimeout. Its configuration also declares headerTimeout; the reviewed server implementation has no reference to this field, so specifically verify absolute header-deadline enforcement before proposing an upstream fix or replacing the app listener. Do not reproduce parser/server. | fragmented benign headers, slow partial header bounded by absolute deadline, connection limit, cancel/stop, loopback or synthetic LAN fixture, no credentials or real data |
+
+Pinned evidence:
+- [PTCollectionModelStore](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/Base/PTCollectionModelStore.swift)
+- [PTLoadGenerationCoordinator](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/PToolsCore/PTLoadGenerationCoordinator.swift)
+- [PTTimeScheduler](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/PToolsCore/PTTimeScheduler.swift)
+- [PTObservability](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/PToolsObservability/PTObservability.swift)
+- [PTHTTPParser](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/PToolsHTTPServer/PTHTTPParser.swift)
+- [PTHTTPServer](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/PToolsHTTPServer/PTHTTPServer.swift)
+- [PTHTTPTypes](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/PToolsHTTPServer/PTHTTPTypes.swift)
+- [TabBar selection configuration](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/Base/PTTabBarSelectionCoordinator.swift)
+
+Scope: candidate list and isolated proposal document delivered (109/110); not upstream implementation, complete API audit, or HTTP transport equivalence proof. 099 remains pending. 

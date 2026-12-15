@@ -206,12 +206,28 @@ Historical table superseded by the cumulative table below.
 - Verified complete recursive Git trees against freeze baseline `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`: 111 protected blobs unchanged; zero BLE/OBD tree differences; project configuration, lockfiles, package declarations, compatibility directory, Info.plist and entitlements unchanged. Three code/test paths changed in this batch.
 - Isolated Git test suite: 8/8 passed. No Xcode or iOS runtime here; GPX UI/share and deletion regression, full checkout freeze execution, performance profiling and vehicle tests remain pending. 017 still partial (snapshot IO cancellation/lifecycle not closed). No PTools repository edits.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch T
+
+- 017/018/054/105: history page now owns cancellable file-read and share tasks; call the existing persistence actor directly instead of wrapping an unstructured legacy callback. Maintain four in-flight thumbnail slots until the read worker actually returns, guard per-key request UUID, vehicle/report identity and current GPX filename, skip stale UI delivery, cancel on page disappearance/deinit and retry on appearance. Use current review markers at snapshot handoff. Cell image read now propagates cancellation into the actor's download wait. Existing SDK snapshot queue and raw GPX recording/parsing remain unchanged. A synchronous XMLParser parse already underway and an AMap snapshot already handed off are not forcibly interrupted. 017 remains partial: GPX filename is timestamped to seconds rather than a guaranteed resource version; same-name cloud replacement/collision and SDK cancellation/pressure still need closure. 018 remains code implemented; no duplicate credit. 054/105 remain partial.
+- 004/101: direct target products, lockfile difference and compiler language settings recorded; no changes to project or dependency graph. Full imports/resources and real warnings still outstanding.
+- 034: retain pinned automatic system-like animation and existing Reduce Motion behavior; no experimental fluid preset enabled. Device evaluation pending.
+- 109/110: delivered generic candidate and isolated upstream proposal audit in [CD_MODERN_DEPENDENCY_AND_BACKFLOW_AUDIT.md](CD_MODERN_DEPENDENCY_AND_BACKFLOW_AUDIT.md); no PTools writes or private protocol data. Documentation deliverables are counted separately from code.
+
+## Cumulative implementation accounting (2026-12-15, continuation T)
+
+- Code checkpoint `371b5a5f74d261febf95888dcc2e0855f03bd2fd`. Code commits `38f9a27771afdc4cf9d668caf9ac566809131dbc` and `371b5a5f74d261febf95888dcc2e0855f03bd2fd`.
+- Code implemented: 38/120 (31.67%); partial 42; retained 3; documented deliverables 2; pending 35. Code + retained + documented = 43/120 (35.83%), not runtime acceptance. 004/101 moved pending to partial, 034 retained, 109/110 documented. Existing 017/054/105 advanced within partial. No new fully closed code item claimed.
+- Complete recursive Git tree comparison at code checkpoint: 111 protected blobs unchanged against `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`, no BLE/OBD tree diff; project.pbxproj, lockfiles, package declarations, compatibility directory, entitlements and Info.plist unchanged.
+- No new XCTest execution, full Xcode build, simulator, device, vehicle or performance measurements this batch. No changes to vehicle logic, dependencies or PTools repository.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
 | CD-MODERN-002 | PARTIAL |
 | CD-MODERN-003 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-004 | PENDING |
+| CD-MODERN-004 | PARTIAL — direct target and lock graph recorded; full import/resource audit pending |
 | CD-MODERN-005 | PARTIAL |
 | CD-MODERN-006 | PENDING |
 | CD-MODERN-007 | PENDING |
@@ -241,7 +257,7 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-031 | PARTIAL |
 | CD-MODERN-032 | PENDING |
 | CD-MODERN-033 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-034 | PENDING |
+| CD-MODERN-034 | RETAINED — pinned system-like default and Reduce Motion reviewed; no experimental fluid opt-in |
 | CD-MODERN-035 | PENDING |
 | CD-MODERN-036 | PARTIAL |
 | CD-MODERN-037 | PENDING |
@@ -308,7 +324,7 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-098 | PENDING |
 | CD-MODERN-099 | PENDING |
 | CD-MODERN-100 | PENDING |
-| CD-MODERN-101 | PENDING |
+| CD-MODERN-101 | PARTIAL — target Swift language/isolation settings recorded; compiler diagnostics pending |
 | CD-MODERN-102 | PARTIAL |
 | CD-MODERN-103 | PARTIAL |
 | CD-MODERN-104 | PENDING |
@@ -316,8 +332,8 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-106 | PENDING |
 | CD-MODERN-107 | PENDING |
 | CD-MODERN-108 | PENDING |
-| CD-MODERN-109 | PENDING |
-| CD-MODERN-110 | PENDING |
+| CD-MODERN-109 | DOCUMENTED — candidate and existing upstream API comparison |
+| CD-MODERN-110 | DOCUMENTED — isolated generic proposals in app repository only |
 | CD-MODERN-111 | PENDING |
 | CD-MODERN-112 | PENDING |
 | CD-MODERN-113 | PARTIAL |
