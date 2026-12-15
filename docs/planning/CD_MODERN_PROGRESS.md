@@ -155,6 +155,42 @@ Code checkpoint `69b28f8c73369a245606f4e060d878cd6a7319f8`. Code commits this co
 - Git recursive tree check: all 111 protected blobs unchanged from `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no changes/additions/deletions under Global/BLE or Global/OBD; project.pbxproj, Package.swift/resolved, Podfile/lock, entitlements, Info.plist, PToolsCompatibility unchanged. 17 paths changed since `57f67516dc7965615591e46ba126a8238e9a59de` including this file; 50 paths compared to freeze baseline.
 - No Xcode environment; build, device tests and actual CPU/GPU/memory measurements remain unverified. Full 120-item implementation not closed. No dependency graph, raw capture or vehicle protocol changes authorized or made.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch N
+
+- 069/105: Vehicle Intelligence now uses a compact Ride DNA projection (same sample count and highest review marker) and caches it by vehicle/history revision, skips expired ride computation, bounds both caches to eight vehicles and queries indexed per-vehicle history before the 48-report limit. Live ABS evidence is scoped to the current vehicle; cached summary is rejected on ABS warning-state change or expiry. Nontelemetry changes invalidate summaries; one scheduled latest-state recompute replaces indefinitely cancelled trailing debounce under continuous input. Added DNA equivalence fixture. Remaining full-analysis main-actor cost and device profiling are not closed. No raw telemetry, notification eligibility, source/freshness resolver, recording or protocol changes.
+
+## Continuation batch O
+
+- 029/075: update checker caches the fetched manifest rather than returning false .latest during the 30-minute window; evaluates current time, bundle, version and mandatory age on every request, keeps the single in-flight fetch, retries unavailable state after 60 seconds. Future-dated/expired enforcement is rejected. Optional explicit dismiss/update actions preserve the 30-minute quiet interval per build; an alert that could not be presented can be offered on a later eligible scene. Required updates are not falsely suppressed. Existing URLSession URL, cache policy and 10-second timeout unchanged; PTools executor replacement still blocked on isolated transport equivalence. Added eight policy checks in XCTest.
+
+## Continuation batch P
+
+- 086/103: navigation ActivityKit content updates now drain a latest-value slot in one serialized worker, deduplicate delivered states, reject nonfinite display values, clear pending state on stop/new start, and gate completions by activity ID/generation. Intercom reconciliations run one serial loop instead of cancelling suspended system operations and starting overlapping ones; stale permission/duplicate-cleanup completions cannot overwrite newer desired state. Added pure latest-state XCTest. PTools PTActivityCoordinator pinned API tracks only its private activity reference; no existing-activity adoption or all-orphan reconciliation API, and its end operation clears the instance after suspension without checking newer start. Retain native lifecycle and existing ActivityAttributes, no changes to PTT wire/audio/permission or navigation commands. Actual ActivityKit device verification outstanding.
+
+## Continuation batch Q
+
+- 058: PTT avatar picker adopts actual pinned PTMediaLibSelectionOptions instance snapshot; preserves image-only/no-camera/no-edit policy, no global selection mutation, sets callback before presentation and weakens UI ownership. Feedback remains PHPicker (limited-consent path). No PTT transport/media broadcast changes.
+- 089: ordinary PTT member UI diffs stable MCPeerID membership/order, reuses existing avatar views and their signal state, skips unchanged speaking/signal renders, delivers signal UI on main queue and weakens queued callbacks. Uses PTools PTMotionPolicy for decorative speaking glow. Does not edit PTLocalIntercomManager, audio, peer protocol, service or permissions.
+- 038/043/047: Lean/Pitch display validates finite inputs before Int conversion, caches lean path by geometry, avoids redundant label/transform/layer writes; pinned PTools PTMotionPolicy respects Reduce Motion and attached/active scene; bump view skips equal progress. Existing warning threshold and raw motion remain untouched. Other display paths and device visual checks remain open.
+
+## Continuation batch R
+
+- 069: scheduled intelligence recomputation now reuses the same history-revision, source-invalidation, ABS-state and expiry-checked cache used by synchronous consumers; suppress duplicate publication of an identical cached summary. The one-second ordinary summary window is bounded; raw/safety inputs are not throttled. Full-analysis computation still runs on MainActor for cache misses, tracked under 105.
+- 086: the latest-value slot is actor-owned, not passed across actor boundaries; remove unnecessary generic Sendable constraint so ActivityKit's existing ContentState declarations remain unchanged.
+- Independent Linux Swift 6.2.1 harness copied the version-policy and latest-value-slot algorithms with minimal manifest/value types: 10 version policy and 6 latest-state queue checks passed. No actual ActivityKit or iOS compilation.
+
+## Cumulative implementation accounting (2026-12-15, continuation N–R)
+
+Code checkpoint `18d90b683f69323baa6afe37ca6f17760daeed33`. Code commits this continuation: `04e01495a302e6de687314955d3b38a50b19e714`, `1ee03aa9a5160ab2cfc89615dd48e3621a8a9a97`, `8628c3673b025835b16df84f612e5654948e57b9`, `f02f5b83688c1d0c59603c8be38b49e5f0017668`, `18d90b683f69323baa6afe37ca6f17760daeed33`.
+
+- Code implementation: 36/120 (30.00%), partial 42, retained 2, pending 40. These counts distinguish code from acceptance.
+- 058: audited PTT picker global-configuration call and migrated to pinned instance selection options. Feedback uses limited-consent PHPicker, intentionally retained. 069: bounded vehicle/history-revision ride projection and summary caches, source invalidation/expiry, scoped live ABS evidence, non-starving scheduling; health and road read caches already present. 105 remains partial: intelligence cache misses still compute on MainActor. 086: retain native ActivityKit after pinned API review (system orphan discovery/reconciliation and suspended end/start semantics); code improvements to serialized navigation and PTT presentation landed. 089 remains partial: stable peer view diff, signal/speaking rendering and picker isolated, not complete extraction of a manager-side presentation interface. 047 remains partial: lean geometry cached, broader layout audit and measurements outstanding. 075 remains partial: update policy/single-flight fixed but URLSession retained, no equivalent PTNetworkExecutor isolated transport established. 020/063 remain partial: corrupt-load recovery and cross-device conflict reconciliation not modified in this continuation; a safe recovery policy is still needed.
+- Authored XCTest fixtures for Ride DNA projection equivalence, update policy and latest-state Activity slot. Linux Swift 6.2.1 isolated copied-algorithm harness with minimal manifest/value types passed 10 version policy and 6 latest-state slot checks (16 total). These are not Xcode/ActivityKit/UI tests, nor performance measurements. No new Xcode XCTest executed.
+- Git recursive tree comparison: all 111 protected blobs unchanged from `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no additions/deletions/changes in Global/BLE or Global/OBD; PTLocalIntercomManager unchanged; project.pbxproj, Package.swift/resolved, Podfile/lock, entitlements, Info.plist, PToolsCompatibility unchanged. 12 paths changed since `be1c7dd02419aaf8d54b9378b561b45d95b28051`, including this file; 56 paths relative to freeze baseline.
+- No Xcode or iOS runtime; real compilation, device/vehicle validation, CPU/GPU/memory metrics and full implementation closure remain outstanding. No dependency upgrades or PTools repository changes.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -214,7 +250,7 @@ Code checkpoint `69b28f8c73369a245606f4e060d878cd6a7319f8`. Code commits this co
 | CD-MODERN-055 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-056 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-057 | PARTIAL |
-| CD-MODERN-058 | PENDING |
+| CD-MODERN-058 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-059 | PENDING |
 | CD-MODERN-060 | PENDING |
 | CD-MODERN-061 | PENDING |
@@ -225,7 +261,7 @@ Code checkpoint `69b28f8c73369a245606f4e060d878cd6a7319f8`. Code commits this co
 | CD-MODERN-066 | PENDING |
 | CD-MODERN-067 | PENDING |
 | CD-MODERN-068 | PARTIAL |
-| CD-MODERN-069 | PARTIAL |
+| CD-MODERN-069 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-070 | PARTIAL |
 | CD-MODERN-071 | PARTIAL |
 | CD-MODERN-072 | PENDING |
@@ -242,10 +278,10 @@ Code checkpoint `69b28f8c73369a245606f4e060d878cd6a7319f8`. Code commits this co
 | CD-MODERN-083 | PENDING |
 | CD-MODERN-084 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-085 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-086 | PENDING |
+| CD-MODERN-086 | RETAINED — native ActivityKit serialization improved; pinned PTools coordinator lacks recovery parity; acceptance pending |
 | CD-MODERN-087 | PENDING |
 | CD-MODERN-088 | PENDING |
-| CD-MODERN-089 | PENDING |
+| CD-MODERN-089 | PARTIAL |
 | CD-MODERN-090 | PENDING |
 | CD-MODERN-091 | PARTIAL |
 | CD-MODERN-092 | PARTIAL |
@@ -277,27 +313,3 @@ Code checkpoint `69b28f8c73369a245606f4e060d878cd6a7319f8`. Code commits this co
 | CD-MODERN-118 | PENDING |
 | CD-MODERN-119 | PENDING |
 | CD-MODERN-120 | PARTIAL |
-
-## Continuation batch N
-
-- 069/105: Vehicle Intelligence now uses a compact Ride DNA projection (same sample count and highest review marker) and caches it by vehicle/history revision, skips expired ride computation, bounds both caches to eight vehicles and queries indexed per-vehicle history before the 48-report limit. Live ABS evidence is scoped to the current vehicle; cached summary is rejected on ABS warning-state change or expiry. Nontelemetry changes invalidate summaries; one scheduled latest-state recompute replaces indefinitely cancelled trailing debounce under continuous input. Added DNA equivalence fixture. Remaining full-analysis main-actor cost and device profiling are not closed. No raw telemetry, notification eligibility, source/freshness resolver, recording or protocol changes.
-
-## Continuation batch O
-
-- 029/075: update checker caches the fetched manifest rather than returning false .latest during the 30-minute window; evaluates current time, bundle, version and mandatory age on every request, keeps the single in-flight fetch, retries unavailable state after 60 seconds. Future-dated/expired enforcement is rejected. Optional explicit dismiss/update actions preserve the 30-minute quiet interval per build; an alert that could not be presented can be offered on a later eligible scene. Required updates are not falsely suppressed. Existing URLSession URL, cache policy and 10-second timeout unchanged; PTools executor replacement still blocked on isolated transport equivalence. Added eight policy checks in XCTest.
-
-## Continuation batch P
-
-- 086/103: navigation ActivityKit content updates now drain a latest-value slot in one serialized worker, deduplicate delivered states, reject nonfinite display values, clear pending state on stop/new start, and gate completions by activity ID/generation. Intercom reconciliations run one serial loop instead of cancelling suspended system operations and starting overlapping ones; stale permission/duplicate-cleanup completions cannot overwrite newer desired state. Added pure latest-state XCTest. PTools PTActivityCoordinator pinned API tracks only its private activity reference; no existing-activity adoption or all-orphan reconciliation API, and its end operation clears the instance after suspension without checking newer start. Retain native lifecycle and existing ActivityAttributes, no changes to PTT wire/audio/permission or navigation commands. Actual ActivityKit device verification outstanding.
-
-## Continuation batch Q
-
-- 058: PTT avatar picker adopts actual pinned PTMediaLibSelectionOptions instance snapshot; preserves image-only/no-camera/no-edit policy, no global selection mutation, sets callback before presentation and weakens UI ownership. Feedback remains PHPicker (limited-consent path). No PTT transport/media broadcast changes.
-- 089: ordinary PTT member UI diffs stable MCPeerID membership/order, reuses existing avatar views and their signal state, skips unchanged speaking/signal renders, delivers signal UI on main queue and weakens queued callbacks. Uses PTools PTMotionPolicy for decorative speaking glow. Does not edit PTLocalIntercomManager, audio, peer protocol, service or permissions.
-- 038/043/047: Lean/Pitch display validates finite inputs before Int conversion, caches lean path by geometry, avoids redundant label/transform/layer writes; pinned PTools PTMotionPolicy respects Reduce Motion and attached/active scene; bump view skips equal progress. Existing warning threshold and raw motion remain untouched. Other display paths and device visual checks remain open.
-
-## Continuation batch R
-
-- 069: scheduled intelligence recomputation now reuses the same history-revision, source-invalidation, ABS-state and expiry-checked cache used by synchronous consumers; suppress duplicate publication of an identical cached summary. The one-second ordinary summary window is bounded; raw/safety inputs are not throttled. Full-analysis computation still runs on MainActor for cache misses, tracked under 105.
-- 086: the latest-value slot is actor-owned, not passed across actor boundaries; remove unnecessary generic Sendable constraint so ActivityKit's existing ContentState declarations remain unchanged.
-- Independent Linux Swift 6.2.1 harness copied the version-policy and latest-value-slot algorithms with minimal manifest/value types: 10 version policy and 6 latest-state queue checks passed. No actual ActivityKit or iOS compilation.
