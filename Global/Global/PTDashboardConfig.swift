@@ -32,7 +32,7 @@ extension PTProgressHUD {
     // to another scene. Keep the legacy callback API for frozen callers.
     @MainActor
     class func show(text: String, in owner: UIView, delay: TimeInterval = 1.5) {
-        guard let window = owner.window, let scene = PTSceneContext.windowScene(for: owner),
+        guard let window = (owner as? UIWindow) ?? owner.window, let scene = window.windowScene,
               scene.session.role == .windowApplication,
               scene.activationState == .foregroundActive,
               !owner.isHidden, !window.isHidden else { return }
