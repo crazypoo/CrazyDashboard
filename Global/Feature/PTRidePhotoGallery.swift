@@ -65,7 +65,7 @@ nonisolated public enum PTRidePhotoError: Error, LocalizedError, Equatable, Send
 @MainActor
 public final class PTRidePhotoAttachmentStore {
     public static let shared = PTRidePhotoAttachmentStore()
-    public static let maximumFileSize = 15 * 1024 * 1024
+    public nonisolated static let maximumFileSize = 15 * 1024 * 1024
     public static let maximumRecordCount = 1_000
 
     private static let metadataKey = "PTRidePhotoAttachmentStore.v1"
@@ -131,6 +131,46 @@ public final class PTRidePhotoAttachmentStore {
         return attachment
     }
 
+    // The file is committed first; only publish metadata after a successful
+    // write and after the importing owner has not been cancelled.
+    @discardableResult
+    public func addSelectedJPEG(data: Data, fileName: String, tripID: String) async throws -> PTRidePhotoAttachment {
+        try Task.checkCancellation()
+        guard !data.isEmpty else { throw PTRidePhotoError.emptyFile }
+        guard data.count <= Self.maximumFileSize else {
+            throw PTRidePhotoError.fileTooLarge(maximumBytes: Self.maximumFileSize)
+        }
+        guard !tripID.isEmpty else { throw PTRidePhotoError.storageUnavailable }
+        let id = UUID()
+        let cleanedName = Self.sanitizedFileName(fileName)
+        let localFileName = "\(id.uuidString)-\(cleanedName)"
+        let directory = storageDirectory
+        let url = directory.appendingPathComponent(localFileName)
+        let worker = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: url, options: .atomic)
+        }
+        do {
+            try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: { worker.cancel() }
+            try Task.checkCancellation()
+        } catch {
+            // Wait for the worker before removing its uniquely named output.
+            // A cancellation never publishes attachment metadata.
+            _ = try? await worker.value
+            try? fileManager.removeItem(at: url)
+            throw error
+        }
+        let attachment = PTRidePhotoAttachment(id: id, tripID: tripID, fileName: cleanedName,
+                                               localFileName: localFileName, byteCount: data.count)
+        attachments.append(attachment)
+        trimIfNeeded()
+        persist()
+        return attachment
+    }
+
     public func fileURL(for attachment: PTRidePhotoAttachment) -> URL? {
         guard let current = attachments.first(where: { $0.id == attachment.id && $0.tripID == attachment.tripID }),
               let url = safeFileURL(for: current.localFileName) else { return nil }
@@ -155,7 +195,7 @@ private extension PTRidePhotoAttachmentStore {
         guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\") else { return nil }
         let root = storageDirectory.resolvingSymlinksInPath().standardizedFileURL
         let url = root.appendingPathComponent(name)
-        guard url.resolvingSymlinksInPath().standardizedFileURL.deletingLastPathComponent() == root,
+        guard url.resolvingSymlinksInPath().standardizedFileURL.deletingLastPathComponent().path == root.path,
               (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { return nil }
         return url
     }
@@ -211,32 +251,96 @@ private extension PTRidePhotoAttachmentStore {
 // ES: Reduce las imágenes seleccionadas antes de guardarlas para no conservar originales enormes.
 // 中文：写入前先缩小照片，避免保存过大的多像素原图。
 nonisolated private enum PTRidePhotoCodec {
-    static func normalizedJPEG(data: Data) -> Data {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return data }
+    static let maximumSourceBytes = 64 * 1024 * 1024
+
+    static func normalizedJPEG(fromFile url: URL) throws -> Data {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true, let count = values.fileSize, count > 0 else {
+            throw PTRidePhotoError.emptyFile
+        }
+        guard count <= maximumSourceBytes else {
+            throw PTRidePhotoError.fileTooLarge(maximumBytes: maximumSourceBytes)
+        }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, [
+            kCGImageSourceShouldCache: false
+        ] as CFDictionary) else { throw PTRidePhotoError.storageUnavailable }
+        return try encode(source)
+    }
+
+    static func normalizedJPEG(data: Data) throws -> Data {
+        guard !data.isEmpty else { throw PTRidePhotoError.emptyFile }
+        guard data.count <= maximumSourceBytes else {
+            throw PTRidePhotoError.fileTooLarge(maximumBytes: maximumSourceBytes)
+        }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else {
+            throw PTRidePhotoError.storageUnavailable
+        }
+        return try encode(source)
+    }
+
+    private static func encode(_ source: CGImageSource) throws -> Data {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 2_048
+            kCGImageSourceThumbnailMaxPixelSize: 2_048,
+            kCGImageSourceShouldCacheImmediately: true
         ]
         guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            return data
+            throw PTRidePhotoError.storageUnavailable
         }
         let output = NSMutableData()
-        guard let destination = CGImageDestinationCreateWithData(
-            output,
-            UTType.jpeg.identifier as CFString,
-            1,
-            nil
-        ) else {
-            return data
+        guard let destination = CGImageDestinationCreateWithData(output, UTType.jpeg.identifier as CFString, 1, nil) else {
+            throw PTRidePhotoError.storageUnavailable
         }
-        CGImageDestinationAddImage(
-            destination,
-            image,
-            [kCGImageDestinationLossyCompressionQuality: 0.84] as CFDictionary
-        )
-        guard CGImageDestinationFinalize(destination) else { return data }
+        // Never fall back to writing the unprocessed source with a JPEG suffix.
+        CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.84] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { throw PTRidePhotoError.storageUnavailable }
+        guard output.length <= PTRidePhotoAttachmentStore.maximumFileSize else {
+            throw PTRidePhotoError.fileTooLarge(maximumBytes: PTRidePhotoAttachmentStore.maximumFileSize)
+        }
         return output as Data
+    }
+}
+
+// A provider URL is valid only within its callback. Keep its Progress and
+// continuation on the UI owner, return an immutable Sendable value, and
+// resolve exactly once even when cancellation races a late callback.
+@MainActor
+final class PTSelectedImageTransfer<Value: Sendable> {
+    private var progress: Progress?
+    private var continuation: CheckedContinuation<Value, Error>?
+    private var cancelled = false
+
+    func load(start: (@escaping @Sendable (Result<Value, Error>) -> Void) -> Progress) async throws -> Value {
+        try Task.checkCancellation()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                guard !cancelled, !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                self.continuation = continuation
+                self.progress = start { [weak self] result in
+                    Task { @MainActor in self?.finish(result) }
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancel() }
+        }
+    }
+
+    private func finish(_ result: Result<Value, Error>) {
+        guard let continuation else { return }
+        self.continuation = nil
+        progress = nil
+        continuation.resume(with: result)
+    }
+
+    private func cancel() {
+        cancelled = true
+        let pending = progress
+        finish(.failure(CancellationError()))
+        pending?.cancel()
     }
 }
 
@@ -467,15 +571,9 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
             for result in results.prefix(20) {
                 guard !Task.isCancelled, self?.importID == token else { return }
                 do {
-                    let data = try await Self.loadData(from: result.itemProvider)
-                    let worker = Task.detached(priority: .utility) {
-                        PTRidePhotoCodec.normalizedJPEG(data: data)
-                    }
-                    let normalizedData = await withTaskCancellationHandler {
-                        await worker.value
-                    } onCancel: { worker.cancel() }
+                    let normalizedData = try await Self.loadJPEG(from: result.itemProvider)
                     guard !Task.isCancelled, let self, self.importID == token else { return }
-                    _ = try self.store.add(
+                    _ = try await self.store.addSelectedJPEG(
                         data: normalizedData,
                         fileName: "Ride-\(UUID().uuidString.prefix(8)).jpg",
                         tripID: self.tripID
@@ -491,18 +589,33 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
 }
 
 private extension PTRidePhotoGalleryViewController {
-    static func loadData(from provider: NSItemProvider) async throws -> Data {
-        try await withCheckedThrowingContinuation { continuation in
-            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else if let data {
-                    continuation.resume(returning: data)
-                } else {
-                    continuation.resume(throwing: PTRidePhotoError.emptyFile)
+    static func loadJPEG(from provider: NSItemProvider) async throws -> Data {
+        let transfer = PTSelectedImageTransfer<Data>()
+        if let type = provider.registeredTypeIdentifiers.first(where: { UTType($0)?.conforms(to: .image) == true }) {
+            return try await transfer.load { finish in
+                provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
+                    do {
+                        if let error { throw error }
+                        guard let url else { throw PTRidePhotoError.emptyFile }
+                        finish(.success(try PTRidePhotoCodec.normalizedJPEG(fromFile: url)))
+                    } catch { finish(.failure(error)) }
                 }
             }
         }
+        let data = try await transfer.load { finish in
+            provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, error in
+                if let error { finish(.failure(error)) }
+                else if let data { finish(.success(data)) }
+                else { finish(.failure(PTRidePhotoError.emptyFile)) }
+            }
+        }
+        let worker = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
+            return try PTRidePhotoCodec.normalizedJPEG(data: data)
+        }
+        return try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: { worker.cancel() }
     }
 
     static func byteText(_ value: Int) -> String {
@@ -537,6 +650,7 @@ private extension PTRidePhotoGalleryViewController {
 private final class PTRidePhotoPreviewViewController: PTMotoBaseViewController {
     private let fileURL: URL
     private let imageView = UIImageView()
+    private var imageTask: Task<Void, Never>?
 
     init(title: String, fileURL: URL) {
         self.fileURL = fileURL
@@ -553,9 +667,32 @@ private final class PTRidePhotoPreviewViewController: PTMotoBaseViewController {
         view.backgroundColor = .black
         imageView.contentMode = .scaleAspectFit
         imageView.clipsToBounds = true
-        imageView.image = UIImage(contentsOfFile: fileURL.path)
         view.addSubview(imageView)
         imageView.frame = view.bounds.insetBy(dx: 16, dy: 16)
         imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        guard imageView.image == nil else { return }
+        imageTask?.cancel()
+        let url = fileURL
+        imageTask = Task { @MainActor [weak self] in
+            let worker = Task.detached(priority: .utility) {
+                guard !Task.isCancelled else { return nil as CGImage? }
+                return PTImageDownsampler.decode(url: url, targetSize: CGSize(width: 2048, height: 2048), scale: 1)?.cgImage
+            }
+            let bitmap = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, let self, let bitmap else { return }
+            self.imageView.image = UIImage(cgImage: bitmap)
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        imageTask?.cancel()
+        imageTask = nil
+    }
+
+    @MainActor deinit { imageTask?.cancel() }
 }
