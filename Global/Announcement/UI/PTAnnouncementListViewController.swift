@@ -134,9 +134,9 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
             var failed = false
             do {
                 _ = try await PTAnnouncementManager.shared.refresh(includeUnknownAsChange: false)
-            } catch is CancellationError {
-                return
             } catch {
+                // A provider may report cancellation independently of the UI task.
+                guard !Task.isCancelled else { return }
                 failed = true
             }
             let cached = await PTAnnouncementManager.shared.announcements()
@@ -145,6 +145,10 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
             self.didFinishRefresh = true
             self.didFailRefresh = failed
             self.refreshControl.endRefreshing()
+            // Invalidate an older cache read before publishing the terminal refresh.
+            self.cacheGeneration &+= 1
+            self.cacheTask?.cancel()
+            self.cacheTask = nil
             self.apply(cached)
         }
         renderState()
