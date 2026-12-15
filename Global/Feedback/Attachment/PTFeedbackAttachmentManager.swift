@@ -91,13 +91,22 @@ public actor PTFeedbackAttachmentManager {
         PTFeedbackConfiguration.isSubmissionEnabled() && !purgingPendingData && consentGeneration == generation
     }
 
-    func invalidateConsent(purgePending: Bool) async {
+    @discardableResult
+    func invalidateConsent(purgePending: Bool) async -> Bool {
         consentGeneration &+= 1
         flushRequestedWhileBusy = false
-        guard purgePending, !purgingPendingData else { return }
+        guard purgePending else { return true }
+        guard !purgingPendingData else { return false }
         purgingPendingData = true
         defer { purgingPendingData = false }
-        await queue.purgeAll()
+        do {
+            try await queue.purgeAllPersisted()
+            // A previously admitted producer may still be returning from
+            // its queue call. Require a later purge before lifting the gate.
+            return activeAttachmentIDs.isEmpty
+        } catch {
+            return false
+        }
     }
 
     public func conflictCount() async -> Int { await queue.conflictCount() }
