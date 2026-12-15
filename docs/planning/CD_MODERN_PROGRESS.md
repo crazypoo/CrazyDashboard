@@ -282,6 +282,27 @@ Historical table superseded by the cumulative table below.
 - Static recursive Git tree comparison: 111 protected blobs unchanged from `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no BLE/OBD prefix diff, no project/lockfile/compatibility/entitlement/plist changes. No PTools repository changes.
 - No build, XCTest, simulator, device/vehicle, Actions or performance run in this continuation, per user instruction. Existing fixture changed only to use actual synthetic ciphertext hash. No measured performance or runtime acceptance claimed.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch X — code business logic only
+
+Re-read the original CD-MODERN-001–120 Master Plan, including its frozen boundaries, phase definitions and candidate compatibility requirements. User owns builds, tests and device/performance acceptance. No new test execution or measured performance is claimed.
+
+- 031/035: extract the ordinary settings row and preference/feedback presenter in the existing target member; refresh switches on appearance, use explicit owner and foreground scene for language/feedback/lyrics consent menus, weaken UI callbacks. Vehicle Data3 expectation, confirmation timers, command dispatch and safety checks are unchanged. The wider scene/global HUD/browser audit remains partial.
+- 032/107: settings, history and feedback center update their existing SnapKit top constraints only when PTools measuredNavigationTopInset in the owning navigation/window changes; legacy estimate remains initial fallback. No project membership, navigation renderer or CarPlay attachment change. Other screens and PToolsConstraintLayout opt-in remain open.
+- 017/036/054/057: bind actions before cell model, use pinned PTCollectionView will/end-display hooks to suspend cell work, bounded 4 active + 24 pending history thumbnail requests, bounded failure memory, recheck report/vehicle/filename and current GPX size/mtime before/after parse, visible-only reload. Cache key includes report identity, image name, target size and file metadata; keep existing NSCache bounds. Use request-token PTools skeleton for initial empty history only; do not obscure cached data. GPX file naming and AMap snapshots unchanged; active SDK snapshot cancellation and filename collisions remain.
+- 044/103: phone/CarPlay owner visibility and matching scene notifications gate ordinary gauge/motion, trip stats, Ghost and media presentation. Restore latest values on becoming visible; safety context and raw data processing remain immediate. Stop hidden lyric/progress work and avoid duplicate timers; keep playback/artwork observers for existing shared theme policy. Skip new hidden startup/reset animations; already-running speedometer transitions not fully cancelled. Finite duration/time formatting guards added.
+- 087: existing linked PToolsRouteCore request/parameter/source types carry only ordinary UI destinations through a strict allowlist and active application scene; reuse existing native PTRouteExecutionResult, not the optional void-returning bridge. App Intent, Spotlight, system-control and URL use the same adapter; no new action, fuel/anti-theft/navigation start/vehicle permission changes. Pinned PToolsAppIntents descriptor/bridge not linked as a new product; existing result-preserving route core integration is the code closure.
+- 066/097: PToolsStorageCore.PTStorageKey<Bool> typed local app flags for online lyric/consent and feedback; preserve existing native Bool defaults, including historical feedback default; old keys and shared storage unchanged. PTStorage/PTUserDefaultsStorage use scoped keys and Codable Data, not the legacy native primitive contract, so a migration is intentionally not introduced. Existing PTools PTUserDefault property wrappers remain. PToolsConfiguration's async store/remote machinery not linked or applied to vehicle feature switches; remaining broader configuration audit partial.
+- 093: CloudKit serverRecordChanged counts as success only when server record identity, immutable string/numeric envelope fields and crypto key/nonce/tag equal submitted values. No new fetch of arbitrary records, no overwrite of triage/replies. Conflicting local ciphertext remains, other entries in the current batch proceed. Cross-store status/envelope transaction and deterministic conflicts beyond the batch remain open.
+
+## Cumulative implementation accounting (2026-12-15, continuation X)
+
+- Code checkpoint `e5a9c9bb366220211afafcc2722fcd9713139bf6`. Nine code commits, 20 implementation paths before progress update. Code commits: `850d3808a513adb814494ee63a0bc99a50e40e91`, `ebc6550211abdb3ea337ee0f6908264d6e0058bd`, `d02fb66ebf1c97976bb0d631fd4bbff063b5e4f2`, `bb5cfa33c83d83709882978e7e118696ff720f3d`, `8cd5dd8391dcc2170268c18ae0dba33d3f1ebd4f`, `d643692188c74d4616ab99c0eafae96e5bba3695`, `6a510bec50f93313ef6ec4f56a05587fcf76cfca`, `eca1841f8ba6e6df396cc6ed73c7dd33723d36a8`, `e5a9c9bb366220211afafcc2722fcd9713139bf6`.
+- Code implemented 48/120 (40.00%); partial 43; retained 5; documented 2; pending 22. Code + retained + documented 55/120 (45.83%). 035/066/087 moved to code implemented; 032/097/107 moved to partial. No verification-only task promoted. 65 tasks lack complete code/decision/document closure, including explicit acceptance gates, not 65 pure code tasks.
+- Complete recursive Git tree comparison: 111 protected blobs identical to `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no BLE/OBD prefix diff; project/lockfiles/compatibility/entitlements/Info.plist unchanged. PTools unchanged.
+- No Xcode build, XCTest, simulator/device, Actions or performance execution per user instruction. Code status is source implementation, not runtime acceptance.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -300,7 +321,7 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-014 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-015 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-016 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-017 | PARTIAL |
+| CD-MODERN-017 | PARTIAL — bounded pending thumbnail queue, stable report ID, file version checks before/after GPX parse, visible-only reload and cell cancellation; SDK handoff and same-filename collisions remain |
 | CD-MODERN-018 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-019 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-020 | PARTIAL — local history merges before commit; cloud read/merge before overwrite and corrupt input backup; simultaneous cross-device file conflicts remain |
@@ -314,12 +335,12 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-028 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-029 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-030 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-031 | PARTIAL |
-| CD-MODERN-032 | PENDING |
+| CD-MODERN-031 | PARTIAL — settings menus and language chooser tied to owning foreground scene, dashboard weather overlay uses owning scene; other ordinary global presenters remain |
+| CD-MODERN-032 | PARTIAL — actual PTools navigation geometry on settings, trip history and feedback center; remaining screens and transition/rotation checks outstanding |
 | CD-MODERN-033 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-034 | RETAINED — pinned system-like default and Reduce Motion reviewed; no experimental fluid opt-in |
-| CD-MODERN-035 | PENDING |
-| CD-MODERN-036 | PARTIAL |
+| CD-MODERN-035 | CODE IMPLEMENTED — ordinary row, preference and feedback presenter extracted; original vehicle configuration confirmation/timers/commands retained; verification delegated |
+| CD-MODERN-036 | PARTIAL — PTools skeleton on initial empty trip history only, cached rows remain visible; broader content states outstanding |
 | CD-MODERN-037 | PENDING |
 | CD-MODERN-038 | PARTIAL |
 | CD-MODERN-039 | PARTIAL — seven ordered startup stages extracted; optional-service lazy boundaries still pending |
@@ -327,7 +348,7 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-041 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-042 | CODE IMPLEMENTED — immutable dashboard display values and shared per-field presentation comparison; verification delegated |
 | CD-MODERN-043 | PARTIAL — dashboard motion display groups deduplicated without delaying warning callbacks |
-| CD-MODERN-044 | PARTIAL |
+| CD-MODERN-044 | PARTIAL — phone/CarPlay owner plus scene visibility gate, latest snapshot restoration and hidden media timer/Ghost suspension; existing in-progress gauge animation cancellation remains |
 | CD-MODERN-045 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-046 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-047 | CODE IMPLEMENTED — verification pending |
@@ -337,10 +358,10 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-051 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-052 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-053 | CODE IMPLEMENTED — SceneKit groups compare value/source/freshness/synthetic and retain wheel time integration; verification delegated |
-| CD-MODERN-054 | PARTIAL |
+| CD-MODERN-054 | PARTIAL — bounded visible thumbnail queue and versioned report/filename/size/modification-date cache, PTools downsampler retained; broader artwork/cache audit remains |
 | CD-MODERN-055 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-056 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-057 | PARTIAL — garage stable attachment row snapshot and identity-safe deletion added |
+| CD-MODERN-057 | PARTIAL — existing history stable-ID diff and visible-cell lifecycle improved; other lists remain |
 | CD-MODERN-058 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-059 | PARTIAL — bounded local document import and per-page scan rendering; PTools picker/other media audit pending |
 | CD-MODERN-060 | PENDING |
@@ -349,7 +370,7 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-063 | CODE IMPLEMENTED — immediate local mutation writes and latest-slot single-flight cloud publication; verification delegated |
 | CD-MODERN-064 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-065 | PARTIAL |
-| CD-MODERN-066 | PENDING |
+| CD-MODERN-066 | CODE IMPLEMENTED — PTools typed storage keys used with legacy native Bool representation for ordinary local flags; existing wrapper and all persisted keys/defaults retained; verification delegated |
 | CD-MODERN-067 | PENDING |
 | CD-MODERN-068 | PARTIAL — journal ownership, checkpoint ordering and stale recovery callback strengthened; offline export/retention pending |
 | CD-MODERN-069 | CODE IMPLEMENTED — verification pending |
@@ -370,27 +391,27 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-084 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-085 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-086 | RETAINED — native ActivityKit serialization improved; pinned PTools coordinator lacks recovery parity; acceptance pending |
-| CD-MODERN-087 | PENDING |
+| CD-MODERN-087 | CODE IMPLEMENTED — PTools RouteCore typed UI-only allowlist shared by App Intent, Spotlight, system control and URL entry; existing native execution results and vehicle routes retained; verification delegated |
 | CD-MODERN-088 | PENDING |
 | CD-MODERN-089 | PARTIAL |
 | CD-MODERN-090 | PENDING |
 | CD-MODERN-091 | PARTIAL — duplicate submission and status revision protection; UI consolidation remains |
 | CD-MODERN-092 | PARTIAL |
-| CD-MODERN-093 | PARTIAL — immutable encrypted UUID entries, staged two-file transaction, SHA-256 validation, roll-forward and hash-matched acknowledgement; cross-store/CloudKit completion reconciliation remains |
+| CD-MODERN-093 | PARTIAL — identical immutable CloudKit conflict records acknowledged; different ciphertext retained and batch continues; cross-store status/envelope crash reconciliation remains |
 | CD-MODERN-094 | PARTIAL — bounded error classification, consent checks after queue and status operations; full research privacy audit remains |
 | CD-MODERN-095 | PARTIAL |
 | CD-MODERN-096 | PARTIAL |
-| CD-MODERN-097 | PENDING |
+| CD-MODERN-097 | PARTIAL — typed local-only app flags with unchanged defaults and native Bool format; full PToolsConfiguration actor/product migration not adopted |
 | CD-MODERN-098 | RETAINED — pinned PToolsFeedback is semantic haptics, not the encrypted feedback subsystem; no new haptic policy |
 | CD-MODERN-099 | PENDING |
 | CD-MODERN-100 | PENDING |
 | CD-MODERN-101 | PARTIAL — target Swift language/isolation settings recorded; compiler diagnostics pending |
-| CD-MODERN-102 | PARTIAL |
-| CD-MODERN-103 | PARTIAL — MusicKit, lyric and feedback generations strengthened; global owner audit pending |
+| CD-MODERN-102 | PARTIAL — settings presenter and typed UI routes MainActor-scoped; broader audit remains |
+| CD-MODERN-103 | PARTIAL — visibility-owned media cancellation and cell thumbnail generations strengthened; other owner audit pending |
 | CD-MODERN-104 | PENDING |
 | CD-MODERN-105 | PARTIAL — cloud history merge/decoding off-main, latest-slot publication; broader media and intelligence IO remains |
 | CD-MODERN-106 | PENDING |
-| CD-MODERN-107 | PENDING |
+| CD-MODERN-107 | PARTIAL — existing SnapKit top constraints follow measured PTools nav geometry, not full PToolsConstraintLayout adoption |
 | CD-MODERN-108 | PENDING |
 | CD-MODERN-109 | DOCUMENTED — candidate and existing upstream API comparison |
 | CD-MODERN-110 | DOCUMENTED — isolated generic proposals in app repository only |
