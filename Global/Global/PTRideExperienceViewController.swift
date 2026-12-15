@@ -30,6 +30,23 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     private let blackBoxValueLabel = UILabel()
     private var blackBoxClipCount = 0
     private var narrativeTask: Task<Void, Never>?
+    private var blackBoxReadTask: Task<Void, Never>?
+    private var blackBoxExportTask: Task<Void, Never>?
+    private var blackBoxReadGeneration: UInt64 = 0
+    private var blackBoxExportGeneration: UInt64 = 0
+    private var blackBoxPageVisible = false
+
+    private func cancelBlackBoxExport() {
+        blackBoxExportGeneration &+= 1
+        blackBoxExportTask?.cancel()
+        blackBoxExportTask = nil
+        exportButton.isEnabled = true
+    }
+
+    deinit {
+        blackBoxReadTask?.cancel()
+        blackBoxExportTask?.cancel()
+    }
 
     private lazy var markBlackBoxButton: UIButton = {
         let button = UIButton(type: .system)
@@ -87,8 +104,8 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
         view.setImage((UIImage(systemName: "shared.with.you.circle.fill") ?? UIImage()).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
         view.accessibilityLabel = PTDashboardConfig.languageFunc(text: "ride_black_box_export")
-        view.addActionHandlers(handler: { sender in
-            self.exportBlackBox()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.exportBlackBox()
         })
         return view
     }()
@@ -170,6 +187,8 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        blackBoxPageVisible = true
+        loadBlackBoxClips()
         PTRideGroupSafetyCoordinator.shared.start()
         setCustomRightButtons(
             buttons: [exportButton, centerButton, alarmButton],
@@ -181,6 +200,11 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        blackBoxPageVisible = false
+        blackBoxReadGeneration &+= 1
+        blackBoxReadTask?.cancel()
+        blackBoxReadTask = nil
+        cancelBlackBoxExport()
         PTRideGroupSafetyCoordinator.shared.stop()
         narrativeTask?.cancel()
         narrativeTask = nil
@@ -206,6 +230,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     }
 
     @objc private func handleBlackBoxUpdate() {
+        cancelBlackBoxExport()
         loadBlackBoxClips()
     }
 
@@ -548,10 +573,17 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     }
 
     private func loadBlackBoxClips() {
-        Task { [weak self] in
-            guard let clips = try? await PTRideBlackBoxStore.shared.load() else { return }
-            self?.blackBoxClipCount = clips.count
-            self?.refreshSummary()
+        guard blackBoxPageVisible else { return }
+        blackBoxReadGeneration &+= 1
+        let generation = blackBoxReadGeneration
+        blackBoxReadTask?.cancel()
+        blackBoxReadTask = Task { @MainActor [weak self] in
+            defer { if self?.blackBoxReadGeneration == generation { self?.blackBoxReadTask = nil } }
+            guard let clips = try? await PTRideBlackBoxStore.shared.load(),
+                  !Task.isCancelled, let self, self.blackBoxReadGeneration == generation,
+                  self.blackBoxPageVisible else { return }
+            self.blackBoxClipCount = clips.count
+            self.refreshSummary()
         }
     }
 
@@ -568,10 +600,21 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     // ES: Exporta solo clips de la caja negra ya guardados; nunca lee ni escribe en el vehículo.
     // 中文：只导出已经保存的黑匣子片段，不读取也不写入车辆。
     @objc private func exportBlackBox() {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
+        guard blackBoxPageVisible, blackBoxExportTask == nil, presentedViewController == nil else { return }
+        blackBoxExportGeneration &+= 1
+        let generation = blackBoxExportGeneration
+        exportButton.isEnabled = false
+        blackBoxExportTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.blackBoxExportGeneration == generation {
+                    self?.blackBoxExportTask = nil
+                    self?.exportButton.isEnabled = true
+                }
+            }
             do {
                 let clips = try await PTRideBlackBoxStore.shared.load()
+                guard !Task.isCancelled, let self, self.blackBoxExportGeneration == generation,
+                      self.blackBoxPageVisible, self.presentedViewController == nil else { return }
                 guard !clips.isEmpty else {
                     showMessage(PTDashboardConfig.languageFunc(text: "ride_black_box_no_data"))
                     return
@@ -592,7 +635,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
                         title: PTDashboardConfig.languageFunc(text: key),
                         style: .default
                     ) { [weak self] _ in
-                        self?.shareBlackBox(clips: clips, format: format)
+                        self?.shareBlackBox(format: format)
                     })
                 }
                 alert.addAction(UIAlertAction(
@@ -605,7 +648,8 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
                 }
                 present(alert, animated: true)
             } catch {
-                showMessage(error.localizedDescription)
+                guard !Task.isCancelled, let self, self.blackBoxExportGeneration == generation else { return }
+                self.showMessage(error.localizedDescription)
             }
         }
     }
@@ -613,37 +657,55 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     // EN: Generate the share file off the main thread so a large capture cannot block the ride screen.
     // ES: Genera el archivo para compartir fuera del hilo principal para no bloquear la pantalla de conducción.
     // 中文：在后台生成分享文件，避免大抓包阻塞骑行页面。
-    private func shareBlackBox(
-        clips: [PTRideBlackBoxClip],
-        format: PTRideBlackBoxExportFormat
-    ) {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                let fileURL = try await Task.detached(priority: .utility) {
-                    let data = try PTRideBlackBoxExporter.data(for: clips, format: format)
-                    let fileURL = FileManager.default.temporaryDirectory
-                        .appendingPathComponent("PTSpeed-BlackBox-\(UUID().uuidString).\(format.fileExtension)")
-                    try data.write(to: fileURL, options: .atomic)
-                    return fileURL
-                }.value
-
-                let activity = UIActivityViewController(
-                    activityItems: [fileURL],
-                    applicationActivities: nil
-                )
-                if let popover = activity.popoverPresentationController {
-                    popover.sourceView = view
-                    popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
+    private func shareBlackBox(format: PTRideBlackBoxExportFormat) {
+        guard blackBoxPageVisible, blackBoxExportTask == nil else { return }
+        blackBoxExportGeneration &+= 1
+        let generation = blackBoxExportGeneration
+        exportButton.isEnabled = false
+        blackBoxExportTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.blackBoxExportGeneration == generation {
+                    self?.blackBoxExportTask = nil
+                    self?.exportButton.isEnabled = true
                 }
-                present(activity, animated: true)
+            }
+            let fileURL = FileManager.default.temporaryDirectory
+                .appendingPathComponent("PTSpeed-BlackBox-\(UUID().uuidString).\(format.fileExtension)")
+            var handedOff = false
+            defer { if !handedOff { try? FileManager.default.removeItem(at: fileURL) } }
+            do {
+                let clips = try await PTRideBlackBoxStore.shared.load()
+                try Task.checkCancellation()
+                guard !clips.isEmpty else {
+                    self?.showMessage(PTDashboardConfig.languageFunc(text: "ride_black_box_no_data"))
+                    return
+                }
+                let worker = Task.detached(priority: .utility) {
+                    try PTRideBlackBoxExporter.writeFile(for: clips, format: format, to: fileURL)
+                }
+                try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+                guard !Task.isCancelled, let self, self.blackBoxExportGeneration == generation,
+                      self.blackBoxPageVisible, self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+                      self.presentedViewController == nil else { return }
+                let activity = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
+                activity.completionWithItemsHandler = { _, _, _, _ in
+                    try? FileManager.default.removeItem(at: fileURL)
+                }
+                if let popover = activity.popoverPresentationController {
+                    popover.sourceView = self.view
+                    popover.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1, height: 1)
+                }
+                handedOff = true
+                self.present(activity, animated: true)
             } catch {
-                showMessage(error.localizedDescription)
+                guard !Task.isCancelled, let self, self.blackBoxExportGeneration == generation else { return }
+                self.showMessage(error.localizedDescription)
             }
         }
     }
 
     private func showMessage(_ message: String) {
+        guard blackBoxPageVisible, viewIfLoaded?.window != nil, presentedViewController == nil else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "alert_title"),
             message: message,

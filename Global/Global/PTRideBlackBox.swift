@@ -250,22 +250,56 @@ public nonisolated enum PTRideBlackBoxExportFormat: String, Sendable {
 // ES: Los exportadores son puros y trabajan con un clip ya cargado, manteniendo el I/O fuera del análisis.
 // 中文：导出工具只处理已加载的片段，文件 I/O 与分析逻辑分离。
 nonisolated public enum PTRideBlackBoxExporter {
-    public static func data(
-        for clips: [PTRideBlackBoxClip],
-        format: PTRideBlackBoxExportFormat
-    ) throws -> Data {
+    public static func data(for clips: [PTRideBlackBoxClip], format: PTRideBlackBoxExportFormat) throws -> Data {
+        var result = Data()
+        try emit(clips: clips, format: format) { result.append($0) }
+        return result
+    }
+
+    // Write bounded chunks directly to a unique temporary file. Preserve the
+    // existing in-memory API for fixtures and small callers.
+    static func writeFile(for clips: [PTRideBlackBoxClip], format: PTRideBlackBoxExportFormat, to url: URL) throws {
+        try Task.checkCancellation()
+        try Data().write(to: url, options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
+        do {
+            let handle = try FileHandle(forWritingTo: url)
+            defer { try? handle.close() }
+            try emit(clips: clips, format: format) { data in
+                try Task.checkCancellation()
+                try handle.write(contentsOf: data)
+            }
+            try handle.synchronize()
+            try Task.checkCancellation()
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+    }
+
+    private static func emit(
+        clips: [PTRideBlackBoxClip], format: PTRideBlackBoxExportFormat,
+        write: (Data) throws -> Void
+    ) throws {
+        func text(_ value: String) throws { try write(Data(value.utf8)) }
         switch format {
         case .json:
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
-            return try encoder.encode(clips)
+            try text("[")
+            for (index, clip) in clips.enumerated() {
+                try Task.checkCancellation()
+                if index > 0 { try text(",") }
+                try write(encoder.encode(clip))
+            }
+            try text("]")
         case .csv:
             let header = "clip_id,event_id,event_title,event_source,timestamp,latitude,longitude,speed_kmh,peak_value,severity,point_timestamp,point_latitude,point_longitude,point_speed_kmh,point_rpm"
-            var rows = [header]
+            try text(header)
             let formatter = ISO8601DateFormatter()
             for clip in clips {
                 for point in clip.points {
-                    rows.append([
+                    try Task.checkCancellation()
+                    try text("\n" + [
                         clip.id.uuidString,
                         clip.event.id.uuidString,
                         clip.event.title,
@@ -284,17 +318,16 @@ nonisolated public enum PTRideBlackBoxExporter {
                     ].map(csvField).joined(separator: ","))
                 }
             }
-            return Data(rows.joined(separator: "\n").utf8)
         case .gpx:
             let formatter = ISO8601DateFormatter()
-            var output = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"PTSpeed\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n<trk><name>Moto Black Box</name><trkseg>\n"
+            try text("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"PTSpeed\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n<trk><name>Moto Black Box</name><trkseg>\n")
             for clip in clips {
                 for point in clip.points {
-                    output += "<trkpt lat=\"\(point.lat)\" lon=\"\(point.lon)\"><time>\(formatter.string(from: point.timestamp))</time><extensions><speed>\(point.speed)</speed><rpm>\(point.rpm)</rpm><lean>\(point.leanAngle)</lean><gforce_x>\(point.gForceX)</gforce_x><gforce_y>\(point.gForceY)</gforce_y><gforce_z>\(point.gForceZ)</gforce_z></extensions></trkpt>\n"
+                    try Task.checkCancellation()
+                    try text("<trkpt lat=\"\(point.lat)\" lon=\"\(point.lon)\"><time>\(formatter.string(from: point.timestamp))</time><extensions><speed>\(point.speed)</speed><rpm>\(point.rpm)</rpm><lean>\(point.leanAngle)</lean><gforce_x>\(point.gForceX)</gforce_x><gforce_y>\(point.gForceY)</gforce_y><gforce_z>\(point.gForceZ)</gforce_z></extensions></trkpt>\n")
                 }
             }
-            output += "</trkseg></trk>\n</gpx>\n"
-            return Data(output.utf8)
+            try text("</trkseg></trk>\n</gpx>\n")
         }
     }
 
