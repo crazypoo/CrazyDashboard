@@ -487,6 +487,26 @@ nonisolated public struct PTCrazyTraceEventPage: Sendable {
     }
 }
 
+nonisolated public struct PTCrazyTraceSummaryRow: Sendable {
+    public let sequence: Int
+    public let elapsed: TimeInterval
+    public let domain: String
+    public let direction: String
+}
+
+nonisolated public struct PTCrazyTraceSummaryPage: Sendable {
+    public let traceID: UUID
+    public let timelineChecksum: String
+    public let offset: Int
+    public let totalCount: Int
+    public let rows: [PTCrazyTraceSummaryRow]
+
+    public var nextOffset: Int? {
+        let next = offset + rows.count
+        return next < totalCount && !rows.isEmpty ? next : nil
+    }
+}
+
 nonisolated public enum PTCrazyTracePackageReader {
     public static func load(from directoryURL: URL, fileManager: FileManager = .default) throws -> PTCrazyTracePackage {
         let (rootURL, manifest, metadata, timelineURL) = try validatedHeader(from: directoryURL, fileManager: fileManager)
@@ -524,19 +544,40 @@ nonisolated public enum PTCrazyTracePackageReader {
     // fails validation. This favors integrity over random-access speed.
     public static func readPage(from directoryURL: URL, offset: Int = 0,
                                 limit: Int = 32, fileManager: FileManager = .default) throws -> PTCrazyTraceEventPage {
+        let page = try projectPage(from: directoryURL, offset: offset, limit: limit, fileManager: fileManager) { $0 }
+        return PTCrazyTraceEventPage(manifest: page.manifest, metadata: page.metadata,
+                                    offset: page.offset, totalCount: page.total, events: page.rows)
+    }
+
+    // UI inspection retains only small value projections, not raw payloads,
+    // VIN, coordinates, protocol bytes or arbitrary imported strings.
+    public static func readSummaryPage(from directoryURL: URL, offset: Int = 0,
+                                       limit: Int = 32, fileManager: FileManager = .default) throws -> PTCrazyTraceSummaryPage {
+        let page = try projectPage(from: directoryURL, offset: offset, limit: limit, fileManager: fileManager) { event in
+            PTCrazyTraceSummaryRow(sequence: event.sequence, elapsed: event.elapsed,
+                                   domain: event.domain.rawValue, direction: event.direction.rawValue)
+        }
+        return PTCrazyTraceSummaryPage(traceID: page.metadata.traceID,
+                                      timelineChecksum: page.manifest.checksums["timeline.jsonl"] ?? "",
+                                      offset: page.offset, totalCount: page.total, rows: page.rows)
+    }
+
+    private static func projectPage<Row>(from directoryURL: URL, offset: Int, limit: Int,
+                                         fileManager: FileManager, project: (PTCrazyTraceEvent) -> Row) throws
+        -> (manifest: PTCrazyTracePackageManifest, metadata: PTCrazyTracePackageMetadata, offset: Int, total: Int, rows: [Row]) {
         try Task.checkCancellation()
         let (root, manifest, metadata, timeline) = try validatedHeader(from: directoryURL, fileManager: fileManager)
         let start = max(0, offset)
         let count = min(max(1, limit), 64)
-        var events: [PTCrazyTraceEvent] = []
-        events.reserveCapacity(count)
+        var rows: [Row] = []
+        rows.reserveCapacity(count)
         var position = 0
         var domains = Set<String>()
         let total = try streamEvents(from: root, batchSize: 32, fileManager: fileManager) { batch in
             for event in batch {
                 try Task.checkCancellation()
                 domains.insert(event.domain.rawValue)
-                if position >= start, events.count < count { events.append(event) }
+                if position >= start, rows.count < count { rows.append(project(event)) }
                 position += 1
             }
         }
@@ -547,8 +588,7 @@ nonisolated public enum PTCrazyTracePackageReader {
             throw PTCrazyTracePackageError.metadataMismatch
         }
         try Task.checkCancellation()
-        return PTCrazyTraceEventPage(manifest: manifest, metadata: metadata,
-                                     offset: min(start, total), totalCount: total, events: events)
+        return (manifest, metadata, min(start, total), total, rows)
     }
 
     private static func validatedHeader(from directoryURL: URL, fileManager: FileManager) throws
