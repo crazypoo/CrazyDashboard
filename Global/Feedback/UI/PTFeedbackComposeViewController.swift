@@ -14,6 +14,7 @@ import SnapKit
 final class PTFeedbackComposeViewController: PTMotoBaseViewController {
 
     private var draft = PTFeedbackDraft()
+    private let draftOwnerID = UUID()
     private var isSubmitting = false
     private var didSubmit = false
     private var pendingSuccessMessage: String?
@@ -158,14 +159,21 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
             name: UIScene.didActivateNotification, object: nil
         )
 
+        loadDraftIfNeeded()
+    }
+
+    private func loadDraftIfNeeded() {
+        guard !didResolveInitialDraft, draftLoadTask == nil else { return }
+        let owner = draftOwnerID
         draftLoadTask = Task { @MainActor [weak self] in
-            let saved = await PTFeedbackDraftStore.shared.load()
+            let saved = await PTFeedbackDraftStore.shared.beginEditing(owner: owner)
             guard !Task.isCancelled, let self else { return }
             if let saved, !self.hasEditedDraft, !self.isSubmitting {
                 self.draft = saved
                 self.applyDraft()
             }
             self.didResolveInitialDraft = true
+            self.refreshAttachmentUI()
             await self.refreshTelemetryAvailability()
             self.draftLoadTask = nil
         }
@@ -174,6 +182,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         acceptsAttachmentResults = true
+        loadDraftIfNeeded()
         refreshAttachmentUI()
     }
 
@@ -187,6 +196,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
             acceptsAttachmentResults = false
             draftLoadTask?.cancel()
+            draftLoadTask = nil
             attachmentTask?.cancel()
             attachmentGeneration &+= 1
             isLoadingAttachments = false
@@ -194,15 +204,16 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         }
         // A presentation transition (including PHPicker) must not replace
         // an existing draft with untouched UI before its initial read completes.
-        guard !isSubmitting, !didSubmit, didResolveInitialDraft || hasEditedDraft else { return }
+        guard !isSubmitting, !didSubmit, didResolveInitialDraft, hasEditedDraft else { return }
         updateDraftFromUI()
         let snapshot = draft
         let previous = draftSaveTask
+        let owner = draftOwnerID
         // Serialize this compose owner's saves so a prior disappearance cannot
         // restore a draft after a subsequent successful submission clears it.
         draftSaveTask = Task {
             await previous?.value
-            await PTFeedbackDraftStore.shared.save(snapshot)
+            await PTFeedbackDraftStore.shared.save(snapshot, owner: owner)
         }
     }
 
@@ -380,7 +391,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     private func refreshAttachmentUI() {
         contentView.isUserInteractionEnabled = !isSubmitting && !didSubmit
         attachmentButton.isEnabled = !isSubmitting && !didSubmit && !isLoadingAttachments
-        submitButton.isEnabled = !isSubmitting && !didSubmit && !isLoadingAttachments
+        submitButton.isEnabled = didResolveInitialDraft && !isSubmitting && !didSubmit && !isLoadingAttachments
         let count = attachmentDrafts.count
         let buttonTitle = count == 0
             ? PTFeedbackPresentation.text("feedback_add_screenshot", fallback: "添加截图（可选）")
@@ -409,7 +420,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     }
 
     private func submit() {
-        guard !isSubmitting, !didSubmit, !isLoadingAttachments else { return }
+        guard didResolveInitialDraft, !isSubmitting, !didSubmit, !isLoadingAttachments else { return }
         draftLoadTask?.cancel()
         updateDraftFromUI()
 
@@ -428,6 +439,17 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         )
 
         Task {
+            await draftSaveTask?.value
+            draftSaveTask = nil
+            guard await PTFeedbackDraftStore.shared.prepareSubmission(draftSnapshot, owner: draftOwnerID) else {
+                isSubmitting = false
+                refreshAttachmentUI()
+                submitButton.setTitle(PTFeedbackPresentation.text("feedback_submit", fallback: "提交反馈"), for: .normal)
+                showResult(title: PTFeedbackPresentation.text("feedback_submit_failed", fallback: "提交失败"),
+                           message: PTFeedbackPresentation.text("feedback_compose_stale_owner", fallback: "另一反馈页面已接管草稿，请返回后重新打开反馈页面。"),
+                           popAfterDismiss: false)
+                return
+            }
             let telemetryLink: PTFeedbackTelemetryLinkSnapshot?
             if draftSnapshot.linkCurrentTelemetrySession {
                 telemetryLink = await PTFeedbackTelemetryLink.currentLink()
@@ -454,7 +476,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
                 didSubmit = true
                 await draftSaveTask?.value
                 draftSaveTask = nil
-                await PTFeedbackDraftStore.shared.clear()
+                await PTFeedbackDraftStore.shared.finishSubmission(owner: draftOwnerID, succeeded: true)
                 attachmentDrafts.removeAll()
 
                 let message = result.uploadedImmediately
@@ -472,6 +494,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
                 pendingSuccessMessage = message
                 showPendingSuccessIfPossible()
             } catch {
+                await PTFeedbackDraftStore.shared.finishSubmission(owner: draftOwnerID, succeeded: false)
                 showResult(
                     title: PTFeedbackPresentation.text("feedback_submit_failed", fallback: "提交失败"),
                     message: error.localizedDescription,
