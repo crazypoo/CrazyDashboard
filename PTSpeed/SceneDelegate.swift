@@ -8,6 +8,7 @@
 import UIKit
 import PooTools
 import CoreSpotlight
+import SnapKit
 
 @MainActor
 class SceneDelegate: PTWindowSceneDelegate {
@@ -23,7 +24,7 @@ class SceneDelegate: PTWindowSceneDelegate {
     }()
     
     lazy var weatherOverlay:PTWeatherOverlayView = {
-        let view = PTWeatherOverlayView(frame: AppWindows?.bounds ?? .zero)
+        let view = PTWeatherOverlayView(frame: .zero)
         return view
     }()
 
@@ -96,22 +97,47 @@ class SceneDelegate: PTWindowSceneDelegate {
     // global window fallback after a scene has disconnected.
     private func scheduleWeatherAttachment(in scene: UIWindowScene) {
         weatherAttachmentTask?.cancel()
+        weatherAttachmentTask = nil
+        // The initial call is made after makeKeyAndVisible in willConnect.
+        // Attach immediately if the scene already owns a window; only retry
+        // if UIKit has not established that window yet.
+        if attachWeatherOverlay(in: scene) { return }
         weatherAttachmentTask = PTMainActorBridge.after(0.5) { [weak self, weak scene] in
-            guard let self, let scene, scene.delegate === self,
-                  scene.activationState != .unattached, scene.activationState != .background,
-                  let window = PTSceneContext.activeWindow(in: scene), window.windowScene === scene else { return }
+            guard let self, let scene else { return }
             self.weatherAttachmentTask = nil
-            let overlay = self.weatherOverlay
-            self.attachedWeatherOverlay = overlay
-            if overlay.superview !== window {
-                overlay.removeFromSuperview()
-                overlay.frame = window.bounds
-                overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                window.addSubview(overlay)
-            }
-            PTLaunchAnimationPresenter.bringToFrontIfVisible(in: scene)
-            PTWeatherManager.shared.renderLatestDecoration(in: scene)
+            guard scene.activationState != .unattached else { return }
+            _ = self.attachWeatherOverlay(in: scene)
         }
+    }
+
+    @discardableResult
+    private func attachWeatherOverlay(in scene: UIWindowScene) -> Bool {
+        guard scene.delegate === self, scene.session.role == .windowApplication,
+              scene.activationState != .background,
+              let window = PTSceneContext.activeWindow(in: scene), window.windowScene === scene else { return false }
+        let overlay = weatherOverlay
+        if overlay.superview !== window {
+            suspendWeatherDecoration()
+            overlay.snp.removeConstraints()
+            overlay.removeFromSuperview()
+            overlay.frame = window.bounds
+            window.addSubview(overlay)
+            overlay.snp.makeConstraints { $0.edges.equalTo(window) }
+        }
+        attachedWeatherOverlay = overlay
+        PTLaunchAnimationPresenter.bringToFrontIfVisible(in: scene)
+        PTWeatherManager.shared.renderLatestDecoration(in: scene)
+        return true
+    }
+
+    // Dashboard rotation is an ordinary presentation operation. Never
+    // create constraints against an unattached overlay or a different scene.
+    func updateWeatherOverlayLayout(in scene: UIWindowScene) {
+        guard scene.delegate === self, scene.activationState != .background,
+              let overlay = attachedWeatherOverlay, let host = overlay.superview as? UIWindow,
+              host.windowScene === scene else { return }
+        host.setNeedsLayout()
+        overlay.setNeedsLayout()
     }
 
     func applyWeatherDecoration(key: String, in scene: UIWindowScene,
@@ -150,6 +176,7 @@ class SceneDelegate: PTWindowSceneDelegate {
         weatherAttachmentTask?.cancel()
         weatherAttachmentTask = nil
         suspendWeatherDecoration()
+        attachedWeatherOverlay?.snp.removeConstraints()
         attachedWeatherOverlay?.removeFromSuperview()
         attachedWeatherOverlay = nil
         if let windowScene = scene as? UIWindowScene {
@@ -172,7 +199,7 @@ class SceneDelegate: PTWindowSceneDelegate {
         drainPendingExternalURLs(in: windowScene)
         drainPendingSpotlightIdentifiers(in: windowScene)
         drainPendingSystemRoute(in: windowScene)
-        if attachedWeatherOverlay?.window?.windowScene !== windowScene {
+        if attachedWeatherOverlay?.window !== PTSceneContext.activeWindow(in: windowScene) || attachedWeatherOverlay == nil {
             scheduleWeatherAttachment(in: windowScene)
         } else {
             PTWeatherManager.shared.renderLatestDecoration(in: windowScene)
