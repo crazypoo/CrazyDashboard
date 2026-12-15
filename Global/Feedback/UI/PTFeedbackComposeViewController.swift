@@ -16,6 +16,11 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     private var draft = PTFeedbackDraft()
     private var isSubmitting = false
     private var attachmentDrafts: [PTFeedbackAttachmentDraft] = []
+    private var attachmentTask: Task<Void, Never>?
+    private var attachmentGeneration: UInt64 = 0
+    private var draftLoadTask: Task<Void, Never>?
+    private var hasEditedDraft = false
+    private var isLoadingAttachments = false
 
     private lazy var scrollView: UIScrollView = {
         let view = UIScrollView()
@@ -39,6 +44,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         view.textColor = .label
         view.clearButtonMode = .whileEditing
         view.returnKeyType = .next
+        view.addTarget(self, action: #selector(markDraftEdited), for: .editingChanged)
         view.layer.cornerRadius = 10
         view.leftView = UIView(frame: .init(x: 0, y: 0, width: 12, height: 1))
         view.leftViewMode = .always
@@ -52,6 +58,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         view.font = .systemFont(ofSize: 16)
         view.layer.cornerRadius = 10
         view.textContainerInset = .init(top: 12, left: 8, bottom: 12, right: 8)
+        view.delegate = self
         return view
     }()
 
@@ -66,6 +73,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         let view = UISwitch()
         view.isOn = true
         view.onTintColor = PTDashboardConfig.shared.appMainColor
+        view.addTarget(self, action: #selector(markDraftEdited), for: .valueChanged)
         return view
     }()
 
@@ -80,6 +88,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         let view = UISwitch()
         view.isOn = false
         view.onTintColor = PTDashboardConfig.shared.appMainColor
+        view.addTarget(self, action: #selector(markDraftEdited), for: .valueChanged)
         return view
     }()
 
@@ -140,17 +149,29 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         rebuildMenus()
         refreshAttachmentUI()
 
-        Task {
-            if let saved = await PTFeedbackDraftStore.shared.load() {
-                draft = saved
-                applyDraft()
+        draftLoadTask = Task { @MainActor [weak self] in
+            let saved = await PTFeedbackDraftStore.shared.load()
+            guard !Task.isCancelled, let self else { return }
+            if let saved, !self.hasEditedDraft, !self.isSubmitting {
+                self.draft = saved
+                self.applyDraft()
             }
-            await refreshTelemetryAvailability()
+            await self.refreshTelemetryAvailability()
+            self.draftLoadTask = nil
         }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            draftLoadTask?.cancel()
+            attachmentTask?.cancel()
+            attachmentGeneration &+= 1
+            isLoadingAttachments = false
+            attachmentTask = nil
+            // A not-yet-loaded draft must not be replaced by untouched empty UI.
+            guard hasEditedDraft else { return }
+        }
         guard !isSubmitting else { return }
         updateDraftFromUI()
         let snapshot = draft
@@ -280,6 +301,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
                 state: draft.category == value ? .on : .off
             ) { [weak self] _ in
                 guard let self else { return }
+                hasEditedDraft = true
                 draft.category = value
                 rebuildMenus()
             }
@@ -296,11 +318,14 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
                 state: draft.module == value ? .on : .off
             ) { [weak self] _ in
                 guard let self else { return }
+                hasEditedDraft = true
                 draft.module = value
                 rebuildMenus()
             }
         })
     }
+
+    @objc private func markDraftEdited() { hasEditedDraft = true }
 
     private func applyDraft() {
         titleField.text = draft.title
@@ -319,11 +344,14 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
 
     private func refreshTelemetryAvailability() async {
         let telemetryLink = await PTFeedbackTelemetryLink.currentLink()
+        guard !Task.isCancelled else { return }
         telemetrySwitch.isEnabled = telemetryLink != nil
         if telemetryLink == nil { telemetrySwitch.isOn = false }
     }
 
     private func refreshAttachmentUI() {
+        attachmentButton.isEnabled = !isSubmitting && !isLoadingAttachments
+        submitButton.isEnabled = !isSubmitting && !isLoadingAttachments
         let count = attachmentDrafts.count
         let buttonTitle = count == 0
             ? PTFeedbackPresentation.text("feedback_add_screenshot", fallback: "添加截图（可选）")
@@ -341,6 +369,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     }
 
     private func presentScreenshotPicker() {
+        guard !isSubmitting, !isLoadingAttachments else { return }
         var configuration = PHPickerConfiguration(photoLibrary: .shared())
         configuration.filter = .images
         configuration.selectionLimit = 3
@@ -350,7 +379,8 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     }
 
     private func submit() {
-        guard !isSubmitting else { return }
+        guard !isSubmitting, !isLoadingAttachments else { return }
+        draftLoadTask?.cancel()
         updateDraftFromUI()
 
         let draftSnapshot = draft
@@ -361,7 +391,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         let attachments = attachmentDrafts
 
         isSubmitting = true
-        submitButton.isEnabled = false
+        refreshAttachmentUI()
         submitButton.setTitle(
             PTFeedbackPresentation.text("feedback_submitting", fallback: "提交中…"),
             for: .normal
@@ -420,7 +450,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
             }
 
             isSubmitting = false
-            submitButton.isEnabled = true
+            refreshAttachmentUI()
             submitButton.setTitle(
                 PTFeedbackPresentation.text("feedback_submit", fallback: "提交反馈"),
                 for: .normal
@@ -429,6 +459,8 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     }
 
     private func showResult(title: String, message: String, popAfterDismiss: Bool) {
+        guard viewIfLoaded?.window != nil, presentedViewController == nil,
+              navigationController?.topViewController === self || navigationController == nil else { return }
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(
             title: PTFeedbackPresentation.text("button_confirm", fallback: "确定"),
@@ -448,20 +480,30 @@ extension PTFeedbackComposeViewController: PHPickerViewControllerDelegate {
     ) {
         Task { @MainActor [weak self] in
             picker.dismiss(animated: true)
-            guard let self else { return }
-            attachmentDrafts.removeAll()
-
-            for result in results.prefix(3) {
-                guard result.itemProvider.canLoadObject(ofClass: UIImage.self) else { continue }
-                do {
-                    let image = try await loadImage(from: result.itemProvider)
-                    let draft = try PTFeedbackAttachmentBuilder.sanitizedJPEG(from: image)
-                    attachmentDrafts.append(draft)
-                } catch {
-                    continue
+            guard let self, !self.isSubmitting, !results.isEmpty else { return }
+            self.attachmentTask?.cancel()
+            self.attachmentGeneration &+= 1
+            let generation = self.attachmentGeneration
+            self.isLoadingAttachments = true
+            self.refreshAttachmentUI()
+            self.attachmentTask = Task { @MainActor [weak self] in
+                var sanitized: [PTFeedbackAttachmentDraft] = []
+                for result in results.prefix(3) {
+                    guard !Task.isCancelled, let self else { return }
+                    guard result.itemProvider.canLoadObject(ofClass: UIImage.self) else { continue }
+                    do {
+                        let image = try await self.loadImage(from: result.itemProvider)
+                        guard !Task.isCancelled, self.attachmentGeneration == generation else { return }
+                        sanitized.append(try PTFeedbackAttachmentBuilder.sanitizedJPEG(from: image))
+                    } catch { continue }
                 }
+                guard !Task.isCancelled, let self, self.attachmentGeneration == generation else { return }
+                // Preserve the previous selection on cancellation or total failure.
+                if !sanitized.isEmpty { self.attachmentDrafts = sanitized }
+                self.isLoadingAttachments = false
+                self.attachmentTask = nil
+                self.refreshAttachmentUI()
             }
-            refreshAttachmentUI()
         }
     }
 
@@ -479,5 +521,12 @@ extension PTFeedbackComposeViewController: PHPickerViewControllerDelegate {
                 continuation.resume(returning: image)
             }
         }
+    }
+}
+
+
+extension PTFeedbackComposeViewController: UITextViewDelegate {
+    func textViewDidChange(_ textView: UITextView) {
+        markDraftEdited()
     }
 }

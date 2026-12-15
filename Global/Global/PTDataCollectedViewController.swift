@@ -104,6 +104,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             cell.requestMapSnapshotAction = { [weak owner] gpxFileName in
                 let key = report.id + "|" + gpxFileName
                 guard let owner,
+                      owner.snapshotRequestsInFlight.count < 4,
                       owner.snapshotRequestsInFlight.insert(key).inserted else {
                     return
                 }
@@ -126,7 +127,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                                 owner.snapshotRequestsInFlight.remove(key)
                                 return
                             }
-                            PTRouteSnapshotManager.shared.generateAndSaveSnapshot(coordinates: coordinates, gpxFileName: gpxFileName) { [weak owner] newURL in
+                            PTRouteSnapshotManager.shared.generateAndSaveSnapshot(coordinates: coordinates, gpxFileName: gpxFileName, reviewEvents: report.reviewEvents) { [weak owner] newURL in
                                 DispatchQueue.main.async {
                                     guard let owner else { return }
                                     owner.snapshotRequestsInFlight.remove(key)
@@ -162,9 +163,10 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         view.collectionDidSelect = { [weak self] _, section, indexPath in
             guard let self, let rows = section.rows, rows.indices.contains(indexPath.row),
                   let box = rows[indexPath.row].dataModel as? PTTripHistoryRowBox else { return }
-            let reports = PTTripManager.shared.tripHistory
-            guard let report = PTTripManager.shared.historyReport(id: box.report.id),
+            let manager = PTTripManager.shared
+            guard let report = manager.historyReport(id: box.report.id),
                   report.vehicleID == box.report.vehicleID else { return }
+            let reports = manager.historyReports(vehicleID: report.vehicleID)
             let analysis = PTRideAnalysisViewController(report: report, comparisonPool: reports)
             self.navigationController?.pushViewController(analysis, animated: true)
         }

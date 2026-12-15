@@ -444,108 +444,143 @@ public class PTRouteSnapshotManager: NSObject, MAMapViewDelegate {
     
     public static let shared = PTRouteSnapshotManager()
     
-    // 保持对离屏地图的强引用，防止在异步截图完成前被释放
+    // One offscreen SDK map at a time. Pending thumbnails are regenerable cache,
+    // not ride records; reject excess work instead of allocating more maps.
+    private struct Request {
+        let id = UUID()
+        let coordinates: [CLLocationCoordinate2D]
+        let gpxFileName: String
+        let reviewEvents: [PTRideReviewEvent]
+        var completions: [(URL?) -> Void]
+    }
     private var tempMapView: MAMapView?
-    
-    /// 根据坐标点生成一张地图缩略图，并自动保存到沙盒
-    /// - Parameters:
-    ///   - points: 骑行坐标点数组
-    ///   - gpxFileName: 关联的 GPX 文件名 (用于生成同名的 .jpg)
-    public func generateAndSaveSnapshot(coordinates: [CLLocationCoordinate2D], gpxFileName: String, reviewEvents: [PTRideReviewEvent] = [], completion: ((URL?) -> Void)? = nil) {
-            
-        guard coordinates.count > 1 else {
-            completion?(nil)
-            return
-        }
-        
-        // 🚨 必须在主线程创建和操作地图 UI
-        DispatchQueue.main.async {
-            let mapView = MAMapView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
-            mapView.delegate = self
-            mapView.isZoomEnabled = false
-            mapView.isScrollEnabled = false
-            mapView.showsCompass = false
-            mapView.showsScale = false
-            
-            self.tempMapView = mapView
-            
-            var coords = coordinates
-            if let polyline = MAPolyline(coordinates: &coords, count: UInt(coords.count)) {
-                mapView.add(polyline)
-                let padding = UIEdgeInsets(top: 30, left: 30, bottom: 30, right: 30)
-                mapView.setVisibleMapRect(polyline.boundingMapRect, edgePadding: padding, animated: false)
-            }
+    private var active: Request?
+    private var pending: [Request] = []
+    private var snapshotTimeout: Task<Void, Never>?
+    private var writeTask: Task<Void, Never>?
+    private let maximumPending = 6
+    private let maximumWaitersPerRequest = 8
 
-            // 中文：把复盘事件叠加到路线快照；Español: superponer los eventos de revisión en la instantánea.
-            let annotations = reviewEvents.map { event -> MAPointAnnotation in
-                let annotation = MAPointAnnotation()
-                annotation.coordinate = CLLocationCoordinate2D(latitude: event.latitude, longitude: event.longitude)
-                annotation.title = "PTReview:\(event.type.rawValue)"
-                return annotation
+    public func generateAndSaveSnapshot(coordinates: [CLLocationCoordinate2D], gpxFileName: String, reviewEvents: [PTRideReviewEvent] = [], completion: ((URL?) -> Void)? = nil) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, coordinates.count > 1 else { completion?(nil); return }
+            if self.active?.gpxFileName == gpxFileName {
+                if let completion {
+                    if (self.active?.completions.count ?? 0) < self.maximumWaitersPerRequest {
+                        self.active?.completions.append(completion)
+                    } else { completion(nil) }
+                }
+                return
             }
-            if !annotations.isEmpty {
-                mapView.addAnnotations(annotations)
+            if let index = self.pending.firstIndex(where: { $0.gpxFileName == gpxFileName }) {
+                if let completion {
+                    if self.pending[index].completions.count < self.maximumWaitersPerRequest {
+                        self.pending[index].completions.append(completion)
+                    } else { completion(nil) }
+                }
+                return
             }
-            
-            // EN: Let the map SDK decide when tiles are ready, with a bounded timeout instead of a fixed sleep.
-            // ES: Dejamos que el SDK decida cuándo están listos los mosaicos, con un tiempo límite en lugar de una espera fija.
-            // 中文：由地图 SDK 判断底图是否完成，并使用有上限的超时替代固定睡眠。
-            mapView.takeSnapshot(in: mapView.bounds, timeoutInterval: 2.0) { [weak self = self] (image, state) in
-                guard state == 1, let image else {
-                    DispatchQueue.main.async {
-                        if self?.tempMapView === mapView {
-                            self?.tempMapView = nil
-                        }
-                        completion?(nil)
-                    }
+            guard self.pending.count < self.maximumPending else { completion?(nil); return }
+            self.pending.append(Request(coordinates: coordinates, gpxFileName: gpxFileName,
+                                        reviewEvents: reviewEvents, completions: completion.map { [$0] } ?? []))
+            self.startNext()
+        }
+    }
+
+    private func stillHasReport(_ request: Request) -> Bool {
+        PTTripManager.shared.tripHistory.contains { $0.gpxFileName == request.gpxFileName }
+    }
+
+    private func startNext() {
+        guard active == nil, !pending.isEmpty else { return }
+        let request = pending.removeFirst()
+        active = request
+        guard stillHasReport(request) else { finish(request.id, url: nil); return }
+        let mapView = MAMapView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        mapView.delegate = self
+        mapView.isZoomEnabled = false
+        mapView.isScrollEnabled = false
+        mapView.showsCompass = false
+        mapView.showsScale = false
+        tempMapView = mapView
+
+        var coords = request.coordinates
+        if let polyline = MAPolyline(coordinates: &coords, count: UInt(coords.count)) {
+            mapView.add(polyline)
+            let padding = UIEdgeInsets(top: 30, left: 30, bottom: 30, right: 30)
+            mapView.setVisibleMapRect(polyline.boundingMapRect, edgePadding: padding, animated: false)
+        }
+        let annotations = request.reviewEvents.map { event -> MAPointAnnotation in
+            let annotation = MAPointAnnotation()
+            annotation.coordinate = CLLocationCoordinate2D(latitude: event.latitude, longitude: event.longitude)
+            annotation.title = "PTReview:\(event.type.rawValue)"
+            return annotation
+        }
+        if !annotations.isEmpty { mapView.addAnnotations(annotations) }
+
+        let id = request.id
+        snapshotTimeout = PTMainActorBridge.cancellableAfter(5) { [weak self] in
+            self?.finish(id, url: nil)
+        }
+        mapView.takeSnapshot(in: mapView.bounds, timeoutInterval: 2.0) { [weak self] image, state in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.active?.id == id, self.writeTask == nil else { return }
+                self.snapshotTimeout?.cancel()
+                self.snapshotTimeout = nil
+                self.tempMapView?.delegate = nil
+                self.tempMapView = nil
+                guard state == 1, let image, self.stillHasReport(request) else {
+                    self.finish(id, url: nil)
                     return
                 }
-
-                let imageFileName = gpxFileName.replacingOccurrences(of: ".gpx", with: ".jpg")
-                DispatchQueue.global(qos: .utility).async {
-                    // EN: Encode the image here, then let the persistence actor perform both atomic writes.
-                    // ES: Codificamos la imagen aquí y dejamos que el actor haga ambas escrituras atómicas.
-                    // 中文：在后台完成图片编码，再由持久化 actor 负责本地和 iCloud 原子写入。
-                    guard let data = image.jpegData(compressionQuality: 0.8) else {
-                        DispatchQueue.main.async {
-                            if self?.tempMapView === mapView {
-                                self?.tempMapView = nil
-                            }
-                            completion?(nil)
-                        }
+                self.writeTask = Task { @MainActor [weak self] in
+                    let encoder = Task.detached(priority: .utility) { image.jpegData(compressionQuality: 0.8) }
+                    let data = await withTaskCancellationHandler {
+                        await encoder.value
+                    } onCancel: {
+                        encoder.cancel()
+                    }
+                    guard let self, self.active?.id == id else { return }
+                    guard !Task.isCancelled, let data, self.stillHasReport(request) else {
+                        self.finish(id, url: nil)
                         return
                     }
-
-                    Task {
-                        let resultURL: URL?
-                        do {
-                            let result = try await PTDataPersistenceActor.shared.writeData(
-                                data,
-                                fileName: imageFileName,
-                                revision: Int64(Date().timeIntervalSince1970 * 1_000),
-                                syncToICloud: true
-                            )
-                            resultURL = result.localURL
-                            if let cloudErrorDescription = result.cloudErrorDescription {
-                                PTNSLogConsole("⚠️ [地图快照] 本地已保存，但 iCloud 同步失败: \(cloudErrorDescription)")
-                            } else {
-                                PTNSLogConsole("📸 [地图快照] 缩略图已原子保存: \(imageFileName)")
-                            }
-                        } catch {
-                            resultURL = nil
-                            PTNSLogConsole("❌ [地图快照] 保存失败: \(error.localizedDescription)")
+                    let imageName = request.gpxFileName.replacingOccurrences(of: ".gpx", with: ".jpg")
+                    do {
+                        let result = try await PTDataPersistenceActor.shared.writeData(
+                            data, fileName: imageName,
+                            revision: Int64(Date().timeIntervalSince1970 * 1_000),
+                            syncToICloud: true
+                        )
+                        guard self.active?.id == id else { return }
+                        if !self.stillHasReport(request) {
+                            _ = try? await PTDataPersistenceActor.shared.delete(fileName: imageName)
+                            self.finish(id, url: nil)
+                            return
                         }
-
-                        await MainActor.run {
-                            if self?.tempMapView === mapView {
-                                self?.tempMapView = nil
-                            }
-                            completion?(resultURL)
+                        if result.cloudErrorDescription != nil {
+                            PTLogger.warning("Route thumbnail cloud sync failed; local copy retained", category: .media)
                         }
+                        self.finish(id, url: result.localURL)
+                    } catch {
+                        PTLogger.warning("Route thumbnail write failed", category: .media)
+                        self.finish(id, url: nil)
                     }
                 }
             }
         }
+    }
+
+    private func finish(_ id: UUID, url: URL?) {
+        guard let request = active, request.id == id else { return }
+        snapshotTimeout?.cancel()
+        snapshotTimeout = nil
+        writeTask = nil
+        tempMapView?.delegate = nil
+        tempMapView = nil
+        active = nil
+        request.completions.forEach { $0(url) }
+        startNext()
     }
 
     // MARK: - MAMapViewDelegate

@@ -27,11 +27,13 @@ public enum PTFeedbackAttachmentBuilder {
             UIRectFill(CGRect(origin: .zero, size: size))
             image.draw(in: CGRect(origin: .zero, size: size))
         }
-        guard let data = rendered.jpegData(compressionQuality: quality),
-              data.count <= maximumScreenshotBytes else {
-            throw PTFeedbackError.payloadTooLarge(
-                rendered.jpegData(compressionQuality: 0.65)?.count ?? 0
-            )
+        // Try the existing lower-quality budget before rejecting the screenshot.
+        // The old failure path encoded again only to report a byte count.
+        let primary = rendered.jpegData(compressionQuality: quality)
+        let fallback = primary.map { $0.count <= maximumScreenshotBytes } == true
+            ? nil : rendered.jpegData(compressionQuality: 0.65)
+        guard let data = [primary, fallback].compactMap({ $0 }).first(where: { $0.count <= maximumScreenshotBytes }) else {
+            throw PTFeedbackError.payloadTooLarge(fallback?.count ?? primary?.count ?? 0)
         }
         return .init(
             kind: .screenshot,
