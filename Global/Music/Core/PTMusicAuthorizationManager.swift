@@ -18,6 +18,8 @@ public final class PTMusicAuthorizationManager: ObservableObject {
 
     private var subscriptionUpdatesTask: Task<Void, Never>?
     private var subscriptionGeneration: UInt64 = 0
+    private var subscriptionRefreshTask: Task<Void, Never>?
+    private var subscriptionRefreshID: UUID?
     private var observationGeneration: UInt64 = 0
     private var authorizationRequest: Task<MusicAuthorization.Status, Never>?
     private var authorizationRequestID: UUID?
@@ -47,8 +49,13 @@ public final class PTMusicAuthorizationManager: ObservableObject {
     }
 
     private func applyAuthorizationStatus(_ status: MusicAuthorization.Status) {
-        if authorizationStatus != status { subscriptionGeneration &+= 1 }
-        authorizationStatus = status
+        if authorizationStatus != status {
+            subscriptionGeneration &+= 1
+            subscriptionRefreshTask?.cancel()
+            subscriptionRefreshTask = nil
+            subscriptionRefreshID = nil
+            authorizationStatus = status
+        }
         if status != .authorized {
             stopObservingSubscriptionUpdates()
             subscription = nil
@@ -84,26 +91,42 @@ public final class PTMusicAuthorizationManager: ObservableObject {
     }
 
     public func refreshSubscription() async {
+        refreshAuthorizationStatus()
         guard isAuthorized else {
             subscription = nil
             return
         }
-
+        if let subscriptionRefreshTask {
+            await subscriptionRefreshTask.value
+            return
+        }
         subscriptionGeneration &+= 1
         let generation = subscriptionGeneration
-        do {
-            let value = try await MusicSubscription.current
-            refreshAuthorizationStatus()
-            guard !Task.isCancelled, isAuthorized,
-                  subscriptionGeneration == generation else { return }
-            subscription = value
-            lastErrorDescription = nil
-        } catch {
-            refreshAuthorizationStatus()
-            guard !Task.isCancelled, isAuthorized,
-                  subscriptionGeneration == generation else { return }
-            lastErrorDescription = error.localizedDescription
+        let id = UUID()
+        let task = Task { @MainActor [weak self] in
+            defer {
+                if self?.subscriptionRefreshID == id {
+                    self?.subscriptionRefreshTask = nil
+                    self?.subscriptionRefreshID = nil
+                }
+            }
+            do {
+                let value = try await MusicSubscription.current
+                guard !Task.isCancelled, let self else { return }
+                self.refreshAuthorizationStatus()
+                guard self.isAuthorized, self.subscriptionGeneration == generation else { return }
+                self.subscription = value
+                self.lastErrorDescription = nil
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.refreshAuthorizationStatus()
+                guard self.isAuthorized, self.subscriptionGeneration == generation else { return }
+                self.lastErrorDescription = error.localizedDescription
+            }
         }
+        subscriptionRefreshID = id
+        subscriptionRefreshTask = task
+        await task.value
     }
 
     public func startObservingSubscriptionUpdates() {
@@ -133,5 +156,8 @@ public final class PTMusicAuthorizationManager: ObservableObject {
         subscriptionGeneration &+= 1
         subscriptionUpdatesTask?.cancel()
         subscriptionUpdatesTask = nil
+        subscriptionRefreshTask?.cancel()
+        subscriptionRefreshTask = nil
+        subscriptionRefreshID = nil
     }
 }
