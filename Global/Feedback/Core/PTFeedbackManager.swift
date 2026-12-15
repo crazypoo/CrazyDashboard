@@ -26,6 +26,7 @@ public actor PTFeedbackManager {
     private var localHistoryGeneration: UInt64 = 0
     private var purgingLocalHistory = false
     private var historyRecoveryFailureCount = 0
+    public private(set) var localHistoryPurgeFailed = false
 
     public init(
         queue: PTFeedbackUploadQueue = .shared,
@@ -55,25 +56,21 @@ public actor PTFeedbackManager {
         _ enabled: Bool,
         purgePendingDataWhenDisabled: Bool = false
     ) async {
-        let didChange = enabled != isFeedbackEnabled()
+        let didChange = enabled != PTLocalAppFlags.feedbackSubmission.isEnabled(in: defaults)
         if didChange { consentGeneration &+= 1 }
+        let requestedPurge = !enabled && purgePendingDataWhenDisabled
+        if requestedPurge {
+            // Establish the durable, local gate before changing consent or
+            // awaiting either encrypted queue.
+            PTLocalAppFlags.feedbackPendingPurge.set(true, in: defaults)
+        }
         PTLocalAppFlags.feedbackSubmission.set(enabled, in: defaults)
 
-        // Establish the local purge barrier before any await so an immediate
-        // re-enable cannot start a new submission while this purge is running.
-        let shouldPurge = !enabled && purgePendingDataWhenDisabled
-        if shouldPurge, !purgingPendingData {
-            consentGeneration &+= 1
-            purgingPendingData = true
-            defer { purgingPendingData = false }
-            if defaults === UserDefaults.standard {
-                await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: true)
-            }
-            if (try? await queue.purgeAllPersisted()) != nil {
-                try? await statusStore.discardAllStagedHistory()
-            }
+        if requestedPurge || (enabled && pendingEncryptedPurgeRequired()) {
+            // Explicit re-enable retries incomplete deletion; it does not
+            // grant permission to upload the old queue.
+            await purgePendingEncryptedFeedback()
         } else if didChange, defaults === UserDefaults.standard {
-            // An injected defaults suite must not mutate the shared queue.
             await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: false)
         }
     }
@@ -291,16 +288,16 @@ public actor PTFeedbackManager {
 
     private func recoverPendingHistory() async {
         let generation = localHistoryGeneration
-        guard !purgingLocalHistory, !purgingPendingData else { return }
+        guard !purgingLocalHistory, !purgingPendingData, !pendingEncryptedPurgeRequired() else { return }
         var failures = 0
         for id in await statusStore.stagedHistoryIDs() {
             guard !Task.isCancelled, localHistoryGeneration == generation,
-                  !purgingLocalHistory, !purgingPendingData else { return }
+                  !purgingLocalHistory, !purgingPendingData, !pendingEncryptedPurgeRequired() else { return }
             if activeSubmissions.contains(id) { continue }
             do {
                 let hash = try await queue.committedHash(feedbackID: id)
                 guard localHistoryGeneration == generation, !purgingLocalHistory, !purgingPendingData,
-                      !activeSubmissions.contains(id) else { continue }
+                      !pendingEncryptedPurgeRequired(), !activeSubmissions.contains(id) else { continue }
                 if let hash {
                     try await statusStore.reconcileHistory(feedbackID: id, payloadHash: hash)
                 } else {
@@ -363,17 +360,35 @@ public actor PTFeedbackManager {
         isFeedbackEnabled() && !purgingPendingData && !purgingLocalHistory && consentGeneration == generation
     }
 
+    public func pendingEncryptedPurgeRequired() -> Bool {
+        PTLocalAppFlags.feedbackPendingPurge.isEnabled(in: defaults)
+    }
+
     public func purgePendingEncryptedFeedback() async {
+        // Persist intent even when consent is currently enabled. A later
+        // process must not upload until both queues have been removed.
+        PTLocalAppFlags.feedbackPendingPurge.set(true, in: defaults)
         guard !purgingPendingData else { return }
         consentGeneration &+= 1
         purgingPendingData = true
         defer { purgingPendingData = false }
+        let attachmentsPurged: Bool
         if defaults === UserDefaults.standard {
-            await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: true)
+            attachmentsPurged = await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: true)
+        } else {
+            // An injected defaults suite must not mutate the shared queue.
+            attachmentsPurged = true
         }
-        if (try? await queue.purgeAllPersisted()) != nil {
-            try? await statusStore.discardAllStagedHistory()
+        var feedbackPurged = false
+        do {
+            try await queue.purgeAllPersisted()
+            try await statusStore.discardAllStagedHistory()
+            feedbackPurged = true
+        } catch {
+            // Keep the gate on disk; do not log paths or payloads.
         }
+        guard attachmentsPurged, feedbackPurged, activeSubmissions.isEmpty else { return }
+        PTLocalAppFlags.feedbackPendingPurge.set(false, in: defaults)
     }
 
     public func purgeLocalFeedbackHistory() async {
@@ -381,6 +396,11 @@ public actor PTFeedbackManager {
         purgingLocalHistory = true
         localHistoryGeneration &+= 1
         defer { purgingLocalHistory = false }
-        await statusStore.removeAll()
+        do {
+            try await statusStore.removeAllPersisted()
+            localHistoryPurgeFailed = false
+        } catch {
+            localHistoryPurgeFailed = true
+        }
     }
 }
