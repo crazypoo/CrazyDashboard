@@ -21,6 +21,7 @@ public class PTLeanAngleView: UIView {
     private let trackLayer = CAShapeLayer()
     private let progressLayer = CAShapeLayer()
     private let centerTickLayer = CAShapeLayer()
+    private var renderedSize: CGSize?
     
     // 设定仪表的物理极限压弯角度 (比如 Moto GP 级别是 65 度，ADV 一般 50 度就极限了)
     private let maxDisplayAngle: Double = 60.0
@@ -38,7 +39,8 @@ public class PTLeanAngleView: UIView {
     public override func layoutSubviews() {
         super.layoutSubviews()
         
-        guard bounds.width > 0 else { return }
+        guard bounds.width > 0, bounds.height > 0, renderedSize != bounds.size else { return }
+        renderedSize = bounds.size
         
         let path = UIBezierPath()
         // 起点：左下角
@@ -133,9 +135,15 @@ public class PTLeanAngleView: UIView {
     public func updateLean(current: Double, leftMax: Double, rightMax: Double) {
         
         // 1. 更新文字
-        currentAngleLabel.text = "\(Int(abs(current)))°"
-        maxLeftLabel.text = "MAX L: \(Int(leftMax))°"
-        maxRightLabel.text = "MAX R: \(Int(rightMax))°"
+        guard [current, leftMax, rightMax].allSatisfy({
+            $0.isFinite && $0 > Double(Int.min) && $0 < Double(Int.max)
+        }) else { return }
+        let currentText = "\(Int(abs(current)))°"
+        let leftText = "MAX L: \(Int(leftMax))°"
+        let rightText = "MAX R: \(Int(rightMax))°"
+        if currentAngleLabel.text != currentText { currentAngleLabel.text = currentText }
+        if maxLeftLabel.text != leftText { maxLeftLabel.text = leftText }
+        if maxRightLabel.text != rightText { maxRightLabel.text = rightText }
         
         // 如果倾角超过 40 度 (非常危险/极限的动作)，文字和光条变红警告！
         let isExtreme = abs(current) >= 40.0
@@ -160,10 +168,21 @@ public class PTLeanAngleView: UIView {
         }
         
         // 3. 执行极度平滑的动画
+        guard progressLayer.strokeStart != targetStart || progressLayer.strokeEnd != targetEnd ||
+                progressLayer.strokeColor != activeColor else { return }
         CATransaction.begin()
-        // 设置动画时间与陀螺仪 30Hz (0.033秒) 的刷新率相近，达到零延迟的跟手感
-        CATransaction.setAnimationDuration(0.1)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        let policy = PTMotionPolicy(baseDuration: 0.1, environment: PTMotionEnvironment(
+            reduceMotion: UIAccessibility.isReduceMotionEnabled,
+            isVisible: window != nil,
+            isAppActive: window?.windowScene?.activationState == .foregroundActive
+        ))
+        switch policy.decision() {
+        case .animated(let duration):
+            CATransaction.setAnimationDuration(duration)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        case .staticOnly, .disabled:
+            CATransaction.setDisableActions(true)
+        }
         
         progressLayer.strokeColor = activeColor
         currentAngleLabel.textColor = isExtreme ? .systemRed : .white

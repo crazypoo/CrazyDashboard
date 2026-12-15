@@ -84,6 +84,7 @@ public class PTPitchView: UIView {
     // 接收 PTMotion 的 Pitch 角度
     public func updatePitch(degrees: Double) {
         // 1. 更新文字状态
+        guard degrees.isFinite, degrees > Double(Int.min), degrees < Double(Int.max) else { return }
         let intAngle = Int(degrees)
         if intAngle > 3 {
             angleLabel.text = PTDashboardConfig.language(key: "pitch_up", abs(intAngle))
@@ -103,9 +104,19 @@ public class PTPitchView: UIView {
         // 假设机车车头朝右：
         // 上坡时 (Pitch 为正)，车头应该往上抬 (逆时针旋转)。在 iOS 坐标系里，负数代表逆时针。
         // 所以我们用 -radians
-        UIView.animate(withDuration: 0.1, delay: 0, options: [.curveEaseOut], animations: {
-            // 我们不仅仅旋转车身，同时连着地平线一起旋转，这才是真实车机的姿态仪效果！
-            self.graphicsContainer.transform = CGAffineTransform(rotationAngle: -radians)
-        }, completion: nil)
+        let target = CGAffineTransform(rotationAngle: -radians)
+        guard graphicsContainer.transform != target else { return }
+        let changes = { self.graphicsContainer.transform = target }
+        let policy = PTMotionPolicy(baseDuration: 0.1, environment: PTMotionEnvironment(
+            reduceMotion: UIAccessibility.isReduceMotionEnabled,
+            isVisible: window != nil,
+            isAppActive: window?.windowScene?.activationState == .foregroundActive
+        ))
+        switch policy.decision() {
+        case .animated(let duration):
+            UIView.animate(withDuration: duration, delay: 0, options: [.curveEaseOut, .beginFromCurrentState], animations: changes)
+        case .staticOnly, .disabled:
+            UIView.performWithoutAnimation(changes)
+        }
     }
 }

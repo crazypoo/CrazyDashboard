@@ -67,11 +67,15 @@ public class PTBumpMeterView: UIView {
     // 接收 PTMotion 的 Z 轴 G 值
     public func updateBump(zForce: Double) {
         // Z轴可能会有正负（向上抛起或向下砸），颠簸感看绝对值
+        guard zForce.isFinite else { return }
         let absForce = abs(zForce)
-        valueLabel.text = String(format: "%.2f", absForce)
+        let text = String(format: "%.2f", absForce)
+        if valueLabel.text != text { valueLabel.text = text }
         
         let progress = Float(min(absForce / maxBumpGForce, 1.0))
-        progressBar.setProgress(progress, animated: true)
+        if progressBar.progress != progress {
+            progressBar.setProgress(progress, animated: window != nil && !UIAccessibility.isReduceMotionEnabled)
+        }
         
         // 智能情绪变色引擎
         if absForce < 0.5 {

@@ -13,6 +13,8 @@ import MultipeerConnectivity
 class PTPeerAvatarView: UIView {
     let peerID: MCPeerID
     private let nameLabel = UILabel()
+    private var speaking = false
+    private var lastSignal: (latency: Int, level: PTNetworkSignalLevel)?
     
     lazy var signalLabel:PTActionLayoutButton = {
         let view = PTActionLayoutButton()
@@ -56,9 +58,10 @@ class PTPeerAvatarView: UIView {
     
     // 控制光晕特效的方法
     func setSpeakingGlow(_ isSpeaking: Bool) {
-        if isSpeaking {
-            // 说话时：亮起绿色荧光，卡片稍微放大
-            UIView.animate(withDuration: 0.2) {
+        guard speaking != isSpeaking else { return }
+        speaking = isSpeaking
+        let changes = {
+            if isSpeaking {
                 self.layer.shadowColor = UIColor.systemGreen.cgColor
                 self.layer.shadowRadius = 12
                 self.layer.shadowOpacity = 1.0
@@ -66,14 +69,43 @@ class PTPeerAvatarView: UIView {
                 self.layer.masksToBounds = false
                 self.transform = CGAffineTransform(scaleX: 1.15, y: 1.15)
                 self.backgroundColor = UIColor.systemGreen.withAlphaComponent(0.3)
-            }
-        } else {
-            // 不说话时：恢复原状
-            UIView.animate(withDuration: 0.3) {
+            } else {
                 self.layer.shadowOpacity = 0.0
                 self.transform = .identity
                 self.backgroundColor = UIColor.white.withAlphaComponent(0.1)
             }
+        }
+        let policy = PTMotionPolicy(
+            baseDuration: isSpeaking ? 0.2 : 0.3,
+            environment: PTMotionEnvironment(
+                reduceMotion: UIAccessibility.isReduceMotionEnabled,
+                lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                isVisible: window != nil,
+                isAppActive: window?.windowScene?.activationState == .foregroundActive
+            )
+        )
+        switch policy.decision() {
+        case .animated(let duration):
+            UIView.animate(withDuration: duration, delay: 0, options: [.beginFromCurrentState], animations: changes)
+        case .staticOnly, .disabled:
+            UIView.performWithoutAnimation(changes)
+        }
+    }
+
+    func updateSignal(latency: Int, signal: PTNetworkSignalLevel) {
+        if let previous = lastSignal, previous.latency == latency, previous.level == signal { return }
+        lastSignal = (latency, signal)
+        signalLabel.setTitle("\(latency)ms", state: .normal)
+        switch signal {
+        case .strong:
+            signalLabel.setTitleColor(.systemGreen, state: .normal)
+            signalLabel.setImage(UIImage(systemName: "wifi", withConfiguration: UIImage.SymbolConfiguration(weight: .bold)), state: .normal)
+        case .normal:
+            signalLabel.setTitleColor(.systemYellow, state: .normal)
+            signalLabel.setImage(UIImage(systemName: "wifi", withConfiguration: UIImage.SymbolConfiguration(weight: .regular)), state: .normal)
+        case .weak:
+            signalLabel.setTitleColor(.systemRed, state: .normal)
+            signalLabel.setImage(UIImage(systemName: "wifi.exclamationmark"), state: .normal)
         }
     }
 }
@@ -84,6 +116,8 @@ class PTPTTViewController: PTMotoBaseViewController {
     private let peersStackView = UIStackView()
     // 追踪当前渲染在屏幕上的头像
     private var peerViews: [MCPeerID: PTPeerAvatarView] = [:]
+    private var peerOrder: [MCPeerID] = []
+    private var speakingPeers = Set<MCPeerID>()
 
     private var connectFriend:Int = 0
     // MARK: - UI 组件
@@ -160,31 +194,27 @@ class PTPTTViewController: PTMotoBaseViewController {
         view.imageView?.contentMode = .scaleAspectFit
         view.setImage(PTLocalIntercomManager.shared.currentMyAvatar().pt_toMapCircleAvatar(), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            let share = PTMediaLibConfig.share
-            share.allowTakePhotoInLibrary = false
-            share.allowEditImage = false
-            share.allowSelectImage = true
-            share.allowSelectVideo = false
-            share.allowSelectGif = false
-            share.allowEditVideo = false
-            share.maxSelectCount = 1
-            share.allowEditImage = false
-            let cam = PTCameraConfig()
-            cam.allowTakePhoto = false
-            cam.allowRecordVideo = false
-            share.cameraConfiguration = cam
-
+        view.addActionHandlers(handler: { [weak self] _ in
+            guard let self, self.viewIfLoaded?.window != nil else { return }
+            // Configure only this selection session; other album screens retain
+            // their own settings and the shared legacy defaults are not mutated.
+            var options = PTMediaLibSelectionOptions.current()
+            options.allowTakePhotoInLibrary = false
+            options.allowEditImage = false
+            options.allowSelectImage = true
+            options.allowSelectVideo = false
+            options.allowSelectGif = false
+            options.allowEditVideo = false
+            options.maxSelectCount = 1
+            options.cameraOptions = PTMediaLibCameraOptions(allowTakePhoto: false, allowRecordVideo: false)
             let vc = PTMediaLibViewController()
-            vc.mediaLibShow()
-            vc.selectImageBlock = { result, isOriginal in
-                if !result.isEmpty,let firstImge = result.first?.image {
-                    PTLocalIntercomManager.shared.updateAndBroadcastMyAvatar(firstImge)
-                    self.avatarButton.setImage(firstImge, for: .normal)
-                } else {      
-                    PTGCDManager.shared.runOnMain {}
-                }
+            vc.selectionOptions = options
+            vc.selectImageBlock = { [weak self] result, _ in
+                guard let image = result.first?.image else { return }
+                PTLocalIntercomManager.shared.updateAndBroadcastMyAvatar(image)
+                self?.avatarButton.setImage(image, for: .normal)
             }
+            vc.mediaLibShow()
         })
         return view
     }()
@@ -343,17 +373,32 @@ class PTPTTViewController: PTMotoBaseViewController {
     }
 
     private func renderPeerList(_ peers: [MCPeerID]) {
-        peersStackView.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        peerViews.removeAll()
-
-        for peer in peers {
-            let avatar = PTPeerAvatarView(peerID: peer)
-            avatar.snp.makeConstraints { make in
-                make.width.height.equalTo(64)
+        var seen = Set<MCPeerID>()
+        let ordered = peers.filter { seen.insert($0).inserted }
+        guard ordered != peerOrder else { return }
+        for peer in Array(peerViews.keys) where !seen.contains(peer) {
+            if let avatar = peerViews.removeValue(forKey: peer) {
+                peersStackView.removeArrangedSubview(avatar)
+                avatar.removeFromSuperview()
             }
-            peersStackView.addArrangedSubview(avatar)
-            peerViews[peer] = avatar
         }
+        speakingPeers.formIntersection(seen)
+        for (index, peer) in ordered.enumerated() {
+            let avatar: PTPeerAvatarView
+            if let existing = peerViews[peer] {
+                avatar = existing
+                if peersStackView.arrangedSubviews.indices.contains(index),
+                   peersStackView.arrangedSubviews[index] === avatar { continue }
+                peersStackView.removeArrangedSubview(avatar)
+            } else {
+                avatar = PTPeerAvatarView(peerID: peer)
+                avatar.snp.makeConstraints { make in make.width.height.equalTo(64) }
+                peerViews[peer] = avatar
+                avatar.setSpeakingGlow(speakingPeers.contains(peer))
+            }
+            peersStackView.insertArrangedSubview(avatar, at: min(index, peersStackView.arrangedSubviews.count))
+        }
+        peerOrder = ordered
     }
     
     @objc private func togglePTTMode() {
@@ -475,8 +520,9 @@ extension PTPTTViewController: PTLocalIntercomDelegate {
     
     public func intercomManager(_ manager: PTLocalIntercomManager, didChangeStatus status: String) {
         // 确保在主线程更新 UI
-        DispatchQueue.main.async {
-            self.statusLabel.text = status
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.statusLabel.text != status { self.statusLabel.text = status }
             self.updateUIState()
         }
     }
@@ -497,19 +543,20 @@ extension PTPTTViewController: PTLocalIntercomDelegate {
     }
     
     public func intercomManager(_ manager: PTLocalIntercomManager, speakingPeersChanged speakingPeers: [MCPeerID]) {
-        DispatchQueue.main.async {
-            let speakingSet = Set(speakingPeers)
-            
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let next = Set(speakingPeers)
+            guard next != self.speakingPeers else { return }
+            self.speakingPeers = next
             for (peer, avatarView) in self.peerViews {
-                let isSpeaking = speakingSet.contains(peer)
-                // 开/关发光动画
-                avatarView.setSpeakingGlow(isSpeaking)
+                avatarView.setSpeakingGlow(next.contains(peer))
             }
         }
     }
     
     public func intercomManager(_ manager: PTLocalIntercomManager, localUserIsSpeaking: Bool) {
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             if localUserIsSpeaking {
                 // 🗣️ 正在说话：为 PTT 按钮添加向外发散的强烈光晕
                 UIView.animate(withDuration: 0.2) {
@@ -530,19 +577,8 @@ extension PTPTTViewController: PTLocalIntercomDelegate {
     }
     
     public func intercomManager(_ manager: PTLocalIntercomManager, didUpdateNetworkStatusFor peer: MCPeerID, latency: Int, signal: PTNetworkSignalLevel) {
-        // 假设你有一个字典存储了每个车友的卡片视图：peerViews[peer]
-        guard let avatarView = peerViews[peer] else { return }
-        avatarView.signalLabel.setTitle("\(latency)ms", state: .normal)
-        switch signal {
-        case .strong:
-            avatarView.signalLabel.setTitleColor(.systemGreen, state: .normal)
-            avatarView.signalLabel.setImage(UIImage(systemName: "wifi", withConfiguration: UIImage.SymbolConfiguration(weight: .bold)), state: .normal)
-        case .normal:
-            avatarView.signalLabel.setTitleColor(.systemYellow, state: .normal)
-            avatarView.signalLabel.setImage(UIImage(systemName: "wifi", withConfiguration: UIImage.SymbolConfiguration(weight: .regular)), state: .normal)
-        case .weak:
-            avatarView.signalLabel.setTitleColor(.systemRed, state: .normal)
-            avatarView.signalLabel.setImage(UIImage(systemName: "wifi.exclamationmark"), state: .normal)
+        DispatchQueue.main.async { [weak self] in
+            self?.peerViews[peer]?.updateSignal(latency: latency, signal: signal)
         }
     }
 }
