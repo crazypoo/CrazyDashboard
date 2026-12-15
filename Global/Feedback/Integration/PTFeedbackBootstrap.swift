@@ -34,11 +34,21 @@ public enum PTFeedbackBootstrap {
     public static func start() {
         guard !didScheduleStartupMaintenance else { return }
         didScheduleStartupMaintenance = true
-        startupMaintenanceTask = Task { @MainActor in
+        _ = requestReconciliation()
+    }
+
+    // Keep the pre-existing feedback-center retry opportunity, but make it
+    // independent of initial rendering. All callers join the same work.
+    @discardableResult
+    static func requestReconciliation() -> Task<Void, Never> {
+        if let startupMaintenanceTask { return startupMaintenanceTask }
+        let task = Task { @MainActor in
             defer { startupMaintenanceTask = nil }
             await configureFromInfoPlist()
             await runStartupMaintenance()
         }
+        startupMaintenanceTask = task
+        return task
     }
 
     private static func configure() async -> Bool {
