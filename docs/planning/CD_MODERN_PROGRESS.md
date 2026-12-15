@@ -342,6 +342,26 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read; implementation follow
 - Complete recursive Git tree comparison: 111 protected blobs identical to `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no BLE/OBD prefix diff; project/lockfiles/compatibility/entitlements/Info.plist unchanged. PTools repository unchanged. One initial tree creation was rejected because of a mistyped tree identifier; retried successfully using fresh branch tree, no failed update affected main.
 - No Xcode build, XCTest, simulator/device, Actions or performance execution per user instruction. No measured improvement or runtime acceptance claimed.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch AA — code business logic only
+
+Original uploaded CD-MODERN-001–120 Master Plan re-read. Start checkpoint `d41b7e2eaaed7cf82b31c4c452b9a6a2baf7112b` already included one intervening user/main commit after batch Z; all counts below exclude that intervening commit. User owns all compile, device and performance acceptance.
+
+- 068/105: verified-package compatibility loader accumulates the existing JSONL event stream in bounded batches rather than first creating full file Data and String. Stream reads 64 KiB chunks, scans newlines without repeatedly shifting Data, bounds line to 4 MiB and encoded batch to 8 MiB, and checks task cancellation. Package timeline checksum is rechecked after decode; prior manifest/metadata/domain checks remain. Legacy JSON read/decode stays on one cancellable utility worker, with mapped read where safe. Package writer serializes in-process staging/recovery/publication with a local lock, checks cancellation before publish, avoids following staging symlinks, and rejects imported stream paths resolving outside the package. Package export propagates cancellation. Original file formats, privacy policy, recorder ring, capture and replay engine unchanged. The complete replay document still materializes the event array; no new paginated trace UI or cross-process export lock is claimed.
+- 017/054: history owner registers a cancellable per-consumer snapshot token and cancels on cell/end-display and page exit. Pending requests with no demand are discarded; active AMap snapshot retains its existing slot until callback/timeout, skipping encoding/persistence when no consumer remains. A completed-ride or another cell's demand is independent. Existing map SDK, file naming, bounded queue, report identity and version guards retained. No unverified SDK-level cancel API invoked; in-flight IO already issued is not rolled back by removing a waiter, and legacy shared filenames remain shared.
+- 079: authorization requests share one outstanding OS request and read current status after await, including subscription update and result paths. Explicit local pause during issued MusicKit play is reapplied only to the same player after its completion, until superseded by a new play. No global AVAudioSession mutations or PTT/navigation changes.
+- 088: pinned PTAudioSessionCoordinator source and repository call sites audited. It directly configures one shared AVAudioSession, lacks owner/priority arbitration, and is not linked by the current compatibility product. Ordinary playback uses MusicKit, while actual explicit session users are navigation/fuel speech and PTT. Retain current ownership instead of adding a redundant competing coordinator; this is a retained decision, not implementation of a new audio session manager.
+- 057/080/036/038/103: search UI uses stable category/ID/occurrence diffable snapshots with coherent displayed values for cell, selection and context menus, skips identical payload, cancels stale page-owned requests and prevents delayed playback completion popping another controller. Shared music state view deduplicates equal renders and supports dynamic font sizing. Lyrics precompute timestamp prefix-maximum index so lookup preserves prior last-matching-line semantics for finite timestamps, use binary search and finite playback guard, support reduced transparency and larger close target. Existing parked-only/online consent gates retained. Wider list/UI adoption and optional PToolsContentState integration remain.
+- 095: Music Browse ordinary logging now uses PToolsLogging instead of PTOBDLogger. Metadata contains counts/category/status, no raw query or request UUID; elapsed conversion bounded. No frozen logger changes, no new log sink or upload.
+
+## Cumulative implementation accounting (2026-12-15, continuation AA)
+
+- Code checkpoint `c34157da625534ef5685ae828e3d4ceaf3979594`. Six code commits before documentation update: `c516e66037e8c3369ecb9d17f6a4cd31d19a26bc`, `6b9755b5fe751c57a673936b7c8e9850f3559f9b`, `2f565339dcf70e50251f11dec5055d735bb3b13f`, `35de897beb89407286dde39eb532cbdbaf2128a2`, `8d2de5892f757f1103ff530ed5732eb9b9814bab`, `c34157da625534ef5685ae828e3d4ceaf3979594`.
+- Code implemented 53/120 (44.17%); partial 41; retained 6; documented 2; pending 18. Code + retained + documented = 61/120 (50.83%). 017 moved to source implementation complete; 088 moved to retained-with-evidence. No acceptance-only task promoted. 59 tasks remain incomplete, including original verification gates delegated to user.
+- Static complete recursive Git tree comparison: all 111 protected blobs identical to `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no BLE/OBD prefix or project/lockfile/compatibility/entitlement/plist differences. No PTools repository edits.
+- No Xcode build, XCTest, Actions, device or performance runs. No measured gains or runtime acceptance claimed.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -360,7 +380,7 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read; implementation follow
 | CD-MODERN-014 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-015 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-016 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-017 | PARTIAL — new completed ride GPX names include report UUID, legacy shared filename deletion guarded, pre/post export report checks; active SDK snapshot cancellation remains |
+| CD-MODERN-017 | CODE IMPLEMENTED — history GPX resource revision checks and stable report identity, cancellable cell waiter tokens and removal of abandoned pending requests, retain one active SDK slot and suppress unneeded encoding; native SDK physical cancellation not assumed; verification delegated |
 | CD-MODERN-018 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-019 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-020 | CODE IMPLEMENTED — ordered completed BlackBox append/delete/clear and startup recovery, coordinated history file-version merge and report/legacy asset identity guards; runtime and crash convergence verification delegated |
@@ -379,9 +399,9 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read; implementation follow
 | CD-MODERN-033 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-034 | RETAINED — pinned system-like default and Reduce Motion reviewed; no experimental fluid opt-in |
 | CD-MODERN-035 | CODE IMPLEMENTED — ordinary row, preference and feedback presenter extracted; original vehicle configuration confirmation/timers/commands retained; verification delegated |
-| CD-MODERN-036 | PARTIAL — initial trip skeleton and feedback history native loading/empty/error/content separation with cached rows preserved; broader content states remain |
+| CD-MODERN-036 | PARTIAL — initial history skeleton, feedback content states and music shared state view deduplication; broader screens remain |
 | CD-MODERN-037 | PENDING — pinned PToolsTheme is not linked by current compatibility product; ordinary feedback UI uses native semantic colors without changing dashboard safety palette; candidate integration remains |
-| CD-MODERN-038 | PARTIAL — feedback center scrollable dynamic fonts/multiline touch targets and foreground scene permission guard; wider permission/accessibility audit remains |
+| CD-MODERN-038 | PARTIAL — feedback and music state Dynamic Type, 44-point retry/close controls and reduced-transparency lyric decoration; wider permission audit remains |
 | CD-MODERN-039 | PARTIAL — seven ordered startup stages extracted; optional-service lazy boundaries still pending |
 | CD-MODERN-040 | PARTIAL |
 | CD-MODERN-041 | CODE IMPLEMENTED — verification pending |
@@ -397,10 +417,10 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read; implementation follow
 | CD-MODERN-051 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-052 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-053 | CODE IMPLEMENTED — SceneKit groups compare value/source/freshness/synthetic and retain wheel time integration; verification delegated |
-| CD-MODERN-054 | PARTIAL — bounded visible thumbnail queue and versioned report/filename/size/modification-date cache, PTools downsampler retained; broader artwork/cache audit remains |
+| CD-MODERN-054 | PARTIAL — cancellable route thumbnail waiter ownership, existing bounded versioned image cache; broader artwork/asset cache audit remains |
 | CD-MODERN-055 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-056 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-057 | PARTIAL — feedback history stable UUID diffable snapshot/reconfigure and existing trip stable-ID visible lifecycle; other lists remain |
+| CD-MODERN-057 | PARTIAL — music search stable category/ID/occurrence diffable snapshots and same-snapshot actions, existing feedback/history diffable; other lists remain |
 | CD-MODERN-058 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-059 | PARTIAL — page-owned cancellable bounded document import, off-main local file write, direct temporary PDF scan rendering and cleanup; PToolsDocuments candidate/other media and physical interruption recovery remain |
 | CD-MODERN-060 | PENDING |
@@ -411,7 +431,7 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read; implementation follow
 | CD-MODERN-065 | PARTIAL — legacy array/v3 schema, NaN/INF/tombstones preserved; future schema guarded before full decode; fixture round-trip delegated |
 | CD-MODERN-066 | CODE IMPLEMENTED — PTools typed storage keys used with legacy native Bool representation for ordinary local flags; existing wrapper and all persisted keys/defaults retained; verification delegated |
 | CD-MODERN-067 | PENDING |
-| CD-MODERN-068 | PARTIAL — BlackBox ordered local mutations and recovery-before-checkpoint, retention filtering, cancellable streamed JSON/CSV/GPX export and temporary file lifecycle; CrazyTrace offline pagination and broader thumbnail audit remain |
+| CD-MODERN-068 | PARTIAL — CrazyTrace package loader uses bounded JSONL batches and cancellable worker, serialized offline staging/publication and path validation, existing BlackBox retention/stream export; full replay still materializes events, no new paginated UI |
 | CD-MODERN-069 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-070 | PARTIAL — coordinated file-version conflict merge and feedback journal recovery; fault verification delegated |
 | CD-MODERN-071 | CODE IMPLEMENTED — in-memory throttle state and nearby in-flight admission before provider task creation; verification delegated |
@@ -422,8 +442,8 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read; implementation follow
 | CD-MODERN-076 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-077 | PARTIAL |
 | CD-MODERN-078 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-079 | CODE IMPLEMENTED — MusicKit authorization and playback generations, finite snapshot values, coalesced observer refresh; verification delegated |
-| CD-MODERN-080 | PARTIAL — lyric consent, metadata cache identity, cancellation and parked-only presentation; generic state/search UI adoption pending |
+| CD-MODERN-079 | CODE IMPLEMENTED — single-flight MusicKit permission request and live OS authorization recheck, explicit same-player pause compensation for outstanding play, previous generations/snapshot guards; verification delegated |
+| CD-MODERN-080 | PARTIAL — stable search list and page-owned cancellation, indexed lyric highlighting and accessibility; existing native shared state view retained, PToolsContentState product not linked |
 | CD-MODERN-081 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-082 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-083 | RETAINED — pinned WidgetCore namespaced Codable store does not preserve legacy flat App Group schema; device verification pending |
@@ -431,14 +451,14 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read; implementation follow
 | CD-MODERN-085 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-086 | RETAINED — native ActivityKit serialization improved; pinned PTools coordinator lacks recovery parity; acceptance pending |
 | CD-MODERN-087 | CODE IMPLEMENTED — PTools RouteCore typed UI-only allowlist shared by App Intent, Spotlight, system control and URL entry; existing native execution results and vehicle routes retained; verification delegated |
-| CD-MODERN-088 | PENDING |
+| CD-MODERN-088 | RETAINED — pinned PTAudioSessionCoordinator has global category/configure/activate/deactivate but no owner/priority leases; actual ordinary MusicKit playback has no direct app AVAudioSession mutation, remaining native callers are navigation/fuel voice and PTT. No global session changes; hardware verification delegated |
 | CD-MODERN-089 | PARTIAL |
 | CD-MODERN-090 | PENDING |
 | CD-MODERN-091 | PARTIAL — stable feedback history presentation and scrollable accessible center; remaining compose/attachment duplication audit |
 | CD-MODERN-092 | PARTIAL — document lifecycle and bounded file IO improved; feedback attachment generic picker/transfer candidate remains |
 | CD-MODERN-093 | CODE IMPLEMENTED — staged sanitized local history journal matched to committed ciphertext, recovery before upload/list, UUID idempotency and stale acknowledgement, confirmed conflicts persisted and excluded from subsequent batches, failure isolation and purge barriers; verification delegated |
 | CD-MODERN-094 | PARTIAL — journal contains only existing sanitized local preview with protected storage, no raw diagnostics or attachment plaintext; purge disk failure and wider research audit remain |
-| CD-MODERN-095 | PARTIAL — direct PToolsLogging category-based fixed messages for ordinary weather, history asset/persistence and BlackBox errors, MetricKit count only; remaining ordinary logs audit |
+| CD-MODERN-095 | PARTIAL — ordinary Music Browse diagnostics moved from PTOBDLogger to PToolsLogging with no keyword/request UUID, prior fixed-category weather/history/BlackBox logs; broader ordinary log audit remains |
 | CD-MODERN-096 | PARTIAL — MetricKit/signposts retained, payload-count logging uses PToolsLogging; pinned PToolsObservability product not linked and full local span/metric integration remains |
 | CD-MODERN-097 | PARTIAL — typed local-only app flags with unchanged defaults and native Bool format; full PToolsConfiguration actor/product migration not adopted |
 | CD-MODERN-098 | RETAINED — pinned PToolsFeedback is semantic haptics, not the encrypted feedback subsystem; no new haptic policy |
@@ -446,9 +466,9 @@ Original uploaded CD-MODERN-001–120 Master Plan re-read; implementation follow
 | CD-MODERN-100 | PENDING |
 | CD-MODERN-101 | PARTIAL — target Swift language/isolation settings recorded; compiler diagnostics pending |
 | CD-MODERN-102 | PARTIAL — settings presenter and typed UI routes MainActor-scoped; broader audit remains |
-| CD-MODERN-103 | PARTIAL — BlackBox owner tasks and cancellation with generation guards; wider task/observer audit remains |
+| CD-MODERN-103 | PARTIAL — trace worker cancellation, history thumbnail waiter cancellation and page-owned music search navigation tasks; wider owner audit remains |
 | CD-MODERN-104 | PARTIAL — explicit nonisolated Sendable trip value types and immutable report capture; broader cross-actor audit remains |
-| CD-MODERN-105 | PARTIAL — BlackBox streaming file export and cancellation; existing coordinated history IO and bounded document IO; broader media/CPU audit remains |
+| CD-MODERN-105 | PARTIAL — trace 64 KiB chunks, 4 MiB line/8 MiB encoded batch limit and worker cancellation, legacy JSON off-main decode; full replay retains event array; prior document and BlackBox IO improvements remain |
 | CD-MODERN-106 | PARTIAL — repository validates supported schema before decode and preserves existing JSON/date/float contracts; PToolsModel/Date candidate and fixture coverage remain |
 | CD-MODERN-107 | PARTIAL — existing SnapKit top constraints follow measured PTools nav geometry, not full PToolsConstraintLayout adoption |
 | CD-MODERN-108 | PENDING |
