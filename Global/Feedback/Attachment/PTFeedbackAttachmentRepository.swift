@@ -48,7 +48,12 @@ public actor PTFeedbackAttachmentRepository {
         do {
             _ = try await container.publicCloudDatabase.save(record)
         } catch let error as CKError where error.code == .serverRecordChanged {
-            return
+            guard let server = error.userInfo[CKRecordChangedErrorServerRecordKey] as? CKRecord,
+                  PTFeedbackCloudIdentity.matches(server: server, submitted: record,
+                    stringFields: ["attachmentID", "feedbackID", "kind", "mimeType", "payloadHash"],
+                    numberFields: ["cryptoVersion", "payloadByteCount"]) else {
+                throw PTFeedbackError.cloudDuplicateConflict
+            }
         }
     }
 }

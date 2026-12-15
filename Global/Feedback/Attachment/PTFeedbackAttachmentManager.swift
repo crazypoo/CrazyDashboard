@@ -75,6 +75,10 @@ public actor PTFeedbackAttachmentManager {
                     // A request already accepted by CloudKit cannot be recalled;
                     // acknowledge its success, but recheck consent before the next.
                     await queue.remove(attachmentID: envelope.attachmentID, matchingHash: envelope.payloadHash)
+                } catch PTFeedbackError.cloudDuplicateConflict {
+                    // A different remote envelope is not a successful upload.
+                    // Keep local data and allow other entries in this batch.
+                    continue
                 } catch {
                     return // no immediate retry storm
                 }

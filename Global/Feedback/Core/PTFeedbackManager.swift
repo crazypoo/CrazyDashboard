@@ -234,6 +234,13 @@ public actor PTFeedbackManager {
                 } catch is CancellationError {
                     shouldStop = true
                     break
+                } catch PTFeedbackError.cloudDuplicateConflict {
+                    // Keep the conflicting encrypted entry for review, but do
+                    // not let one deterministic conflict block this batch.
+                    await queue.markFailed(feedbackID: envelope.feedbackID,
+                                           error: PTFeedbackError.cloudDuplicateConflict,
+                                           matchingHash: envelope.payloadHash)
+                    continue
                 } catch {
                     await queue.markFailed(
                         feedbackID: envelope.feedbackID,

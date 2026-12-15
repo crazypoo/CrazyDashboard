@@ -52,7 +52,14 @@ public actor PTCloudKitFeedbackRepository {
         do {
             _ = try await database.save(record)
         } catch let error as CKError where error.code == .serverRecordChanged {
-            return
+            // Server-side triage/reply fields may legitimately have changed.
+            // A duplicate is successful only if the immutable encrypted envelope matches.
+            guard let server = error.userInfo[CKRecordChangedErrorServerRecordKey] as? CKRecord,
+                  PTFeedbackCloudIdentity.matches(server: server, submitted: record,
+                    stringFields: ["feedbackID", "appBuild", "payloadHash"],
+                    numberFields: ["schemaVersion", "cryptoVersion", "payloadByteCount"]) else {
+                throw PTFeedbackError.cloudDuplicateConflict
+            }
         }
     }
 
@@ -119,5 +126,28 @@ public actor PTCloudKitFeedbackRepository {
         if let value = value as? NSString { return value as String }
         if let value = value as? String { return value }
         return nil
+    }
+}
+
+
+// Exact-ID conflict handling; never enumerates public records, fetches
+// unrelated feedback, replaces server triage fields or retries a conflicting save.
+nonisolated enum PTFeedbackCloudIdentity {
+    static func matches(server: CKRecord, submitted: CKRecord,
+                        stringFields: [String], numberFields: [String]) -> Bool {
+        guard server.recordID == submitted.recordID, server.recordType == submitted.recordType else { return false }
+        for key in stringFields {
+            guard let expected = submitted[key] as? String,
+                  let actual = server[key] as? String, actual == expected else { return false }
+        }
+        for key in numberFields {
+            guard let expected = submitted[key] as? NSNumber,
+                  let actual = server[key] as? NSNumber, actual == expected else { return false }
+        }
+        for key in ["ephemeralPublicKey", "nonce", "tag"] {
+            guard let expected = submitted[key] as? Data,
+                  let actual = server[key] as? Data, actual == expected else { return false }
+        }
+        return true
     }
 }

@@ -223,6 +223,7 @@ nonisolated public enum PTFeedbackError: Error, LocalizedError, Sendable {
     case encryptionFailed
     case cloudAccountUnavailable
     case cloudRecordMalformed
+    case cloudDuplicateConflict
     case storageFailure(String)
 
     public var errorDescription: String? {
@@ -234,6 +235,7 @@ nonisolated public enum PTFeedbackError: Error, LocalizedError, Sendable {
         case .encryptionFailed: return "反馈加密失败。"
         case .cloudAccountUnavailable: return "当前 iCloud 账号不可用于提交反馈。"
         case .cloudRecordMalformed: return "CloudKit 返回的反馈状态格式不正确。"
+        case .cloudDuplicateConflict: return "云端已存在不同的反馈记录，本地加密数据已保留。"
         case .storageFailure(let message): return "反馈本地存储失败：\(message)"
         }
     }
