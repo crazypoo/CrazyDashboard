@@ -41,6 +41,7 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     let pitchGauge = PTPitchView()
     private var lastUnifiedSpeedKmh: Double?
     private let ghostLiveStore = PTRideGhostLiveStore()
+    private let dashboardEngineOwner = UUID()
     private let dashboardContextEngine = PTDashboardContextEngine.shared
     private let dashboardThemeEngine = PTDashboardThemeEngine.shared
     private let contextOverlay = PTDashboardContextOverlay()
@@ -70,7 +71,7 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         
         setupDashboardUI()
         
-        PTTripManager.shared.liveStatsBlock = { [weak self] tripStats in
+        PTTripManager.shared.addLiveStatsObserver(owner: dashboardEngineOwner) { [weak self] tripStats in
             self?.tripStatsView.updateStats(with: tripStats)
         }
         ghostLiveStore.onChange = { [weak self] snapshot in
@@ -96,14 +97,16 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     }
 
     deinit {
+        let owner = dashboardEngineOwner
         let liveStore = ghostLiveStore
         let contextEngine = dashboardContextEngine
         let themeEngine = dashboardThemeEngine
         NotificationCenter.default.removeObserver(self)
         Task { @MainActor in
             liveStore.stop()
-            contextEngine.stop()
-            themeEngine.stop()
+            PTTripManager.shared.removeLiveStatsObserver(owner: owner)
+            contextEngine.release(owner: owner)
+            themeEngine.release(owner: owner)
         }
     }
     
@@ -338,8 +341,8 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         PTMotion.shared.addDelegate(self)
         
         PTBluetoothServerManager.shared.addDelegate(self)
-        dashboardContextEngine.start()
-        dashboardThemeEngine.start()
+        dashboardContextEngine.acquire(owner: dashboardEngineOwner)
+        dashboardThemeEngine.acquire(owner: dashboardEngineOwner)
         renderDashboardContext(dashboardContextEngine.snapshot)
         renderDashboardTheme(dashboardThemeEngine.tokens)
         ghostLiveStore.start()

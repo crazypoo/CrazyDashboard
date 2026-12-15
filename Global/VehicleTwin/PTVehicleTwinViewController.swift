@@ -32,6 +32,7 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private var currentSnapshot = PTVehicleTwinSnapshot.empty
     private var replaySource: PTReplayVehicleStateSource?
     private var roadSurfaceImpactID: UUID?
+    private let dashboardEngineOwner = UUID()
     private let dashboardContextEngine = PTDashboardContextEngine.shared
     private let dashboardThemeEngine = PTDashboardThemeEngine.shared
 
@@ -103,8 +104,8 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        dashboardContextEngine.start()
-        dashboardThemeEngine.start()
+        dashboardContextEngine.acquire(owner: dashboardEngineOwner)
+        dashboardThemeEngine.acquire(owner: dashboardEngineOwner)
         applyDashboardContext(dashboardContextEngine.snapshot)
         applyDashboardTheme(dashboardThemeEngine.tokens)
         store.start()
@@ -114,8 +115,8 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        dashboardContextEngine.stop()
-        dashboardThemeEngine.stop()
+        dashboardContextEngine.release(owner: dashboardEngineOwner)
+        dashboardThemeEngine.release(owner: dashboardEngineOwner)
         store.stop()
     }
 

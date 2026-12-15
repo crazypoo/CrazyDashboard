@@ -69,6 +69,32 @@ public nonisolated struct PTPitWallHTTPRequest: Equatable, Sendable {
     }
 }
 
+// TCP reads are not HTTP message boundaries. Only a complete bounded header may be parsed.
+public nonisolated struct PTPitWallHeaderBuffer: Sendable {
+    public enum Result: Equatable, Sendable {
+        case incomplete
+        case complete(Data)
+        case rejected
+    }
+
+    private var bytes = Data()
+    public init() {}
+
+    public mutating func append(_ chunk: Data, endOfStream: Bool = false) -> Result {
+        guard chunk.count <= PTPitWallHTTPRequest.maximumRequestBytes - bytes.count else {
+            return .rejected
+        }
+        bytes.append(chunk)
+        if let boundary = bytes.range(of: Data([13, 10, 13, 10])) {
+            return .complete(Data(bytes.prefix(upTo: boundary.upperBound)))
+        }
+        if endOfStream || bytes.count == PTPitWallHTTPRequest.maximumRequestBytes {
+            return .rejected
+        }
+        return .incomplete
+    }
+}
+
 public nonisolated struct PTPitWallHTTPResponse: Sendable {
     public let statusCode: Int
     public let reason: String

@@ -271,6 +271,15 @@ public class PTTripManager: NSObject {
     public static let shared = PTTripManager()
     
     public var liveStatsBlock: ((PTLiveTripStats) -> Void)?
+    private var liveStatsObservers: [UUID: (PTLiveTripStats) -> Void] = [:]
+
+    public func addLiveStatsObserver(owner: UUID, handler: @escaping (PTLiveTripStats) -> Void) {
+        liveStatsObservers[owner] = handler
+    }
+
+    public func removeLiveStatsObserver(owner: UUID) {
+        liveStatsObservers.removeValue(forKey: owner)
+    }
     
     private let historyFileName = "PTTripHistory.json"
     
@@ -415,7 +424,9 @@ public class PTTripManager: NSObject {
         
         // 保证回调在主线程执行，防止 UI 界面崩溃
         DispatchQueue.main.async { [weak self] in
-            self?.liveStatsBlock?(stats)
+            guard let self else { return }
+            self.liveStatsBlock?(stats)
+            for observer in Array(self.liveStatsObservers.values) { observer(stats) }
         }
     }
 

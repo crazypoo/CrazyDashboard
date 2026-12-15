@@ -61,12 +61,23 @@ public final class PTDashboardThemeEngine {
     private var lastTrackIdentifier: String?
     private var contextObserver: NSObjectProtocol?
     private var clientCount = 0
+    private var identifiedOwners = PTDashboardEngineOwners()
 
     internal init() {}
 
     // EN: Dashboard and Twin pages share one observer so theme changes never duplicate work.
     // ES: El tablero y Twin comparten un observador para no duplicar trabajo al cambiar el tema.
     // 中文：Dashboard 与 Twin 页面共享一个观察者，避免主题变化时重复计算。
+    public func acquire(owner: UUID) {
+        guard identifiedOwners.insert(owner) else { return }
+        start()
+    }
+
+    public func release(owner: UUID) {
+        guard identifiedOwners.remove(owner) else { return }
+        stop()
+    }
+
     public func start() {
         clientCount += 1
         guard clientCount == 1 else {

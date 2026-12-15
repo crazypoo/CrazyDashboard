@@ -14,6 +14,13 @@ import PooTools
 // EN: The engine consumes existing snapshots and notifications; it never talks to BLE, ELM327 or YMOBD.
 // ES: El motor consume instantáneas y notificaciones existentes; nunca habla con BLE, ELM327 ni YMOBD.
 // 中文：Engine 只消费现有快照和通知，绝不直接接触 BLE、ELM327 或 YMOBD。
+nonisolated struct PTDashboardEngineOwners: Sendable {
+    private var ids = Set<UUID>()
+    var count: Int { ids.count }
+    mutating func insert(_ id: UUID) -> Bool { ids.insert(id).inserted }
+    mutating func remove(_ id: UUID) -> Bool { ids.remove(id) != nil }
+}
+
 @MainActor
 public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsumer {
     public static let shared = PTDashboardContextEngine()
@@ -26,6 +33,7 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
     public var onChange: ((PTDashboardContextSnapshot) -> Void)?
 
     private var clientCount = 0
+    private var identifiedOwners = PTDashboardEngineOwners()
     private var notificationTokens: [NSObjectProtocol] = []
     private var input = PTDashboardContextInput()
     private var navigationDistanceMeters: Double?
@@ -43,6 +51,16 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
     // EN: Reference counting lets the dashboard and the Twin page share one engine safely.
     // ES: El recuento de referencias permite que el tablero y la página Twin compartan un solo motor.
     // 中文：引用计数让主仪表盘和 Twin 页面安全共享同一个 Engine。
+    public func acquire(owner: UUID) {
+        guard identifiedOwners.insert(owner) else { return }
+        start()
+    }
+
+    public func release(owner: UUID) {
+        guard identifiedOwners.remove(owner) else { return }
+        stop()
+    }
+
     public func start() {
         clientCount += 1
         guard clientCount == 1 else {

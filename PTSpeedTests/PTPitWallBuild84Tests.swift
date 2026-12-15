@@ -100,4 +100,33 @@ final class PTPitWallBuild84Tests: XCTestCase {
         XCTAssertTrue(output.contains("Content-Length: 2"))
         XCTAssertTrue(output.contains("Cache-Control: no-store"))
     }
+
+    func testHeaderBufferHandlesFragmentedTerminatorAndRejectsTruncation() {
+        var buffer = PTPitWallHeaderBuffer()
+        XCTAssertEqual(buffer.append(Data("GET /api/snapshot HTTP/1.1\r\n".utf8)), .incomplete)
+        XCTAssertEqual(buffer.append(Data("X-PT-PitWall-Token: test\r\n\r".utf8)), .incomplete)
+        let result = buffer.append(Data("\n".utf8))
+        guard case .complete(let data) = result else { return XCTFail("Expected complete header") }
+        XCTAssertEqual(PTPitWallHTTPRequest.parse(data)?.token, "test")
+
+        var truncated = PTPitWallHeaderBuffer()
+        XCTAssertEqual(truncated.append(Data("GET /".utf8), endOfStream: true), .rejected)
+        var oversized = PTPitWallHeaderBuffer()
+        XCTAssertEqual(oversized.append(Data(repeating: 65, count: PTPitWallHTTPRequest.maximumRequestBytes)), .rejected)
+    }
+
+    func testOwnerLedgerDoesNotReleaseAnotherConsumer() {
+        var owners = PTDashboardEngineOwners()
+        let dashboard = UUID()
+        let pitWall = UUID()
+        XCTAssertTrue(owners.insert(dashboard))
+        XCTAssertFalse(owners.insert(dashboard))
+        XCTAssertTrue(owners.insert(pitWall))
+        XCTAssertTrue(owners.remove(pitWall))
+        XCTAssertFalse(owners.remove(pitWall))
+        XCTAssertEqual(owners.count, 1)
+        XCTAssertTrue(owners.remove(dashboard))
+        XCTAssertEqual(owners.count, 0)
+    }
+
 }

@@ -26,7 +26,13 @@ public final class PTPitWallManager: NSObject, PTVehicleTelemetryConsumer {
     private var listener: NWListener?
     private var servicePort: UInt16?
     private var token: String?
-    private var sceneIsActive = false
+    private var activeSceneIDs = Set<String>()
+    private var sceneIsActive: Bool { !activeSceneIDs.isEmpty }
+    private let contextOwner = UUID()
+    private var listenerGeneration = UUID()
+    private var activeConnections: [UUID: NWConnection] = [:]
+    private var connectionTimeouts: [UUID: Task<Void, Never>] = [:]
+    private let maximumConnections = 8
     private var isObservingTelemetry = false
     private var rollingSeries = PTPitWallRollingSeries(maximumCount: 60)
     private var events: [PTPitWallEvent] = []
@@ -49,9 +55,10 @@ public final class PTPitWallManager: NSObject, PTVehicleTelemetryConsumer {
         return nil
     }
 
-    public func setSceneActive(_ active: Bool) {
-        sceneIsActive = active
-        if active, isEnabled {
+    public func setSceneActive(_ active: Bool, sceneID: String) {
+        if active { activeSceneIDs.insert(sceneID) }
+        else { activeSceneIDs.remove(sceneID) }
+        if sceneIsActive, isEnabled {
             startIfEligible()
         } else {
             stopServer()
@@ -148,7 +155,7 @@ public final class PTPitWallManager: NSObject, PTVehicleTelemetryConsumer {
         lastEventSignature = nil
 
         PTVehicleTelemetryBridge.shared.startIfNeeded()
-        PTDashboardContextEngine.shared.start()
+        PTDashboardContextEngine.shared.acquire(owner: contextOwner)
         PTVehicleTelemetryConsumerHub.shared.register(self)
         isObservingTelemetry = true
 
@@ -157,16 +164,31 @@ public final class PTPitWallManager: NSObject, PTVehicleTelemetryConsumer {
             parameters.requiredInterfaceType = .wifi
             let newListener = try NWListener(using: parameters)
             let queue = listenerQueue
+            let generation = UUID()
+            listenerGeneration = generation
             newListener.service = NWListener.Service(name: "PTSpeed Pit Wall", type: "_pt-pitwall._tcp")
             newListener.stateUpdateHandler = { [weak self] state in
                 Task { @MainActor [weak self] in
-                    self?.handleListenerState(state)
+                    guard let self, self.listenerGeneration == generation else { return }
+                    self.handleListenerState(state)
                 }
             }
             newListener.newConnectionHandler = { [weak self] connection in
-                connection.start(queue: queue)
                 Task { @MainActor [weak self] in
-                    self?.receive(on: connection)
+                    guard let self, self.listenerGeneration == generation,
+                          self.listener != nil, self.sceneIsActive, self.isEnabled,
+                          self.activeConnections.count < self.maximumConnections else {
+                        connection.cancel()
+                        return
+                    }
+                    let id = UUID()
+                    self.activeConnections[id] = connection
+                    self.connectionTimeouts[id] = Task { @MainActor [weak self] in
+                        do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                        self?.finishConnection(id)
+                    }
+                    connection.start(queue: queue)
+                    self.receive(on: connection, id: id, buffer: PTPitWallHeaderBuffer())
                 }
             }
             listener = newListener
@@ -184,6 +206,7 @@ public final class PTPitWallManager: NSObject, PTVehicleTelemetryConsumer {
             servicePort = listener?.port?.rawValue
             pairingURL = makePairingURL()
             isRunning = true
+            vehicleTelemetryDidUpdate(PTVehicleTelemetryConsumerHub.shared.latestSnapshot)
             appendEvent(kind: "server_ready", context: "LAN-only read-only")
             notifyChange()
         case .failed(let error):
@@ -199,30 +222,36 @@ public final class PTPitWallManager: NSObject, PTVehicleTelemetryConsumer {
         }
     }
 
-    private func receive(on connection: NWConnection) {
-        connection.receive(
-            minimumIncompleteLength: 1,
-            maximumLength: PTPitWallHTTPRequest.maximumRequestBytes
-        ) { [weak self] data, _, _, _ in
-            guard let data else {
-                connection.cancel()
-                return
-            }
+    private func finishConnection(_ id: UUID) {
+        connectionTimeouts.removeValue(forKey: id)?.cancel()
+        activeConnections.removeValue(forKey: id)?.cancel()
+    }
+
+    private func receive(on connection: NWConnection, id: UUID, buffer: PTPitWallHeaderBuffer) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, isComplete, error in
             Task { @MainActor [weak self] in
-                guard let self else {
-                    connection.cancel()
-                    return
+                guard let self else { connection.cancel(); return }
+                guard self.activeConnections[id] != nil else { return }
+                guard error == nil else { self.finishConnection(id); return }
+                var next = buffer
+                switch next.append(data ?? Data(), endOfStream: isComplete) {
+                case .incomplete:
+                    self.receive(on: connection, id: id, buffer: next)
+                case .rejected:
+                    self.finishConnection(id)
+                case .complete(let header):
+                    let response = self.response(for: header)
+                    connection.send(content: response.data(), completion: .contentProcessed { [weak self] _ in
+                        Task { @MainActor [weak self] in self?.finishConnection(id) }
+                    })
                 }
-                let response = self.response(for: data)
-                connection.send(content: response.data(), completion: .contentProcessed { _ in
-                    connection.cancel()
-                })
             }
         }
     }
 
     private func response(for data: Data) -> PTPitWallHTTPResponse {
-        guard let request = PTPitWallHTTPRequest.parse(data),
+        guard isRunning, sceneIsActive, isEnabled,
+              let request = PTPitWallHTTPRequest.parse(data),
               let token,
               request.token == token else {
             return .unauthorized()
@@ -251,6 +280,11 @@ public final class PTPitWallManager: NSObject, PTVehicleTelemetryConsumer {
     }
 
     private func stopServer(clearError: Bool = true) {
+        listenerGeneration = UUID()
+        for task in connectionTimeouts.values { task.cancel() }
+        connectionTimeouts.removeAll()
+        for connection in activeConnections.values { connection.cancel() }
+        activeConnections.removeAll()
         listener?.stateUpdateHandler = nil
         listener?.newConnectionHandler = nil
         listener?.cancel()
@@ -266,7 +300,7 @@ public final class PTPitWallManager: NSObject, PTVehicleTelemetryConsumer {
         lastEventSignature = nil
         if isObservingTelemetry {
             PTVehicleTelemetryConsumerHub.shared.unregister(self)
-            PTDashboardContextEngine.shared.stop()
+            PTDashboardContextEngine.shared.release(owner: contextOwner)
             isObservingTelemetry = false
         }
         if clearError {
