@@ -287,7 +287,9 @@ public actor PTFeedbackUploadQueue {
     }
 
     func purgeAllPersisted() throws {
-        if fileManager.fileExists(atPath: directoryURL.path) { try fileManager.removeItem(at: directoryURL) }
+        // A protected/inaccessible queue is not an empty queue.
+        do { try fileManager.removeItem(at: directoryURL) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return }
     }
 
     private func matchesCurrentEntry(_ id: UUID, hash: String?) -> Bool {
