@@ -13,6 +13,8 @@ public actor PTFeedbackAttachmentManager {
     private var configuration: PTFeedbackConfiguration?
     private var flushing = false
     private var flushRequestedWhileBusy = false
+    private var consentGeneration: UInt64 = 0
+    private var purgingPendingData = false
 
     private init() {}
 
@@ -25,9 +27,10 @@ public actor PTFeedbackAttachmentManager {
         drafts: [PTFeedbackAttachmentDraft]
     ) async {
         guard let configuration, !drafts.isEmpty,
-              PTFeedbackConfiguration.isSubmissionEnabled() else { return }
+              PTFeedbackConfiguration.isSubmissionEnabled(), !purgingPendingData else { return }
+        let generation = consentGeneration
         for draft in drafts.prefix(3) {
-            guard !Task.isCancelled, PTFeedbackConfiguration.isSubmissionEnabled() else { break }
+            guard !Task.isCancelled, canContinueUpload(generation: generation) else { break }
             do {
                 let envelope = try PTFeedbackAttachmentEncryptor.encrypt(
                     draft,
@@ -44,12 +47,13 @@ public actor PTFeedbackAttachmentManager {
     }
 
     public func flushPendingUploads() async {
-        guard let configuration, PTFeedbackConfiguration.isSubmissionEnabled() else { return }
+        guard let configuration, PTFeedbackConfiguration.isSubmissionEnabled(), !purgingPendingData else { return }
         if flushing {
             flushRequestedWhileBusy = true
             return
         }
         flushing = true
+        let generation = consentGeneration
         defer {
             flushing = false
             flushRequestedWhileBusy = false
@@ -59,9 +63,12 @@ public actor PTFeedbackAttachmentManager {
             let pending = await queue.pending(limit: 8)
             guard !pending.isEmpty else { return }
             for envelope in pending {
-                guard !Task.isCancelled, PTFeedbackConfiguration.isSubmissionEnabled() else { return }
+                guard !Task.isCancelled, canContinueUpload(generation: generation) else { return }
                 do {
-                    try await repository.upload(envelope, configuration: configuration)
+                    try await repository.upload(envelope, configuration: configuration,
+                                                shouldContinue: { [weak self] in
+                                                    await self?.canContinueUpload(generation: generation) == true
+                                                })
                     // A request already accepted by CloudKit cannot be recalled;
                     // acknowledge its success, but recheck consent before the next.
                     await queue.remove(attachmentID: envelope.attachmentID)
@@ -70,6 +77,19 @@ public actor PTFeedbackAttachmentManager {
                 }
             }
         } while flushRequestedWhileBusy
+    }
+
+    private func canContinueUpload(generation: UInt64) -> Bool {
+        PTFeedbackConfiguration.isSubmissionEnabled() && !purgingPendingData && consentGeneration == generation
+    }
+
+    func invalidateConsent(purgePending: Bool) async {
+        consentGeneration &+= 1
+        flushRequestedWhileBusy = false
+        guard purgePending, !purgingPendingData else { return }
+        purgingPendingData = true
+        defer { purgingPendingData = false }
+        await queue.purgeAll()
     }
 
     public func pendingCount() async -> Int {

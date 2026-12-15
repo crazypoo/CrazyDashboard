@@ -14,7 +14,8 @@ public actor PTCloudKitFeedbackRepository {
 
     public func upload(
         _ envelope: PTFeedbackEnvelope,
-        configuration: PTFeedbackConfiguration
+        configuration: PTFeedbackConfiguration,
+        shouldContinue: @Sendable () async -> Bool = { true }
     ) async throws {
         guard FileManager.default.fileExists(atPath: envelope.payloadFileURL.path) else {
             throw PTFeedbackError.storageFailure("加密反馈文件不存在。")
@@ -28,6 +29,8 @@ public actor PTCloudKitFeedbackRepository {
             throw PTFeedbackError.cloudAccountUnavailable
         }
 
+        guard await shouldContinue() else { throw CancellationError() }
+        try Task.checkCancellation()
         let database = container.publicCloudDatabase
         let recordID = CKRecord.ID(recordName: envelope.feedbackID.uuidString.lowercased())
         let record = CKRecord(recordType: PTFeedbackConfiguration.recordType, recordID: recordID)

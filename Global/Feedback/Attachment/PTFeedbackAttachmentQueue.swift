@@ -113,6 +113,10 @@ public actor PTFeedbackAttachmentQueue {
         try? fm.removeItem(at: directory.appendingPathComponent(base + ".bin"))
     }
 
+    public func purgeAll() {
+        try? fm.removeItem(at: directory)
+    }
+
     public func pendingCount() -> Int {
         (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }.count) ?? 0

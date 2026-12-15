@@ -14,7 +14,8 @@ public actor PTFeedbackAttachmentRepository {
 
     public func upload(
         _ envelope: PTFeedbackAttachmentEnvelope,
-        configuration: PTFeedbackConfiguration
+        configuration: PTFeedbackConfiguration,
+        shouldContinue: @Sendable () async -> Bool = { true }
     ) async throws {
         let container = PTCloudKitContainerProvider.makeContainer(
             identifier: configuration.cloudKit.containerIdentifier
@@ -22,6 +23,8 @@ public actor PTFeedbackAttachmentRepository {
         guard try await container.accountStatus() == .available else {
             throw PTFeedbackError.cloudAccountUnavailable
         }
+        guard await shouldContinue() else { throw CancellationError() }
+        try Task.checkCancellation()
         let recordID = CKRecord.ID(
             recordName: envelope.attachmentID.uuidString.lowercased()
         )

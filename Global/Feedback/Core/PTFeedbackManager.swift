@@ -21,6 +21,7 @@ public actor PTFeedbackManager {
     private var uploadInProgress = false
     private var uploadRequestedWhileBusy = false
     private var consentGeneration: UInt64 = 0
+    private var purgingPendingData = false
 
     public init(
         queue: PTFeedbackUploadQueue = .shared,
@@ -50,14 +51,23 @@ public actor PTFeedbackManager {
         _ enabled: Bool,
         purgePendingDataWhenDisabled: Bool = false
     ) async {
-        if enabled != isFeedbackEnabled() { consentGeneration &+= 1 }
+        let didChange = enabled != isFeedbackEnabled()
+        if didChange { consentGeneration &+= 1 }
         defaults.set(
             enabled,
             forKey: PTFeedbackConfiguration.consentDefaultsKey
         )
 
+        // The production attachment queue shares this consent preference.
+        // An injected test defaults suite must not mutate the shared queue.
+        if defaults === UserDefaults.standard, didChange || (!enabled && purgePendingDataWhenDisabled) {
+            await PTFeedbackAttachmentManager.shared.invalidateConsent(
+                purgePending: !enabled && purgePendingDataWhenDisabled
+            )
+        }
+
         if !enabled && purgePendingDataWhenDisabled {
-            await queue.purgeAll()
+            await purgeBodyQueue()
         }
     }
 
@@ -75,7 +85,7 @@ public actor PTFeedbackManager {
             )
         }
 
-        guard isFeedbackEnabled() else {
+        guard isFeedbackEnabled(), !purgingPendingData else {
             throw PTFeedbackError.missingConfiguration(
                 "用户已关闭 Feedback Cloud 提交。"
             )
@@ -136,7 +146,7 @@ public actor PTFeedbackManager {
         targetFeedbackID: UUID? = nil
     ) async -> Bool {
         guard let configuration,
-              isFeedbackEnabled() else {
+              isFeedbackEnabled(), !purgingPendingData else {
             return false
         }
 
@@ -174,7 +184,10 @@ public actor PTFeedbackManager {
 
                     try await repository.upload(
                         envelope,
-                        configuration: configuration
+                        configuration: configuration,
+                        shouldContinue: { [weak self] in
+                            await self?.canContinueUpload(generation: generation) == true
+                        }
                     )
 
                     await queue.markUploaded(
@@ -255,7 +268,25 @@ public actor PTFeedbackManager {
         await queue.pendingCount()
     }
 
+    private func canContinueUpload(generation: UInt64) -> Bool {
+        isFeedbackEnabled() && !purgingPendingData && consentGeneration == generation
+    }
+
+    private func purgeBodyQueue() async {
+        consentGeneration &+= 1
+        purgingPendingData = true
+        defer { purgingPendingData = false }
+        await queue.purgeAll()
+    }
+
     public func purgePendingEncryptedFeedback() async {
+        guard !purgingPendingData else { return }
+        consentGeneration &+= 1
+        purgingPendingData = true
+        defer { purgingPendingData = false }
+        if defaults === UserDefaults.standard {
+            await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: true)
+        }
         await queue.purgeAll()
     }
 
