@@ -115,7 +115,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                         // Consume the generation before either terminal presentation.
                         owner.shareGeneration &+= 1
                         guard let url = localURL else {
-                            PTProgressHUD.show(text: PTDashboardConfig.languageFunc(text: "alert_title"))
+                            PTProgressHUD.show(text: PTDashboardConfig.languageFunc(text: "alert_title"), in: owner.view)
                             return
                         }
                         let activityVC = UIActivityViewController(activityItems: [url], applicationActivities: nil)
