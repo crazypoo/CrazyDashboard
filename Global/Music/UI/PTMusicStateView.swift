@@ -17,6 +17,13 @@ final class PTMusicStateView: UIView {
     private let messageLabel = UILabel()
     private let retryButton = UIButton(type: .system)
     private let activityIndicator = UIActivityIndicatorView(style: .medium)
+    private struct Presentation: Equatable {
+        let message: String?
+        let showsRetry: Bool
+        let showsLoading: Bool
+        let actionTitle: String?
+    }
+    private var lastPresentation: Presentation?
     private lazy var stackView: UIStackView = {
         let stack = UIStackView(arrangedSubviews: [activityIndicator, messageLabel, retryButton])
         stack.axis = .vertical
@@ -42,6 +49,9 @@ final class PTMusicStateView: UIView {
         showsLoading: Bool,
         actionTitle: String? = nil
     ) {
+        let next = Presentation(message: message, showsRetry: showsRetry, showsLoading: showsLoading, actionTitle: actionTitle)
+        guard next != lastPresentation else { return }
+        lastPresentation = next
         isHidden = message == nil
         messageLabel.text = message
         retryButton.isHidden = !showsRetry
@@ -60,7 +70,11 @@ final class PTMusicStateView: UIView {
         messageLabel.textAlignment = .center
         messageLabel.textColor = .secondaryLabel
         messageLabel.font = .preferredFont(forTextStyle: .body)
+        messageLabel.adjustsFontForContentSizeCategory = true
         messageLabel.numberOfLines = 0
+        retryButton.titleLabel?.adjustsFontForContentSizeCategory = true
+        retryButton.titleLabel?.numberOfLines = 0
+        retryButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
 
         retryButton.configuration = .borderedProminent()
         retryButton.configuration?.title = NSLocalizedString("重试", comment: "")

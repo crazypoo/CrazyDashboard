@@ -19,6 +19,16 @@ class PTMusicSearchViewController: PTMotoBaseViewController {
     private var cancellables = Set<AnyCancellable>()
     private let tableView = UITableView(frame: .zero, style: .plain)
     private let stateView = PTMusicStateView()
+    private var pageVisible = false
+    private var playbackTask: Task<Void, Never>?
+    private var playbackID: UUID?
+    private var displayedPayload: PTMusicBrowsePayload?
+    private var displayedRows: [String: Int] = [:]
+    private lazy var dataSource = UITableViewDiffableDataSource<Int, String>(tableView: tableView) { [weak self] table, indexPath, id in
+        guard let self, let payload = self.displayedPayload,
+              let row = self.displayedRows[id] else { return UITableViewCell() }
+        return self.makeCell(table, indexPath: indexPath, payload: payload, row: row)
+    }
 
     private lazy var searchBar: PTSearchBar = {
         let view = PTSearchBar(frame: .zero)
@@ -59,6 +69,23 @@ class PTMusicSearchViewController: PTMotoBaseViewController {
     }
 
     @MainActor deinit {
+        playbackTask?.cancel()
+        store.invalidate()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        pageVisible = true
+        if let term = searchBar.text, !term.isEmpty { search(term) }
+        render()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        pageVisible = false
+        playbackID = nil
+        playbackTask?.cancel()
+        playbackTask = nil
         store.invalidate()
     }
 
@@ -99,7 +126,6 @@ class PTMusicSearchViewController: PTMotoBaseViewController {
 
     private func setupTableView() {
         tableView.translatesAutoresizingMaskIntoConstraints = false
-        tableView.dataSource = self
         tableView.delegate = self
         tableView.keyboardDismissMode = .onDrag
         tableView.register(PTMusicTrackCell.self, forCellReuseIdentifier: PTMusicTrackCell.reuseIdentifier)
@@ -109,6 +135,10 @@ class PTMusicSearchViewController: PTMotoBaseViewController {
             self?.performStateAction()
         }
         tableView.backgroundView = stateView
+        _ = dataSource
+        var initial = NSDiffableDataSourceSnapshot<Int, String>()
+        initial.appendSections([0])
+        dataSource.apply(initial, animatingDifferences: false)
         view.addSubview(tableView)
         NSLayoutConstraint.activate([
             tableView.topAnchor.constraint(equalTo: searchBar.bottomAnchor, constant: 4),
@@ -128,8 +158,8 @@ class PTMusicSearchViewController: PTMotoBaseViewController {
     }
 
     private func render() {
-        guard isViewLoaded else { return }
-        tableView.reloadData()
+        guard isViewLoaded, pageVisible else { return }
+        applyPayload(visiblePayload)
 
         let message: String?
         let showsRetry: Bool
@@ -175,6 +205,54 @@ class PTMusicSearchViewController: PTMotoBaseViewController {
         )
     }
 
+    private static func equalPayload(_ lhs: PTMusicBrowsePayload?, _ rhs: PTMusicBrowsePayload?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil): return true
+        case (.songs(let a)?, .songs(let b)?): return a == b
+        case (.albums(let a)?, .albums(let b)?): return a == b
+        case (.artists(let a)?, .artists(let b)?): return a == b
+        case (.playlists(let a)?, .playlists(let b)?): return a == b
+        default: return false
+        }
+    }
+
+    private func applyPayload(_ next: PTMusicBrowsePayload?) {
+        guard !Self.equalPayload(displayedPayload, next) else { return }
+        let keys: [String]
+        switch next {
+        case .songs(let values)?: keys = values.map { "song:" + $0.id.rawValue }
+        case .albums(let values)?: keys = values.map { "album:" + $0.id.rawValue }
+        case .artists(let values)?: keys = values.map { "artist:" + $0.id.rawValue }
+        case .playlists(let values)?: keys = values.map { "playlist:" + $0.id.rawValue }
+        case nil: keys = []
+        }
+        let previous = Set(dataSource.snapshot().itemIdentifiers)
+        // Distinguish duplicate results without changing the queue or source
+        // values. Every cell/action resolves the same displayed snapshot.
+        var rows: [String: Int] = [:]
+        var ids: [String] = []
+        var occurrences: [String: Int] = [:]
+        for (row, key) in keys.enumerated() {
+            let occurrence = occurrences[key, default: 0]
+            occurrences[key] = occurrence + 1
+            let id = key + "|" + String(occurrence)
+            rows[id] = row
+            ids.append(id)
+        }
+        displayedPayload = next
+        displayedRows = rows
+        var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+        snapshot.appendSections([0])
+        snapshot.appendItems(ids, toSection: 0)
+        snapshot.reconfigureItems(ids.filter { previous.contains($0) })
+        dataSource.apply(snapshot, animatingDifferences: false)
+    }
+
+    private func displayedRow(at indexPath: IndexPath) -> Int? {
+        guard let id = dataSource.itemIdentifier(for: indexPath) else { return nil }
+        return displayedRows[id]
+    }
+
     private func search(_ term: String) {
         store.search(term: term, category: category)
     }
@@ -213,6 +291,8 @@ class PTMusicSearchViewController: PTMotoBaseViewController {
     }
 
     private func showError(_ error: Error) {
+        guard pageVisible, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              presentedViewController == nil else { return }
         let uiError = PTMusicUIError.map(error)
         let alert = UIAlertController(
             title: NSLocalizedString("Apple Music", comment: ""),
@@ -238,41 +318,36 @@ extension PTMusicSearchViewController: UISearchBarDelegate {
     }
 }
 
-extension PTMusicSearchViewController: UITableViewDataSource, UITableViewDelegate {
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        visiblePayload?.count ?? 0
-    }
-
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        guard let payload = visiblePayload else { return UITableViewCell() }
-
+extension PTMusicSearchViewController: UITableViewDelegate {
+    private func makeCell(_ tableView: UITableView, indexPath: IndexPath,
+                          payload: PTMusicBrowsePayload, row: Int) -> UITableViewCell {
         switch payload {
         case .songs(let values):
-            guard values.indices.contains(indexPath.row),
+            guard values.indices.contains(row),
                   let cell = tableView.dequeueReusableCell(
                     withIdentifier: PTMusicTrackCell.reuseIdentifier,
                     for: indexPath
                   ) as? PTMusicTrackCell else { return UITableViewCell() }
-            cell.configure(with: PTMusicTrack(song: values[indexPath.row], source: .catalog))
+            cell.configure(with: PTMusicTrack(song: values[row], source: .catalog))
             return cell
 
         case .albums(let values):
-            guard values.indices.contains(indexPath.row),
+            guard values.indices.contains(row),
                   let cell = tableView.dequeueReusableCell(
                     withIdentifier: PTMusicCollectionCell.reuseIdentifier,
                     for: indexPath
                   ) as? PTMusicCollectionCell else { return UITableViewCell() }
-            let value = values[indexPath.row]
+            let value = values[row]
             cell.configure(id: value.id.rawValue, title: value.title, subtitle: value.artistName, artwork: value.artwork)
             return cell
 
         case .artists(let values):
-            guard values.indices.contains(indexPath.row),
+            guard values.indices.contains(row),
                   let cell = tableView.dequeueReusableCell(
                     withIdentifier: PTMusicCollectionCell.reuseIdentifier,
                     for: indexPath
                   ) as? PTMusicCollectionCell else { return UITableViewCell() }
-            let value = values[indexPath.row]
+            let value = values[row]
             cell.configure(
                 id: value.id.rawValue,
                 title: value.name,
@@ -282,12 +357,12 @@ extension PTMusicSearchViewController: UITableViewDataSource, UITableViewDelegat
             return cell
 
         case .playlists(let values):
-            guard values.indices.contains(indexPath.row),
+            guard values.indices.contains(row),
                   let cell = tableView.dequeueReusableCell(
                     withIdentifier: PTMusicCollectionCell.reuseIdentifier,
                     for: indexPath
                   ) as? PTMusicCollectionCell else { return UITableViewCell() }
-            let value = values[indexPath.row]
+            let value = values[row]
             cell.configure(id: value.id.rawValue, title: value.name, subtitle: value.curatorName, artwork: value.artwork)
             return cell
         }
@@ -295,42 +370,48 @@ extension PTMusicSearchViewController: UITableViewDataSource, UITableViewDelegat
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard let payload = visiblePayload else { return }
+        guard pageVisible, let payload = displayedPayload, let row = displayedRow(at: indexPath) else { return }
 
         switch payload {
         case .songs(let values):
-            guard values.indices.contains(indexPath.row) else { return }
-            let selected = values[indexPath.row]
-            Task { @MainActor [weak self] in
+            guard values.indices.contains(row) else { return }
+            let selected = values[row]
+            playbackTask?.cancel()
+            let id = UUID()
+            playbackID = id
+            playbackTask = Task { @MainActor [weak self] in
+                defer { if self?.playbackID == id { self?.playbackTask = nil; self?.playbackID = nil } }
                 do {
                     try await PTMusicPlaybackManager.shared.play(songs: values, startingAt: selected)
-                    self?.navigationController?.popViewController(animated: true)
+                    guard !Task.isCancelled, let self, self.playbackID == id, self.pageVisible,
+                          self.navigationController?.topViewController === self else { return }
+                    self.navigationController?.popViewController(animated: true)
                 } catch is CancellationError {
                     return
-
                 } catch {
-                    self?.showError(error)
+                    guard !Task.isCancelled, let self, self.playbackID == id else { return }
+                    self.showError(error)
                 }
             }
 
         case .albums(let values):
-            guard values.indices.contains(indexPath.row) else { return }
+            guard values.indices.contains(row) else { return }
             navigationController?.pushViewController(
-                PTMusicCollectionDetailViewController(content: .album(values[indexPath.row], .catalog)),
+                PTMusicCollectionDetailViewController(content: .album(values[row], .catalog)),
                 animated: true
             )
 
         case .artists(let values):
-            guard values.indices.contains(indexPath.row) else { return }
+            guard values.indices.contains(row) else { return }
             navigationController?.pushViewController(
-                PTMusicCollectionDetailViewController(content: .artist(values[indexPath.row], .catalog)),
+                PTMusicCollectionDetailViewController(content: .artist(values[row], .catalog)),
                 animated: true
             )
 
         case .playlists(let values):
-            guard values.indices.contains(indexPath.row) else { return }
+            guard values.indices.contains(row) else { return }
             navigationController?.pushViewController(
-                PTMusicCollectionDetailViewController(content: .playlist(values[indexPath.row], .catalog)),
+                PTMusicCollectionDetailViewController(content: .playlist(values[row], .catalog)),
                 animated: true
             )
         }
@@ -342,13 +423,15 @@ extension PTMusicSearchViewController: UITableViewDataSource, UITableViewDelegat
         point: CGPoint
     ) -> UIContextMenuConfiguration? {
         guard
-            case .songs(let values) = visiblePayload,
-            values.indices.contains(indexPath.row)
+            pageVisible,
+            case .songs(let values) = displayedPayload,
+            let row = displayedRow(at: indexPath),
+            values.indices.contains(row)
         else {
             return nil
         }
 
-        let song = values[indexPath.row]
+        let song = values[row]
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
             let playNext = UIAction(
                 title: NSLocalizedString("Riding Queue 下一首播放", comment: ""),
