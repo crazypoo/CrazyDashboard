@@ -696,6 +696,9 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         let token = UUID()
         importID = token
         importTask = Task { @MainActor [weak self] in
+            let metrics = PTOrdinaryPerformanceMetrics.shared
+            let measurement = metrics.begin(.ridePhotoImport)
+            defer { metrics.end(measurement) }
             defer {
                 if self?.importID == token {
                     self?.importID = nil
