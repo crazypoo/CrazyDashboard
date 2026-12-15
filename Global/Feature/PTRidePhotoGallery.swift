@@ -194,6 +194,8 @@ public final class PTRidePhotoAttachmentStore {
 
     public func fileURL(for attachment: PTRidePhotoAttachment) -> URL? {
         guard let current = attachments.first(where: { $0.id == attachment.id && $0.tripID == attachment.tripID }),
+              current == attachment,
+              attachments.lazy.filter({ $0.id == attachment.id }).prefix(2).count == 1,
               let url = safeFileURL(for: current) else { return nil }
         guard let attributes = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
               attributes.isRegularFile == true, attributes.isSymbolicLink == false,
@@ -381,8 +383,9 @@ nonisolated enum PTLocalAttachmentStaging {
 
     static func removeJournal(id: UUID, in directory: URL, kind: Kind) throws {
         let url = journalURL(in: directory, id: id, kind: kind)
-        do { try FileManager.default.removeItem(at: url) }
-        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return }
+        let manager = FileManager.default
+        guard try regularFileExists(at: url, manager: manager) else { return }
+        try manager.removeItem(at: url)
     }
 
     // A missing file is different from a temporarily inaccessible file.
