@@ -32,6 +32,8 @@ class PTMapView: UIView, MAMapViewDelegate {
         view.logoEnable = false
         view.overrideUserInterfaceStyle = .dark // 强制暗黑模式
         view.delegate = self
+        phoneMapInstance = view
+        for annotation in peerAnnotations.values { view.addAnnotation(annotation) }
         return view
     }()
     
@@ -45,6 +47,8 @@ class PTMapView: UIView, MAMapViewDelegate {
         view.logoEnable = false
         view.overrideUserInterfaceStyle = .dark // 强制暗黑模式
         view.delegate = self
+        carPlayMapInstance = view
+        for annotation in carPlayPeerAnnotations.values { view.addAnnotation(annotation) }
         return view
     }()
     
@@ -61,6 +65,9 @@ class PTMapView: UIView, MAMapViewDelegate {
     private let gradientMaskLayer = CAGradientLayer()
     
     private var peerAnnotations: [MCPeerID: PTPeerAnnotation] = [:]
+    private var carPlayPeerAnnotations: [MCPeerID: PTPeerAnnotation] = [:]
+    private weak var phoneMapInstance: MAMapView?
+    private weak var carPlayMapInstance: MAMapView?
     private var peerAvatarImages: [MCPeerID: UIImage] = [:]
     private lazy var defaultPeerAvatar = UIImage(named: "placeholder")?.pt_toMapCircleAvatar()
     
@@ -78,9 +85,10 @@ class PTMapView: UIView, MAMapViewDelegate {
             object: nil
         )
         
-        PTGCDManager.shared.delayOnMain(time: 0.55) {
-            self.configureMapAppearance(self.mapView)
-            self.configureMapAppearance(self.carPlayMapView)
+        PTGCDManager.shared.delayOnMain(time: 0.55) { [weak self] in
+            guard let self else { return }
+            if let map = self.phoneMapInstance { self.configureMapAppearance(map) }
+            if let map = self.carPlayMapInstance { self.configureMapAppearance(map) }
         }
     }
     
@@ -97,12 +105,12 @@ class PTMapView: UIView, MAMapViewDelegate {
         super.layoutSubviews()
         
         // 1. 设置渐变蒙版的大小
-        gradientMaskLayer.frame = self.bounds
+        if gradientMaskLayer.frame != bounds { gradientMaskLayer.frame = bounds }
     }
     
     func setNormalMapView() {
         PTNavigationSessionCoordinator.shared.detach(surface: .carPlay)
-        self.carPlayMapView.removeFromSuperview()
+        carPlayMapInstance?.removeFromSuperview()
         self.driveView.removeFromSuperview()
         self.addSubview(self.mapView)
         self.mapView.snp.remakeConstraints { make in
@@ -113,8 +121,8 @@ class PTMapView: UIView, MAMapViewDelegate {
     }
     
     func setupNavView() {
-        mapView.removeFromSuperview()
-        carPlayMapView.removeFromSuperview()
+        phoneMapInstance?.removeFromSuperview()
+        carPlayMapInstance?.removeFromSuperview()
         driveView.removeFromSuperview()
         addSubviews([carPlayMapView, driveView])
         carPlayMapView.delegate = self
@@ -256,78 +264,91 @@ extension PTMapView : AMapNaviDriveViewDelegate {
 
 //MARK: MultipeerConnectivity
 extension PTMapView {
+    private func peerSurfaces(for id: MCPeerID) -> [(MAMapView, PTPeerAnnotation)] {
+        var result: [(MAMapView, PTPeerAnnotation)] = []
+        if let map = phoneMapInstance, let annotation = peerAnnotations[id] {
+            result.append((map, annotation))
+        }
+        if let map = carPlayMapInstance, let annotation = carPlayPeerAnnotations[id] {
+            result.append((map, annotation))
+        }
+        return result
+    }
+
     @objc private func handlePeerAvatarUpdate(_ notification: Notification) {
         guard let userInfo = notification.userInfo,
               let peerID = userInfo["peerID"] as? MCPeerID,
               let avatarImage = userInfo["avatarImage"] as? UIImage else { return }
-        
+
         DispatchQueue.main.async { [weak self] in
-            guard let self, let existingAnno = self.peerAnnotations[peerID],
-                  existingAnno.avatarImage !== avatarImage else { return }
-            existingAnno.avatarImage = avatarImage
+            guard let self, let phone = self.peerAnnotations[peerID],
+                  phone.avatarImage !== avatarImage else { return }
+            phone.avatarImage = avatarImage
+            self.carPlayPeerAnnotations[peerID]?.avatarImage = avatarImage
             let circularAvatar = avatarImage.pt_toMapCircleAvatar()
             self.peerAvatarImages[peerID] = circularAvatar
-            for map in [self.mapView, self.carPlayMapView] {
-                map.view(for: existingAnno)?.image = circularAvatar
+            for (map, annotation) in self.peerSurfaces(for: peerID) {
+                map.view(for: annotation)?.image = circularAvatar
             }
         }
     }
 
-    // MARK: - 队友地图位置同步 (支持双屏双重渲染)
     @objc private func handlePeerLocationUpdate(_ notification: Notification) {
         guard let userInfo = notification.userInfo,
               let peerID = userInfo["peerID"] as? MCPeerID,
               let location = userInfo["location"] as? PTPeerLocation else { return }
-        
         let coordinate = CLLocationCoordinate2D(latitude: location.lat, longitude: location.lon)
         guard CLLocationCoordinate2DIsValid(coordinate) else { return }
         let validCourse = location.course.isFinite && location.course >= 0
 
-        if let existingAnno = peerAnnotations[peerID] {
-            if existingAnno.coordinate.latitude != coordinate.latitude ||
-               existingAnno.coordinate.longitude != coordinate.longitude {
-                existingAnno.coordinate = coordinate
+        if let phone = peerAnnotations[peerID], let car = carPlayPeerAnnotations[peerID] {
+            let courseChanged = validCourse && phone.course != location.course
+            for annotation in [phone, car] {
+                if annotation.coordinate.latitude != coordinate.latitude ||
+                   annotation.coordinate.longitude != coordinate.longitude {
+                    annotation.coordinate = coordinate
+                }
+                if courseChanged { annotation.course = location.course }
             }
-            guard validCourse, existingAnno.course != location.course else { return }
-            existingAnno.course = location.course
+            guard courseChanged else { return }
             let transform = CGAffineTransform(rotationAngle: CGFloat(location.course * .pi / 180.0))
-            for map in [self.mapView, self.carPlayMapView] {
-                guard let annoView = map.view(for: existingAnno) else { continue }
-                if UIAccessibility.isReduceMotionEnabled {
-                    annoView.transform = transform
+            for (map, annotation) in peerSurfaces(for: peerID) {
+                guard let view = map.view(for: annotation) else { continue }
+                if map.window == nil || UIAccessibility.isReduceMotionEnabled {
+                    view.transform = transform
                 } else {
                     UIView.animate(withDuration: 0.3, delay: 0,
                                    options: [.beginFromCurrentState, .allowUserInteraction]) {
-                        annoView.transform = transform
+                        view.transform = transform
                     }
                 }
             }
         } else {
-            // 新队友，创建大头针
-            let newAnno = PTPeerAnnotation()
-            newAnno.peerID = peerID
-            newAnno.coordinate = coordinate
-            newAnno.course = validCourse ? location.course : 0
-            newAnno.title = peerID.displayName
-            
-            peerAnnotations[peerID] = newAnno
-            
-            // 🚨 核心处理：同时将大头针投射到手机主地图和 CarPlay 地图上
-            self.mapView.addAnnotation(newAnno)
-            self.carPlayMapView.addAnnotation(newAnno)
+            // Map SDKs may mutate annotation ownership. Never share one mutable
+            // instance across phone and CarPlay surfaces.
+            let phone = PTPeerAnnotation()
+            let car = PTPeerAnnotation()
+            for annotation in [phone, car] {
+                annotation.peerID = peerID
+                annotation.coordinate = coordinate
+                annotation.course = validCourse ? location.course : 0
+                annotation.title = peerID.displayName
+            }
+            peerAnnotations[peerID] = phone
+            carPlayPeerAnnotations[peerID] = car
+            phoneMapInstance?.addAnnotation(phone)
+            carPlayMapInstance?.addAnnotation(car)
         }
     }
 
     @objc private func handlePeerLeave(_ notification: Notification) {
-        guard let userInfo = notification.userInfo,
-              let peerID = userInfo["peerID"] as? MCPeerID else { return }
-        
-        if let existingAnno = peerAnnotations[peerID] {
-            // 队友掉线，同时从双屏地图上抹除
-            self.mapView.removeAnnotation(existingAnno)
-            self.carPlayMapView.removeAnnotation(existingAnno)
-            peerAnnotations.removeValue(forKey: peerID)
-            peerAvatarImages.removeValue(forKey: peerID)
+        guard let peerID = notification.userInfo?["peerID"] as? MCPeerID else { return }
+        if let annotation = peerAnnotations.removeValue(forKey: peerID) {
+            phoneMapInstance?.removeAnnotation(annotation)
         }
+        if let annotation = carPlayPeerAnnotations.removeValue(forKey: peerID) {
+            carPlayMapInstance?.removeAnnotation(annotation)
+        }
+        peerAvatarImages.removeValue(forKey: peerID)
     }
 }
