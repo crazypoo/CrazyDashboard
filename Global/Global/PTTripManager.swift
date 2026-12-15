@@ -290,12 +290,21 @@ public class PTTripManager: NSObject {
 
     // 🚨 升级 3：对外暴露的历史记录数组，你的 UI 将直接读取这个属性！
     private var historyIndexByID: [String: Int] = [:]
+    private var historyIndicesByVehicle: [UUID: [Int]] = [:]
+    private var historyIndicesWithoutVehicle: [Int] = []
     public private(set) var tripHistoryRevision: UInt64 = 0
     public private(set) var tripHistory: [PTTripReport] = [] {
         didSet {
             historyIndexByID.removeAll(keepingCapacity: true)
-            for (index, report) in tripHistory.enumerated() where historyIndexByID[report.id] == nil {
-                historyIndexByID[report.id] = index
+            historyIndicesByVehicle.removeAll(keepingCapacity: true)
+            historyIndicesWithoutVehicle.removeAll(keepingCapacity: true)
+            for (index, report) in tripHistory.enumerated() {
+                if historyIndexByID[report.id] == nil { historyIndexByID[report.id] = index }
+                if let vehicleID = report.vehicleID {
+                    historyIndicesByVehicle[vehicleID, default: []].append(index)
+                } else {
+                    historyIndicesWithoutVehicle.append(index)
+                }
             }
             tripHistoryRevision &+= 1
         }
@@ -304,6 +313,16 @@ public class PTTripManager: NSObject {
     @nonobjc func historyReport(id: String) -> PTTripReport? {
         guard let index = historyIndexByID[id], tripHistory.indices.contains(index) else { return nil }
         return tripHistory[index]
+    }
+
+    @nonobjc func historyReports(vehicleID: UUID?, in interval: DateInterval? = nil) -> [PTTripReport] {
+        let indices = vehicleID.map { historyIndicesByVehicle[$0] ?? [] } ?? historyIndicesWithoutVehicle
+        return indices.compactMap { index in
+            guard tripHistory.indices.contains(index) else { return nil }
+            let report = tripHistory[index]
+            guard interval?.contains(report.startTime) ?? true else { return nil }
+            return report
+        }
     }
 
     var isHistoryLoading: Bool { !historyHasLoaded }

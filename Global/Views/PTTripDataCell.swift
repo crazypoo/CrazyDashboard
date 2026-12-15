@@ -23,6 +23,9 @@ class PTTripDataCell: PTBaseSwipeCell {
     }()
     private var thumbnailTask: Task<Void, Never>?
     private var thumbnailRequestID = UUID()
+    private var summaryTask: Task<Void, Never>?
+    private var summaryRequestID = UUID()
+    private var summaryHistoryRevision: UInt64 = 0
     private var statLabels: [(value: UILabel, unit: UILabel)] = []
     private lazy var startFormatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm"; return f }()
     private lazy var endFormatter: DateFormatter = { let f = DateFormatter(); f.dateFormat = "HH:mm"; return f }()
@@ -121,6 +124,11 @@ class PTTripDataCell: PTBaseSwipeCell {
     }()
     
     // MARK: - 🔄 数据绑定
+    func configure(report: PTTripReport, historyRevision: UInt64) {
+        summaryHistoryRevision = historyRevision
+        cellModel = report
+    }
+
     var cellModel: PTTripReport! {
         didSet {
             bindData()
@@ -144,6 +152,7 @@ class PTTripDataCell: PTBaseSwipeCell {
     // 中文：绑定新模型时取消旧缩略图任务；基础 Cell 的复用方法没有开放给外部子类重写。
     deinit {
         thumbnailTask?.cancel()
+        summaryTask?.cancel()
     }
     
     private func setupUI() {
@@ -215,6 +224,9 @@ class PTTripDataCell: PTBaseSwipeCell {
     
     // MARK: - 🧠 数据绑定与更新逻辑
     private func bindData() {
+        summaryTask?.cancel()
+        summaryTask = nil
+        summaryRequestID = UUID()
         // 时间标题
         guard cellModel != nil else {
             timeTitleLabel.text = nil
@@ -232,11 +244,24 @@ class PTTripDataCell: PTBaseSwipeCell {
             ? PTDashboardConfig.languageFunc(text: "ride_analysis_no_events")
             : "\(PTDashboardConfig.languageFunc(text: "ride_analysis_review_prefix"))" + reviewTitles.joined(separator: " · ")
 
-        let dna = PTRideDNABuilder.make(report: cellModel)
-        let speed = dna.pace.averageMovingSpeedKmh > 0
-            ? "\(String(format: "%.1f", PTDashboardConfig.shared.appShowMileage(dna.pace.averageMovingSpeedKmh))) \(PTDashboardConfig.shared.appShowUniLabel)/h"
-            : PTDashboardConfig.languageFunc(text: "ride_dna_unknown")
-        dnaSummaryLabel.text = "\(PTDashboardConfig.languageFunc(text: "ride_dna_pace")): \(speed) · \(PTDashboardConfig.languageFunc(text: "ride_dna_impact_count")): \(dna.road.impactCount)"
+        dnaSummaryLabel.text = PTDashboardConfig.languageFunc(text: "alert_loading")
+        let report = cellModel!
+        let revision = summaryHistoryRevision
+        let requestID = summaryRequestID
+        summaryTask = Task { @MainActor [weak self] in
+            let summary = await PTRideDNAListSummaryCache.shared.summary(report: report, historyRevision: revision)
+            guard !Task.isCancelled, let self, self.summaryRequestID == requestID,
+                  self.cellModel?.id == report.id else { return }
+            self.summaryTask = nil
+            guard let summary else {
+                self.dnaSummaryLabel.text = nil
+                return
+            }
+            let speed = summary.averageMovingSpeedKmh > 0
+                ? "\(String(format: "%.1f", PTDashboardConfig.shared.appShowMileage(summary.averageMovingSpeedKmh))) \(PTDashboardConfig.shared.appShowUniLabel)/h"
+                : PTDashboardConfig.languageFunc(text: "ride_dna_unknown")
+            self.dnaSummaryLabel.text = "\(PTDashboardConfig.languageFunc(text: "ride_dna_pace")): \(speed) · \(PTDashboardConfig.languageFunc(text: "ride_dna_impact_count")): \(summary.impactCount)"
+        }
         
         // 更新数据网格
         updateStatsGrid()

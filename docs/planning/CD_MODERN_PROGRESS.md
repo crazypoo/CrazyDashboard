@@ -204,3 +204,8 @@ Code checkpoint: `72066e79cddec38d2967c17fe18e160feaf50058`. Continuation commit
 | CD-MODERN-118 | PENDING |
 | CD-MODERN-119 | PENDING |
 | CD-MODERN-120 | PARTIAL |
+
+## Continuation batch E
+
+- 069/105: fixed quadratic RPM trace conversion in Ride DNA sample alignment; list cells request a compact pace/impact projection from a single background actor with a 128-entry revision-scoped LRU, weak ownership, cancellation and binding identity. Full analysis and original trace values remain unchanged. Added equivalence and cache-limit/revision XCTest. Health/road repository caching still open.
+- 062: vehicle-indexed history query and optional date interval filter added alongside stable ID index; consumers need further audit. No persistent schema changes.

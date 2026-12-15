@@ -11,7 +11,11 @@ import SnapKit
 
 private final class PTTripHistoryRowBox: NSObject {
     let report: PTTripReport
-    init(_ report: PTTripReport) { self.report = report }
+    let historyRevision: UInt64
+    init(_ report: PTTripReport, historyRevision: UInt64) {
+        self.report = report
+        self.historyRevision = historyRevision
+    }
 }
 
 class PTDataCollectedViewController: PTMotoBaseViewController {
@@ -65,7 +69,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             guard let cell = getCell as? PTTripDataCell else { return nil }
 
             let report = box.report
-            cell.cellModel = report
+            cell.configure(report: report, historyRevision: box.historyRevision)
             cell.trashAction = { [weak owner] in
                 Task { @MainActor [weak owner] in
                     owner?.requestDeleteTrip(reportID: report.id)
@@ -225,7 +229,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         contentRevision &+= 1
         let rowsTrip = manager.tripHistory.map { value in
             PTRows(ID: PTTripDataCell.ID, diffId: value.id,
-                   diffHash: contentRevision, dataModel: PTTripHistoryRowBox(value))
+                   diffHash: contentRevision, dataModel: PTTripHistoryRowBox(value, historyRevision: manager.tripHistoryRevision))
         }
         let sectionTrip = PTSection(identifier: "trip.history", rows: rowsTrip)
         sections.append(sectionTrip)

@@ -319,6 +319,15 @@ public nonisolated enum PTRideDNABuilder {
         )
     }
 
+    static func listSummary(report: PTTripReport) -> PTRideDNAListSummary {
+        let duration = rideDuration(for: report)
+        let samples = makeSamples(report: report, duration: duration)
+        let pace = makePace(report: report, samples: samples, duration: duration)
+        let road = makeRoad(report: report, samples: samples, duration: duration)
+        return PTRideDNAListSummary(averageMovingSpeedKmh: pace.averageMovingSpeedKmh,
+                                   impactCount: road.impactCount)
+    }
+
     private static func makeSamples(report: PTTripReport, duration: TimeInterval) -> [Sample] {
         let count = [
             report.speedTrace.count,
@@ -330,12 +339,15 @@ public nonisolated enum PTRideDNABuilder {
         ].max() ?? 0
         guard count > 0 else { return [] }
 
+        // Convert once, not once per aligned sample. The previous expression
+        // allocated and traversed the entire RPM trace for every sample.
+        let rpmValues = report.rpmTrace.map(Double.init)
         return (0..<count).map { index in
             let fraction = count > 1 ? Double(index) / Double(count - 1) : 0
             return Sample(
                 offset: duration * fraction,
                 speed: max(value(report.speedTrace, index: index, count: count), 0),
-                rpm: max(value(report.rpmTrace.map(Double.init), index: index, count: count), 0),
+                rpm: max(value(rpmValues, index: index, count: count), 0),
                 lean: value(report.leanAngleTrace, index: index, count: count),
                 gX: value(report.gForceXTrace, index: index, count: count),
                 gY: value(report.gForceYTrace, index: index, count: count),
@@ -697,4 +709,55 @@ public nonisolated enum PTRideDNABuilder {
     private static func boundedOffset(_ value: TimeInterval, _ duration: TimeInterval) -> TimeInterval {
         min(max(value.isFinite ? value : 0, 0), max(duration, 0))
     }
+}
+
+
+// A compact list projection, not a second analysis algorithm or a telemetry source.
+nonisolated struct PTRideDNAListSummary: Equatable, Sendable {
+    let averageMovingSpeedKmh: Double
+    let impactCount: Int
+}
+
+// A single actor bounds CPU concurrency. Only tiny derived values are retained;
+// history revision invalidation prevents reuse after import, clear or sync.
+actor PTRideDNAListSummaryCache {
+    static let shared = PTRideDNAListSummaryCache()
+    private struct Key: Hashable, Sendable {
+        let id: String
+        let vehicleID: UUID?
+    }
+    private var revision: UInt64?
+    private var entries: [Key: PTRideDNAListSummary] = [:]
+    private var accessOrder: [Key] = []
+    private let capacity: Int
+
+    init(capacity: Int = 128) {
+        self.capacity = max(1, capacity)
+    }
+
+    func summary(report: PTTripReport, historyRevision: UInt64) -> PTRideDNAListSummary? {
+        guard !Task.isCancelled else { return nil }
+        if let revision, historyRevision < revision { return nil }
+        if revision != historyRevision {
+            revision = historyRevision
+            entries.removeAll(keepingCapacity: true)
+            accessOrder.removeAll(keepingCapacity: true)
+        }
+        let key = Key(id: report.id, vehicleID: report.vehicleID)
+        if let cached = entries[key] {
+            accessOrder.removeAll { $0 == key }
+            accessOrder.append(key)
+            return cached
+        }
+        let value = PTRideDNABuilder.listSummary(report: report)
+        guard !Task.isCancelled else { return nil }
+        entries[key] = value
+        accessOrder.append(key)
+        if accessOrder.count > capacity {
+            entries.removeValue(forKey: accessOrder.removeFirst())
+        }
+        return value
+    }
+
+    var cachedCount: Int { entries.count }
 }

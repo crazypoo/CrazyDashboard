@@ -114,6 +114,35 @@ final class PTRideDNABuild80Tests: XCTestCase {
         XCTAssertEqual(decoded.engine.rpmHistogram.count, dna.engine.rpmHistogram.count)
     }
 
+    func testCompactSummaryMatchesFullAnalysisForUnevenAndEmptyTraces() {
+        let reports = [
+            makeReport(start: Date(timeIntervalSince1970: 1), speedTrace: [0, 10, 40, 60],
+                       rpmTrace: [0, 3000], leanTrace: [0], gX: [], gY: [0, -0.4], gZ: [0, 1.1, 0]),
+            makeReport(start: Date(timeIntervalSince1970: 2), speedTrace: [],
+                       rpmTrace: [], leanTrace: [], gX: [], gY: [], gZ: [])
+        ]
+        for report in reports {
+            let full = PTRideDNABuilder.make(report: report)
+            let summary = PTRideDNABuilder.listSummary(report: report)
+            XCTAssertEqual(summary.averageMovingSpeedKmh, full.pace.averageMovingSpeedKmh)
+            XCTAssertEqual(summary.impactCount, full.road.impactCount)
+        }
+    }
+
+    func testSummaryCacheBoundsAndRejectsOldRevision() async {
+        let cache = PTRideDNAListSummaryCache(capacity: 1)
+        let first = makeReport(start: Date(timeIntervalSince1970: 1))
+        let second = makeReport(start: Date(timeIntervalSince1970: 2))
+        let result = await cache.summary(report: first, historyRevision: 1)
+        XCTAssertEqual(result, PTRideDNABuilder.listSummary(report: first))
+        _ = await cache.summary(report: second, historyRevision: 1)
+        let count = await cache.cachedCount
+        XCTAssertEqual(count, 1)
+        _ = await cache.summary(report: first, historyRevision: 2)
+        let stale = await cache.summary(report: second, historyRevision: 1)
+        XCTAssertNil(stale)
+    }
+
     private func makeReport(
         start: Date,
         vehicleID: UUID? = UUID(),
