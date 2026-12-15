@@ -414,6 +414,14 @@ public actor PTRideBlackBoxStore {
         return clips
     }
 
+    // The summary screen needs only the retained clip count, not the
+    // telemetry arrays. Reuse load() so retention and failure semantics stay
+    // identical; no changes to the recording/journal or retention policy.
+    public func retainedClipCount() async throws -> Int {
+        let retained = try await load()
+        return retained.count
+    }
+
     // EN: Recovery preserves malformed input before replacing it with a valid empty document.
     // ES: La recuperación conserva los datos dañados antes de reemplazarlos por un documento vacío válido.
     // 中文：恢复时先保留损坏文件，再用有效空文档替换，避免数据静默丢失。
