@@ -98,10 +98,9 @@ class PTPeugeotDashBoardViewController: PTMotoBaseViewController, PTVehicleTelem
             PTRotationManager.shared.rotationToPortrait()
         }
 
-        if let scene = SceneDelegate.sceneDelegate() as? SceneDelegate {
-            scene.weatherOverlay.snp.remakeConstraints { make in
-                make.edges.equalToSuperview()
-            }
+        if let windowScene = viewIfLoaded?.window?.windowScene,
+           let owner = windowScene.delegate as? SceneDelegate {
+            owner.updateWeatherOverlayLayout(in: windowScene)
         }
         
         if !PTDashboardConfig.shared.blueConnected {
@@ -122,10 +121,9 @@ class PTPeugeotDashBoardViewController: PTMotoBaseViewController, PTVehicleTelem
     override func viewControllerOrientation(_ orientationMask: UIInterfaceOrientationMask) {
         super.viewControllerOrientation(orientationMask)
         
-        if let scene = SceneDelegate.sceneDelegate() as? SceneDelegate {
-            scene.weatherOverlay.snp.remakeConstraints { make in
-                make.edges.equalToSuperview()
-            }
+        if let windowScene = viewIfLoaded?.window?.windowScene,
+           let owner = windowScene.delegate as? SceneDelegate {
+            owner.updateWeatherOverlayLayout(in: windowScene)
         }
         
         view.addSubviews([speedometer,speedometerReversed,ledDashboard,lightControl])
