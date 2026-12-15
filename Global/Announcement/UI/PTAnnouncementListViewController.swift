@@ -24,10 +24,7 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
 
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
     private let refreshControl = UIRefreshControl()
-    private let stateStack = UIStackView()
-    private let stateLabel = UILabel()
-    private let spinner = UIActivityIndicatorView(style: .medium)
-    private let retryButton = UIButton(type: .system)
+    private let stateView = PTOrdinaryContentStateView(plainAction: true)
 
     private lazy var dataSource = UITableViewDiffableDataSource<Int, String>(tableView: tableView) { [weak self] table, path, id in
         guard let self, let item = self.valuesByID[id] else { return nil }
@@ -59,32 +56,9 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
             make.left.right.bottom.equalToSuperview()
         }
 
-        let stateHost = UIView()
-        stateStack.axis = .vertical
-        stateStack.alignment = .center
-        stateStack.spacing = 12
-        stateLabel.font = .preferredFont(forTextStyle: .body)
-        stateLabel.adjustsFontForContentSizeCategory = true
-        stateLabel.textAlignment = .center
-        stateLabel.numberOfLines = 0
-        stateLabel.textColor = .secondaryLabel
-        retryButton.titleLabel?.font = .preferredFont(forTextStyle: .body)
-        retryButton.titleLabel?.adjustsFontForContentSizeCategory = true
-        retryButton.titleLabel?.numberOfLines = 0
-        retryButton.setTitle(PTFeedbackPresentation.text("button_retry", fallback: "重试"), for: .normal)
-        retryButton.addTarget(self, action: #selector(refreshRequested), for: .touchUpInside)
-        [spinner, stateLabel, retryButton].forEach { stateStack.addArrangedSubview($0) }
-        stateHost.addSubview(stateStack)
-        stateStack.snp.makeConstraints { make in
-            make.center.equalToSuperview()
-            make.left.greaterThanOrEqualToSuperview().inset(24)
-            make.right.lessThanOrEqualToSuperview().inset(24)
-        }
-        retryButton.snp.makeConstraints { make in
-            make.height.greaterThanOrEqualTo(44)
-            make.width.greaterThanOrEqualTo(88)
-        }
-        tableView.backgroundView = stateHost
+        stateView.onRetry = { [weak self] in self?.refreshRequested() }
+        tableView.backgroundView = stateView
+        tableView.alwaysBounceVertical = true
         renderState()
         NotificationCenter.default.addObserver(self, selector: #selector(reloadFromCache),
             name: .ptAnnouncementsDidChange, object: nil)
@@ -95,6 +69,7 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
         visible = true
         reloadFromCache()
         if !didFinishRefresh || didFailRefresh { refreshRequested() }
+        else { renderState() }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -107,6 +82,7 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
         cacheTask?.cancel()
         cacheTask = nil
         refreshControl.endRefreshing()
+        stateView.render(message: nil, showsRetry: false, showsLoading: false)
     }
 
     override func viewDidLayoutSubviews() {
@@ -192,22 +168,21 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
     }
 
     private func renderState() {
-        let empty = values.isEmpty
-        tableView.backgroundView?.isHidden = !empty
-        let loading = empty && (refreshTask != nil || !didFinishRefresh)
-        if loading { spinner.startAnimating() } else { spinner.stopAnimating() }
-        retryButton.isHidden = loading || !didFailRefresh
-        if loading {
-            stateLabel.text = PTFeedbackPresentation.text("loading", fallback: "正在加载")
-        } else if didFailRefresh {
-            stateLabel.text = PTFeedbackPresentation.text("feedback_load_failed", fallback: "加载失败，请重试")
-        } else {
-            stateLabel.text = PTFeedbackPresentation.text("feedback_announcements_empty", fallback: "暂无公告")
+        guard visible else {
+            stateView.render(message: nil, showsRetry: false, showsLoading: false)
+            return
         }
-        // Keep cached content usable during refresh. A failed background
-        // refresh is represented by an accessible, non-blocking retry hint.
-        refreshControl.accessibilityHint = didFailRefresh && !empty
-            ? PTFeedbackPresentation.text("feedback_load_failed", fallback: "加载失败，请重试") : nil
+        let failed = PTFeedbackPresentation.text("feedback_load_failed", fallback: "加载失败，请重试")
+        stateView.renderList(
+            hasContent: !values.isEmpty,
+            loading: refreshTask != nil || !didFinishRefresh,
+            failed: didFailRefresh,
+            emptyMessage: PTFeedbackPresentation.text("feedback_announcements_empty", fallback: "暂无公告"),
+            loadingMessage: PTFeedbackPresentation.text("loading", fallback: "正在加载"),
+            errorMessage: failed,
+            retryTitle: PTFeedbackPresentation.text("button_retry", fallback: "重试")
+        )
+        refreshControl.accessibilityHint = didFailRefresh && !values.isEmpty ? failed : nil
     }
 }
 
