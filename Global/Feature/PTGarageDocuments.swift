@@ -145,16 +145,16 @@ public final class PTGarageAttachmentStore {
     }
 
     public func fileURL(for attachment: PTGarageAttachment) -> URL? {
-        guard attachments.contains(where: { $0.id == attachment.id }) else { return nil }
-        let url = storageDirectory.appendingPathComponent(attachment.localFileName)
+        guard let stored = attachments.first(where: { $0.id == attachment.id && $0.vehicleID == attachment.vehicleID }),
+              let url = localURL(for: stored) else { return nil }
         return fileManager.fileExists(atPath: url.path) ? url : nil
     }
 
     public func delete(_ attachment: PTGarageAttachment) throws {
-        guard let index = attachments.firstIndex(where: { $0.id == attachment.id }) else {
+        guard let index = attachments.firstIndex(where: { $0.id == attachment.id && $0.vehicleID == attachment.vehicleID }),
+              let url = localURL(for: attachments[index]) else {
             throw PTGarageAttachmentError.attachmentNotFound
         }
-        let url = storageDirectory.appendingPathComponent(attachment.localFileName)
         if fileManager.fileExists(atPath: url.path) {
             try fileManager.removeItem(at: url)
         }
@@ -170,8 +170,16 @@ private extension PTGarageAttachmentStore {
             return
         }
         attachments = values.filter {
-            fileManager.fileExists(atPath: storageDirectory.appendingPathComponent($0.localFileName).path)
+            guard let url = localURL(for: $0) else { return false }
+            return fileManager.fileExists(atPath: url.path)
         }
+    }
+
+    func localURL(for attachment: PTGarageAttachment) -> URL? {
+        let name = attachment.localFileName
+        guard !name.contains("/"), !name.contains("\\"),
+              name.lowercased().hasPrefix(attachment.id.uuidString.lowercased() + "-") else { return nil }
+        return storageDirectory.appendingPathComponent(name, isDirectory: false)
     }
 
     func persist() {
@@ -209,13 +217,14 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     private let store: PTGarageAttachmentStore
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
     private let emptyStateLabel = UILabel()
+    private var rows: [PTGarageAttachment] = []
 
     lazy var addButton:PTBaseButton = {
         let view = PTBaseButton(type: .custom)
         view.setImage(UIImage(.plus.circle).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            self.showAddMenu()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.showAddMenu()
         })
         view.titleLabel?.accessibilityLabel = PTDashboardConfig.languageFunc(text: "garage_document_import")
         return view
@@ -251,24 +260,28 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
             make.left.right.bottom.equalToSuperview()
             make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
         }
-        updateEmptyState()
+        refreshRows()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        tableView.reloadData()
-        updateEmptyState()
+        refreshRows(force: true)
         setCustomRightButtons(buttons: [addButton], buttonSpacing: CGFloat.GlobalItemSpacing)
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        store.attachments(for: vehicleID).count
+        rows.count
     }
 
     func tableView(_ tableView: UITableView,
                    cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "PTGarageAttachmentCell", for: indexPath)
-        let attachment = store.attachments(for: vehicleID)[indexPath.row]
+        guard rows.indices.contains(indexPath.row) else {
+            cell.contentConfiguration = nil
+            cell.accessoryType = .none
+            return cell
+        }
+        let attachment = rows[indexPath.row]
         var content = cell.defaultContentConfiguration()
         content.text = attachment.fileName
         content.secondaryText = "\(attachment.kind.rawValue) · \(Self.byteText(attachment.byteCount))"
@@ -284,7 +297,8 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        let attachment = store.attachments(for: vehicleID)[indexPath.row]
+        guard rows.indices.contains(indexPath.row) else { return }
+        let attachment = rows[indexPath.row]
         guard let url = store.fileURL(for: attachment) else {
             showMessage(PTDashboardConfig.languageFunc(text: "garage_document_failed"))
             return
@@ -300,6 +314,8 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     func tableView(_ tableView: UITableView,
                    trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath)
         -> UISwipeActionsConfiguration? {
+        guard rows.indices.contains(indexPath.row) else { return nil }
+        let attachment = rows[indexPath.row]
         let action = UIContextualAction(style: .destructive,
                                         title: PTDashboardConfig.languageFunc(text: "garage_document_delete")) {
             [weak self] _, _, completion in
@@ -308,9 +324,8 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
                 return
             }
             do {
-                try self.store.delete(self.store.attachments(for: self.vehicleID)[indexPath.row])
-                tableView.deleteRows(at: [indexPath], with: .automatic)
-                self.updateEmptyState()
+                try self.store.delete(attachment)
+                self.refreshRows()
                 completion(true)
             } catch {
                 self.showMessage(error.localizedDescription)
@@ -341,7 +356,8 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
             style: .cancel
         ))
         if let popover = alert.popoverPresentationController {
-            popover.barButtonItem = navigationItem.rightBarButtonItem
+            popover.sourceView = addButton.window != nil ? addButton : view
+            popover.sourceRect = addButton.window != nil ? addButton.bounds : CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
         }
         present(alert, animated: true)
     }
@@ -366,14 +382,21 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
                         didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
         let didAccess = url.startAccessingSecurityScopedResource()
+        let maximumBytes = PTGarageAttachmentStore.maximumFileSize
         Task { @MainActor [weak self] in
             defer {
                 if didAccess { url.stopAccessingSecurityScopedResource() }
             }
             do {
-                let data = try await Task.detached(priority: .utility) {
-                    try Data(contentsOf: url, options: .mappedIfSafe)
-                }.value
+                let worker = Task.detached(priority: .utility) {
+                    try Self.readBoundedDocument(at: url, maximumBytes: maximumBytes)
+                }
+                let data = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+                try Task.checkCancellation()
                 guard let self else { return }
                 _ = try self.store.importData(
                     data,
@@ -381,8 +404,9 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
                     vehicleID: self.vehicleID,
                     typeIdentifier: UTType(filenameExtension: url.pathExtension)?.identifier
                 )
-                self.tableView.reloadData()
-                self.updateEmptyState()
+                self.refreshRows()
+            } catch is CancellationError {
+                return
             } catch {
                 self?.showMessage(error.localizedDescription)
             }
@@ -393,20 +417,23 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
                                       didFinishWith scan: VNDocumentCameraScan) {
         dismiss(animated: true)
         guard scan.pageCount > 0 else { return }
-        let images = (0..<scan.pageCount).compactMap { scan.imageOfPage(at: $0) }
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
         let pdfData = renderer.pdfData { context in
-            for image in images {
-                context.beginPage()
-                let pageRect = CGRect(x: 24, y: 24, width: 564, height: 744)
-                let scale = min(pageRect.width / image.size.width, pageRect.height / image.size.height)
-                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-                image.draw(in: CGRect(
-                    x: pageRect.midX - size.width / 2,
-                    y: pageRect.midY - size.height / 2,
-                    width: size.width,
-                    height: size.height
-                ))
+            for index in 0..<scan.pageCount {
+                autoreleasepool {
+                    let image = scan.imageOfPage(at: index)
+                    context.beginPage()
+                    guard image.size.width > 0, image.size.height > 0 else { return }
+                    let pageRect = CGRect(x: 24, y: 24, width: 564, height: 744)
+                    let scale = min(pageRect.width / image.size.width, pageRect.height / image.size.height)
+                    let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                    image.draw(in: CGRect(
+                        x: pageRect.midX - size.width / 2,
+                        y: pageRect.midY - size.height / 2,
+                        width: size.width,
+                        height: size.height
+                    ))
+                }
             }
         }
         do {
@@ -417,8 +444,7 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
                 kind: .scan,
                 typeIdentifier: UTType.pdf.identifier
             )
-            tableView.reloadData()
-            updateEmptyState()
+            refreshRows()
         } catch {
             showMessage(error.localizedDescription)
         }
@@ -462,7 +488,38 @@ private extension PTGarageDocumentsViewController {
     // EN: Keep the empty state in the table background so it never becomes a fake attachment row.
     // ES: Mantiene el estado vacío en el fondo de la tabla para no convertirlo en una fila falsa.
     // 中文：将空状态放在表格背景中，避免它被误认为资料行。
-    func updateEmptyState() {
-        emptyStateLabel.isHidden = !store.attachments(for: vehicleID).isEmpty
+    func refreshRows(force: Bool = false) {
+        let updated = store.attachments(for: vehicleID)
+        if force || updated != rows {
+            rows = updated
+            tableView.reloadData()
+        }
+        emptyStateLabel.isHidden = !rows.isEmpty
+    }
+
+    nonisolated static func readBoundedDocument(at url: URL, maximumBytes: Int) throws -> Data {
+        guard maximumBytes > 0 else { throw PTGarageAttachmentError.storageUnavailable }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        guard values.isRegularFile == true else { throw PTGarageAttachmentError.storageUnavailable }
+        if let size = values.fileSize, size > maximumBytes {
+            throw PTGarageAttachmentError.fileTooLarge(maximumBytes: maximumBytes)
+        }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var data = Data()
+        while true {
+            try Task.checkCancellation()
+            // Read at most one byte beyond the accepted limit even if a provider
+            // replaces or grows the file after the initial size check.
+            let remaining = maximumBytes - data.count
+            let chunk = try handle.read(upToCount: remaining < 65_536 ? remaining + 1 : 65_536) ?? Data()
+            if chunk.isEmpty { break }
+            guard chunk.count <= remaining else {
+                throw PTGarageAttachmentError.fileTooLarge(maximumBytes: maximumBytes)
+            }
+            data.append(chunk)
+        }
+        guard !data.isEmpty else { throw PTGarageAttachmentError.emptyFile }
+        return data
     }
 }
