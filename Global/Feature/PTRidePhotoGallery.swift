@@ -91,11 +91,11 @@ public final class PTRidePhotoAttachmentStore {
         try? fileManager.createDirectory(at: self.storageDirectory, withIntermediateDirectories: true)
         let directory = self.storageDirectory
         stagingRecoveryTask = Task.detached(priority: .utility) {
-            Self.recoverExpiredStagingFiles(in: directory)
+            PTLocalAttachmentStaging.recoverExpired(in: directory, kind: .ridePhoto)
         }
     }
 
-    @MainActor deinit { stagingRecoveryTask?.cancel() }
+    deinit { stagingRecoveryTask?.cancel() }
 
     public func attachments(for tripID: String) -> [PTRidePhotoAttachment] {
         attachments
@@ -154,7 +154,7 @@ public final class PTRidePhotoAttachmentStore {
         let localFileName = "\(id.uuidString)-\(cleanedName)"
         let directory = storageDirectory
         let url = directory.appendingPathComponent(localFileName)
-        let staging = directory.appendingPathComponent(".pending-\(id.uuidString).ridephoto")
+        let staging = PTLocalAttachmentStaging.url(in: directory, id: id, kind: .ridePhoto)
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -182,7 +182,10 @@ public final class PTRidePhotoAttachmentStore {
     public func fileURL(for attachment: PTRidePhotoAttachment) -> URL? {
         guard let current = attachments.first(where: { $0.id == attachment.id && $0.tripID == attachment.tripID }),
               let url = safeFileURL(for: current.localFileName) else { return nil }
-        return fileManager.fileExists(atPath: url.path) ? url : nil
+        guard let attributes = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              attributes.isRegularFile == true, attributes.isSymbolicLink == false,
+              attributes.fileSize == current.byteCount else { return nil }
+        return url
     }
 
     public func delete(_ attachment: PTRidePhotoAttachment) throws {
@@ -263,28 +266,6 @@ private extension PTRidePhotoAttachmentStore {
         try? fileManager.removeItem(at: url)
     }
 
-    // Only delete our own uncommitted staging files, never final photos or
-    // unknown files. A grace period avoids interfering with another owner.
-    nonisolated static func recoverExpiredStagingFiles(in directory: URL) {
-        let manager = FileManager.default
-        let root = directory.resolvingSymlinksInPath().standardizedFileURL
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
-        guard let entries = manager.enumerator(at: root, includingPropertiesForKeys: keys,
-                                               options: [.skipsSubdirectoryDescendants, .skipsPackageDescendants]) else { return }
-        let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
-        for case let url as URL in entries {
-            guard !Task.isCancelled else { return }
-            let name = url.lastPathComponent
-            guard name.hasPrefix(".pending-"), name.hasSuffix(".ridephoto"),
-                  UUID(uuidString: String(name.dropFirst(9).dropLast(10))) != nil,
-                  url.deletingLastPathComponent().standardizedFileURL.path == root.path,
-                  let values = try? url.resourceValues(forKeys: Set(keys)),
-                  values.isRegularFile == true, values.isSymbolicLink == false,
-                  let modified = values.contentModificationDate, modified < cutoff else { continue }
-            try? manager.removeItem(at: url)
-        }
-    }
-
     func ensureStorageDirectory() throws {
         do {
             try fileManager.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
@@ -300,6 +281,43 @@ private extension PTRidePhotoAttachmentStore {
             .replacingOccurrences(of: "\\", with: "-")
         let fallback = "ride-photo.jpg"
         return String((name.isEmpty ? fallback : name).prefix(120))
+    }
+}
+
+// Shared by local garage documents and ride-photo imports. Only an explicit,
+// app-owned, unpublished staging filename is eligible for recovery. Final
+// attachment files and unknown legacy files are never removed by this pass.
+nonisolated enum PTLocalAttachmentStaging {
+    enum Kind: String, Sendable {
+        case ridePhoto = ".ridephoto"
+        case garageDocument = ".garagedoc"
+    }
+
+    static func url(in directory: URL, id: UUID, kind: Kind) -> URL {
+        directory.appendingPathComponent(".pending-" + id.uuidString + kind.rawValue)
+    }
+
+    static func recoverExpired(in directory: URL, kind: Kind) {
+        let manager = FileManager.default
+        let root = directory.resolvingSymlinksInPath().standardizedFileURL
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        guard let entries = manager.enumerator(at: root, includingPropertiesForKeys: keys,
+                                               options: [.skipsSubdirectoryDescendants, .skipsPackageDescendants]) else { return }
+        let prefix = ".pending-"
+        let suffix = kind.rawValue
+        let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
+        for case let entry as URL in entries {
+            guard !Task.isCancelled else { return }
+            let name = entry.lastPathComponent
+            guard name.count == prefix.count + 36 + suffix.count,
+                  name.hasPrefix(prefix), name.hasSuffix(suffix),
+                  UUID(uuidString: String(name.dropFirst(prefix.count).dropLast(suffix.count))) != nil,
+                  entry.deletingLastPathComponent().standardizedFileURL.path == root.path,
+                  let values = try? entry.resourceValues(forKeys: Set(keys)),
+                  values.isRegularFile == true, values.isSymbolicLink == false,
+                  let modified = values.contentModificationDate, modified < cutoff else { continue }
+            try? manager.removeItem(at: entry)
+        }
     }
 }
 
@@ -366,11 +384,14 @@ final class PTSelectedImageTransfer<Value: Sendable> {
     private var progress: Progress?
     private var continuation: CheckedContinuation<Value, Error>?
     private var cancelled = false
+    private var didStart = false
     var isPending: Bool { continuation != nil && !cancelled }
 
     func load(start: (@escaping @Sendable (Result<Value, Error>) -> Void) -> Progress) async throws -> Value {
         try Task.checkCancellation()
-        return try await withTaskCancellationHandler {
+        guard !didStart else { throw PTRidePhotoError.storageUnavailable }
+        didStart = true
+        let value: Value = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 guard !cancelled, !Task.isCancelled else {
                     continuation.resume(throwing: CancellationError())
@@ -384,6 +405,8 @@ final class PTSelectedImageTransfer<Value: Sendable> {
         } onCancel: {
             Task { @MainActor [weak self] in self?.cancel() }
         }
+        try Task.checkCancellation()
+        return value
     }
 
     private func finish(_ result: Result<Value, Error>) {
@@ -616,7 +639,11 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
         guard pageVisible, let id = dataSource.itemIdentifier(for: indexPath),
-              let attachment = displayedByID[id], let url = store.fileURL(for: attachment) else { return }
+              let attachment = displayedByID[id] else { return }
+        guard let url = store.fileURL(for: attachment) else {
+            showMessage(PTRidePhotoError.photoNotFound.localizedDescription)
+            return
+        }
         navigationController?.pushViewController(
             PTRidePhotoPreviewViewController(title: attachment.fileName, fileURL: url),
             animated: true
