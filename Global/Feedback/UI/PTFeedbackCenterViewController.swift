@@ -15,6 +15,7 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
     private var lastNavigationTopInset: CGFloat?
 
     private var refreshTask: Task<Void, Never>?
+    private var reconciliationObserver: Task<Void, Never>?
     private var connectivityTask: Task<Void, Never>?
     private var refreshGeneration: UInt64 = 0
     private var notificationActionInFlight = false
@@ -149,6 +150,7 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         pageVisible = true
         beginRefresh()
         observeConnectivity()
+        observeReconciliation()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -159,6 +161,8 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         refreshTask = nil
         connectivityTask?.cancel()
         connectivityTask = nil
+        reconciliationObserver?.cancel()
+        reconciliationObserver = nil
         networkLabel.isHidden = true
     }
 
@@ -180,6 +184,20 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
             self?.applyMaintenance(state)
             await self?.refreshState(generation: generation)
             if self?.refreshGeneration == generation { self?.refreshTask = nil }
+        }
+    }
+
+    private func observeReconciliation() {
+        reconciliationObserver?.cancel()
+        let maintenance = PTFeedbackBootstrap.requestReconciliation()
+        reconciliationObserver = Task { @MainActor [weak self] in
+            await maintenance.value
+            guard !Task.isCancelled, self?.pageVisible == true else { return }
+            let currentRefresh = self?.refreshTask
+            await currentRefresh?.value
+            guard !Task.isCancelled, let self, self.pageVisible else { return }
+            self.reconciliationObserver = nil
+            self.beginRefresh()
         }
     }
 
