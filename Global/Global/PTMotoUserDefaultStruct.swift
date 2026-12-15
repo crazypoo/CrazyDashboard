@@ -77,6 +77,7 @@ nonisolated struct PTLocalAppFlag: Sendable {
 nonisolated enum PTLocalAppFlags {
     static let onlineLyrics = PTLocalAppFlag("lyrics_online_lookup_enabled", defaultValue: false)
     static let lyricsConsentPrompted = PTLocalAppFlag("lyrics_online_lookup_consent_prompted", defaultValue: false)
+    static let spotlightIndexing = PTLocalAppFlag("pt_moto_spotlight_enabled", defaultValue: true)
     // Preserve the existing feedback setting's historical default, not a new grant.
     static let feedbackSubmission = PTLocalAppFlag("CrazyDashboard.Feedback.Consent", defaultValue: true)
 }
