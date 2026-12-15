@@ -79,6 +79,7 @@ final class PTOrdinaryPerformanceMetrics {
 
     enum Operation: String, CaseIterable {
         case startup, announcementList, updateManifest, garageImport, ridePhotoImport
+        case offlineReplayPreparation
     }
 
     struct Token {
