@@ -420,11 +420,10 @@ class PTTripDataCell: PTBaseSwipeCell {
 
     @MainActor
     private static func fetchLocalURL(fileName: String) async -> URL? {
-        await withCheckedContinuation { continuation in
-            PTiCloudFileManager.shared.fetchCloudFileIfNeeded(fileName: fileName) { localURL in
-                continuation.resume(returning: localURL)
-            }
-        }
+        guard !Task.isCancelled else { return nil }
+        return try? await PTDataPersistenceActor.shared.ensureLocalFileURL(
+            fileName: fileName, downloadTimeout: 8
+        )
     }
 
     private static func downsampledImageData(at url: URL) async -> Data? {
