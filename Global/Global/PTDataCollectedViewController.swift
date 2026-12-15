@@ -9,6 +9,11 @@ import UIKit
 import PooTools
 import SnapKit
 
+private final class PTTripHistoryRowBox: NSObject {
+    let report: PTTripReport
+    init(_ report: PTTripReport) { self.report = report }
+}
+
 class PTDataCollectedViewController: PTMotoBaseViewController {
 
     lazy var appLogo:UIImageView = {
@@ -22,6 +27,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
 
     var listEmptyConfig:PTEmptyDataViewConfig!
     private var snapshotRequestsInFlight = Set<String>()
+    private var contentRevision = 0
     lazy var detailCollection:PTCollectionView = {
         let collectionConfig = PTDashboardConfig.baseCollectionConfig(emptyConfig:self.listEmptyConfig)
         collectionConfig.viewType = .Custom
@@ -38,52 +44,68 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             return false
         }
         view.swipeRightHandler = { [weak self] collectionView,sectionModel,indexPath in
+            guard let rows = sectionModel.rows, rows.indices.contains(indexPath.row),
+                  let box = rows[indexPath.row].dataModel as? PTTripHistoryRowBox else { return [] }
             let deleteAction = PTSwipeAction(name: PTDashboardConfig.languageFunc(text: "Delete"),image: nil, nameColor:.white,nameFont:.appfont(size: 14), backgroundColor: .systemRed) { sender in
-                self?.requestDeleteTrip(at: indexPath)
+                self?.requestDeleteTrip(reportID: box.report.id)
             }
             return [deleteAction]
         }
         view.cellInCollection = { [weak self] collectionView, sectionModel, indexPath in
             guard let owner = self,
-                  let itemRow = sectionModel.rows?[indexPath.row],
-                  PTTripManager.shared.tripHistory.indices.contains(indexPath.row) else {
+                  let rows = sectionModel.rows, rows.indices.contains(indexPath.row),
+                  let itemRow = Optional(rows[indexPath.row]),
+                  let box = itemRow.dataModel as? PTTripHistoryRowBox else {
                 return nil
             }
             let getCell = collectionView.dequeueReusableCell(withReuseIdentifier: itemRow.ID, for: indexPath)
             guard let cell = getCell as? PTTripDataCell else { return nil }
 
-            let report = PTTripManager.shared.tripHistory[indexPath.row]
+            let report = box.report
             cell.cellModel = report
             cell.trashAction = { [weak owner] in
                 Task { @MainActor [weak owner] in
-                    owner?.requestDeleteTrip(at: indexPath)
+                    owner?.requestDeleteTrip(reportID: report.id)
                 }
             }
 
             // 处理 GPX 导出交互
             cell.gpxExportAction = { [weak owner] (gpxFileName, senderView) in
-                PTiCloudFileManager.shared.fetchCloudFileIfNeeded(fileName: gpxFileName) { localURL in
-                    if let url = localURL {
+                PTiCloudFileManager.shared.fetchCloudFileIfNeeded(fileName: gpxFileName) { [weak owner, weak senderView] localURL in
+                    DispatchQueue.main.async {
+                        guard let owner, let senderView,
+                              let window = owner.viewIfLoaded?.window,
+                              senderView.window === window,
+                              window.windowScene?.activationState == .foregroundActive,
+                              owner.presentedViewController == nil,
+                              PTTripManager.shared.tripHistory.contains(where: {
+                                  $0.id == report.id && $0.gpxFileName == gpxFileName
+                              }) else { return }
+                        guard let url = localURL else {
+                            PTProgressHUD.show(text: PTDashboardConfig.languageFunc(text: "alert_title"))
+                            return
+                        }
                         let activityVC = UIActivityViewController(activityItems: [url], applicationActivities: nil)
                         if let popover = activityVC.popoverPresentationController {
                             popover.sourceView = senderView
                             popover.sourceRect = senderView.bounds
                         }
-                        owner?.present(activityVC, animated: true, completion: nil)
+                        owner.present(activityVC, animated: true, completion: nil)
                     }
                 }
             }
 
             // 处理地图图片丢失时的静默重绘 (非常关键)
             cell.requestMapSnapshotAction = { [weak owner] gpxFileName in
+                let key = report.id + "|" + gpxFileName
                 guard let owner,
-                      owner.snapshotRequestsInFlight.insert(gpxFileName).inserted else {
+                      owner.snapshotRequestsInFlight.insert(key).inserted else {
                     return
                 }
 
-                PTiCloudFileManager.shared.fetchCloudFileIfNeeded(fileName: gpxFileName) { localGpxURL in
+                PTiCloudFileManager.shared.fetchCloudFileIfNeeded(fileName: gpxFileName) { [weak owner] localGpxURL in
                     guard let localGpxURL else {
-                        owner.snapshotRequestsInFlight.remove(gpxFileName)
+                        DispatchQueue.main.async { owner?.snapshotRequestsInFlight.remove(key) }
                         return
                     }
 
@@ -92,18 +114,26 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                     // 中文：先在后台解析轨迹，再回主线程创建地图快照。
                     DispatchQueue.global(qos: .utility).async {
                         let coordinates = PTGPXParser().parse(fileURL: localGpxURL)
-                        DispatchQueue.main.async {
-                            PTRouteSnapshotManager.shared.generateAndSaveSnapshot(coordinates: coordinates, gpxFileName: gpxFileName) { newURL in
-                                owner.snapshotRequestsInFlight.remove(gpxFileName)
-                                guard newURL != nil,
-                                      let currentIndex = PTTripManager.shared.tripHistory.firstIndex(where: { $0.gpxFileName == gpxFileName }) else {
-                                    return
-                                }
-
-                                let currentIndexPath = IndexPath(row: currentIndex, section: 0)
-                                let rows = owner.detailCollection.getRows(at: [currentIndexPath])
-                                if !rows.isEmpty {
-                                    owner.detailCollection.reloadRows(rows, in: currentIndexPath.section)
+                        DispatchQueue.main.async { [weak owner] in
+                            guard let owner else { return }
+                            guard owner.viewIfLoaded?.window != nil,
+                                  PTTripManager.shared.tripHistory.contains(where: {
+                                      $0.id == report.id && $0.gpxFileName == gpxFileName
+                                  }) else {
+                                owner.snapshotRequestsInFlight.remove(key)
+                                return
+                            }
+                            PTRouteSnapshotManager.shared.generateAndSaveSnapshot(coordinates: coordinates, gpxFileName: gpxFileName) { [weak owner] newURL in
+                                DispatchQueue.main.async {
+                                    guard let owner else { return }
+                                    owner.snapshotRequestsInFlight.remove(key)
+                                    guard newURL != nil, owner.viewIfLoaded?.window != nil,
+                                          PTTripManager.shared.tripHistory.contains(where: {
+                                              $0.id == report.id && $0.gpxFileName == gpxFileName
+                                          }),
+                                          let row = owner.detailCollection.getAllRows(in: 0).first(where: { $0.diffId == report.id })
+                                    else { return }
+                                    owner.detailCollection.reloadRows([row], in: 0)
                                 }
                             }
                         }
@@ -117,6 +147,8 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             cell.mapImageTapAction = { [weak owner, report] in
                 guard let owner else { return }
                 Task { @MainActor in
+                    guard owner.viewIfLoaded?.window != nil,
+                          PTTripManager.shared.tripHistory.contains(where: { $0.id == report.id }) else { return }
                     owner.presentReplay(for: report)
                 }
             }
@@ -125,13 +157,11 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         // EN: Open the stable report snapshot when the summary card is selected.
         // ES: Abre la instantánea estable del informe al seleccionar la tarjeta de resumen.
         // 中文：选中摘要卡片时打开稳定的行程报告快照。
-        view.collectionDidSelect = { [weak self] _, _, indexPath in
-            guard let self,
-                  PTTripManager.shared.tripHistory.indices.contains(indexPath.row) else {
-                return
-            }
+        view.collectionDidSelect = { [weak self] _, section, indexPath in
+            guard let self, let rows = section.rows, rows.indices.contains(indexPath.row),
+                  let box = rows[indexPath.row].dataModel as? PTTripHistoryRowBox else { return }
             let reports = PTTripManager.shared.tripHistory
-            let report = reports[indexPath.row]
+            guard let report = reports.first(where: { $0.id == box.report.id && $0.vehicleID == box.report.vehicleID }) else { return }
             let analysis = PTRideAnalysisViewController(report: report, comparisonPool: reports)
             self.navigationController?.pushViewController(analysis, animated: true)
         }
@@ -179,11 +209,12 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
 
     func listSet(finishTask:PTCollectionCallback? = nil) {
         var sections = [PTSection]()
+        contentRevision &+= 1
         let rowsTrip = PTTripManager.shared.tripHistory.map { value in
-            let row = PTRows(ID:PTTripDataCell.ID)
-            return row
+            PTRows(ID: PTTripDataCell.ID, diffId: value.id,
+                   diffHash: contentRevision, dataModel: PTTripHistoryRowBox(value))
         }
-        let sectionTrip = PTSection(rows: rowsTrip)
+        let sectionTrip = PTSection(identifier: "trip.history", rows: rowsTrip)
         sections.append(sectionTrip)
         detailCollection.showCollectionDetail(collectionData: sections,finishTask: finishTask)
     }
@@ -191,27 +222,20 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
     // EN: Confirm deletion by stable report ID so equal timestamps and reused index paths cannot remove the wrong ride.
     // ES: Confirma el borrado mediante el ID estable para que fechas iguales y celdas reutilizadas no eliminen otra ruta.
     // 中文：使用稳定报告 ID 确认删除，避免相同时间戳或复用索引误删其他骑行记录。
-    private func requestDeleteTrip(at indexPath: IndexPath) {
-        guard PTTripManager.shared.tripHistory.indices.contains(indexPath.row) else { return }
-        let reportID = PTTripManager.shared.tripHistory[indexPath.row].id
+    private func requestDeleteTrip(reportID: String) {
+        guard let selected = PTTripManager.shared.tripHistory.first(where: { $0.id == reportID }) else { return }
+        let vehicleID = selected.vehicleID
         UIAlertController.base_alertVC(
             title: PTDashboardConfig.languageFunc(text: "Delete") + "?",
             okBtns: [PTDashboardConfig.languageFunc(text: "button_confirm")],
             cancelBtn: PTDashboardConfig.languageFunc(text: "button_cancel"),
             moreBtn: { [weak self] _, _ in
                 guard let self,
-                      let currentIndex = PTTripManager.shared.tripHistory.firstIndex(where: { $0.id == reportID }) else {
-                    return
-                }
-                let currentIndexPath = IndexPath(row: currentIndex, section: indexPath.section)
-                let row = self.detailCollection.getRow(at: currentIndexPath)
-                guard let report = PTTripManager.shared.tripHistory.first(where: { $0.id == reportID }) else {
-                    return
-                }
+                      let report = PTTripManager.shared.tripHistory.first(where: {
+                          $0.id == reportID && $0.vehicleID == vehicleID
+                      }) else { return }
                 PTTripManager.shared.deleteTrip(report)
-                if let row {
-                    self.detailCollection.deleteRows([row], from: currentIndexPath.section)
-                }
+                self.listSet()
             }
         )
     }

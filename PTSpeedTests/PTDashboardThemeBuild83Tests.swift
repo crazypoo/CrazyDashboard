@@ -104,4 +104,40 @@ final class PTDashboardThemeBuild83Tests: XCTestCase {
         XCTAssertGreaterThan(palette?.dominant.red ?? 0, palette?.dominant.blue ?? 1)
         XCTAssertGreaterThan(palette?.dominant.red ?? 0, palette?.dominant.green ?? 1)
     }
+
+    func testDuplicateArtworkDoesNotCancelPendingExtraction() async {
+        let engine = PTDashboardThemeEngine()
+        let previous = PTMotoUserDefaultStruct.PTDashboardArtworkThemeEnabled
+        defer { engine.setEnabled(previous) }
+        engine.setEnabled(true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 80)).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 100, height: 80))
+        }
+        engine.updateArtwork(image, trackIdentifier: "same")
+        engine.updateArtwork(image, trackIdentifier: "same")
+        await engine.waitForPendingArtwork()
+        XCTAssertEqual(engine.tokens.source, .artwork)
+        engine.setEnabled(false)
+        await engine.waitForPendingArtwork()
+        XCTAssertEqual(engine.tokens, .fallback)
+    }
+
+    func testArtworkSwitchThenDisableCannotPublishOldPalette() async {
+        let engine = PTDashboardThemeEngine()
+        let previous = PTMotoUserDefaultStruct.PTDashboardArtworkThemeEnabled
+        defer { engine.setEnabled(previous) }
+        engine.setEnabled(true)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 20, height: 20)).image { context in
+            UIColor.green.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 20, height: 20))
+        }
+        engine.updateArtwork(image, trackIdentifier: "A")
+        engine.updateArtwork(image, trackIdentifier: "B")
+        engine.updateArtwork(image, trackIdentifier: "A")
+        engine.setEnabled(false)
+        await engine.waitForPendingArtwork()
+        XCTAssertEqual(engine.tokens, .fallback)
+    }
+
 }

@@ -677,7 +677,8 @@ public class PTTripManager: NSObject {
                 )
 
                 await MainActor.run { [weak self] in
-                    guard let self else { return }
+                    guard let self, self.historyWriteRevision == revision,
+                          !result.didSkipStaleWrite else { return }
                     if let cloudErrorDescription = result.cloudErrorDescription {
                         self.lastPersistenceError = cloudErrorDescription
                         PTNSLogConsole("⚠️ [行程记录] 本地已保存，但 iCloud 同步失败: \(cloudErrorDescription)")
@@ -688,7 +689,8 @@ public class PTTripManager: NSObject {
                 }
             } catch {
                 await MainActor.run { [weak self] in
-                    self?.lastPersistenceError = error.localizedDescription
+                    guard let self, self.historyWriteRevision == revision else { return }
+                    self.lastPersistenceError = error.localizedDescription
                     PTNSLogConsole("❌ [行程记录] 数据编码或本地保存失败: \(error.localizedDescription)")
                 }
             }

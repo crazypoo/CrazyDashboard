@@ -1,0 +1,449 @@
+{
+  "baseline": "fa1eeda54ffbb5748cc1b9eb20817e6591b5d219",
+  "protected": [
+    {
+      "path": "Global/BLE/PTBLEConnectViewController.swift",
+      "sha": "9ab4b78bfae5de4215fc0d67ceb8240fc881beee"
+    },
+    {
+      "path": "Global/BLE/PTBluetoothManager.swift",
+      "sha": "73c405b9cb49512b9b6b25f366b6fdf8bcc2d71f"
+    },
+    {
+      "path": "Global/BLE/PTBluetoothManagerModels.swift",
+      "sha": "68a9a4fee8b8018acaf225247028762b7023b595"
+    },
+    {
+      "path": "Global/BLE/PTBluetoothServerManager+Commands.swift",
+      "sha": "f43f1e244d0c758561734fabf6bfdad885f8298e"
+    },
+    {
+      "path": "Global/BLE/PTBluetoothServerManager+Delegates.swift",
+      "sha": "74d38324fbbe52525616236653e66fb57bc207e4"
+    },
+    {
+      "path": "Global/BLE/PTBluetoothServerManager+Developer.swift",
+      "sha": "8ed168398eb944353b7fa6dff0dd83f820bcd2a9"
+    },
+    {
+      "path": "Global/BLE/PTBluetoothServerManager+Diagnostics.swift",
+      "sha": "cfc2ac29ebaea780e81c687e2eaf3a1a7939298a"
+    },
+    {
+      "path": "Global/BLE/PTBluetoothServerManager+Mock.swift",
+      "sha": "67f0b6e9d927e9693b31bb9a92e49955858118b0"
+    },
+    {
+      "path": "Global/BLE/PTBluetoothServerManager+Transport.swift",
+      "sha": "a3217ca34429530d905f2edb6836e99887c8a615"
+    },
+    {
+      "path": "Global/BLE/PTDashboardANCSProvider.swift",
+      "sha": "4c8cbfd63b1a90f15b188f65a4beb5ae007683aa"
+    },
+    {
+      "path": "Global/BLE/PTMotoTelemetryManager.swift",
+      "sha": "e3f959b20268d5c34ebe878f8444b927de40a0e2"
+    },
+    {
+      "path": "Global/BLE/PTXP400ANCSCoordinator.swift",
+      "sha": "ab6b3939b62f8fca7b0e96fdc05b8e2467bc79c9"
+    },
+    {
+      "path": "Global/BLE/PTXP400Authenticator.swift",
+      "sha": "fe7f31f20c763389dab2f331417c4c81e23b0a7d"
+    },
+    {
+      "path": "Global/BLE/PTXP400BLEInboundReassembler.swift",
+      "sha": "f088cadf80b83b9f3364f0f78d207505b3cf1a69"
+    },
+    {
+      "path": "Global/BLE/PTXP400BLELifecycle.swift",
+      "sha": "b1241d30a94a89b7d87c389ea6d2f356638f40a9"
+    },
+    {
+      "path": "Global/BLE/PTXP400BLEPhaseWatchdog.swift",
+      "sha": "b5035476509770159cdc2928c41ab962d38755ae"
+    },
+    {
+      "path": "Global/BLE/PTXP400BLEProtocolContract.swift",
+      "sha": "5ad2d03f289e45af70339d6f194c3495de13128e"
+    },
+    {
+      "path": "Global/BLE/PTXP400BLEReliability.swift",
+      "sha": "d370eac87cdef6aa79efef59a80fa87d05b46117"
+    },
+    {
+      "path": "Global/BLE/PTXP400BLESession.swift",
+      "sha": "80775196333fbf3a823a9e5b04a23a9684e494f2"
+    },
+    {
+      "path": "Global/BLE/PTXP400BLEState.swift",
+      "sha": "a466b7a8cdabeb532a452949d8fbc01990455905"
+    },
+    {
+      "path": "Global/BLE/PTXP400NavigationScheduler.swift",
+      "sha": "b8f51a879afb42cf024567acb0c8f195924613aa"
+    },
+    {
+      "path": "Global/BLE/PTXP400SemanticEvidence.swift",
+      "sha": "73f1aba7b10be647961902641537ca275b511638"
+    },
+    {
+      "path": "Global/BLE/PTXP400TIOCreditController.swift",
+      "sha": "d0c1875773d3317d9761a2540f31815685ae2ddb"
+    },
+    {
+      "path": "Global/BLE/PTXP400TIOSendQueue.swift",
+      "sha": "4e7e559730d9e418c23d7aa35f77d8808c1bbb5e"
+    },
+    {
+      "path": "Global/BLE/PTXP400TelemetryDecoder.swift",
+      "sha": "4bb42aac1b978bb0f0e5d9812e0b840a2a53c8fa"
+    },
+    {
+      "path": "Global/Dev/PTDeveloperSafetyGate.swift",
+      "sha": "49c940b9a1e6359fa201d452e0c310f736081f45"
+    },
+    {
+      "path": "Global/Dev/PTFirmwareUpgradeStateMachine.swift",
+      "sha": "0f187626ed9244e957e5d7e60694fbebc6b8df58"
+    },
+    {
+      "path": "Global/Dev/ProtocolResearch/PTProtocolEvidenceDatabase.swift",
+      "sha": "5536603ae3ee730f6ff801afcdbd7df84e4d04a4"
+    },
+    {
+      "path": "Global/Dev/ProtocolResearch/PTProtocolEvidenceMigration.swift",
+      "sha": "482e765ec36435a3afad13a3e706765df4aadbed"
+    },
+    {
+      "path": "Global/Dev/ProtocolResearch/PTProtocolEvidenceRetention.swift",
+      "sha": "1f5556efd653748ccfda61ee15d50189878f1c1f"
+    },
+    {
+      "path": "Global/Dev/ProtocolResearch/PTProtocolResearchAnalyzer.swift",
+      "sha": "7f2b60c7a5405b07dbf2863536337bfeaefee821"
+    },
+    {
+      "path": "Global/Dev/ProtocolResearch/PTProtocolResearchModels.swift",
+      "sha": "2e61b57fddf97456d31b87d9cb6448e6f683eca1"
+    },
+    {
+      "path": "Global/Dev/ProtocolResearch/PTProtocolResearchReplay.swift",
+      "sha": "ef6d2a123d078a184bcf28660384c385cfb50529"
+    },
+    {
+      "path": "Global/Dev/ProtocolResearch/PTProtocolResearchStore.swift",
+      "sha": "290f2f62ee60bf4806f8f56d756d339d2569ba4a"
+    },
+    {
+      "path": "Global/Dev/ProtocolResearch/PTVehicleIdentityModels.swift",
+      "sha": "5e7489a3f2ae9c7b99a875b6b1883242125a587e"
+    },
+    {
+      "path": "Global/Dev/ProtocolResearch/PTVehicleIdentityResolverBuild64.swift",
+      "sha": "6d67af950520ae0cef9237a68b95e361f08e24f8"
+    },
+    {
+      "path": "Global/Dev/ProtocolResearch/PTVehicleIdentityStore.swift",
+      "sha": "a49fbd56fc697026d9aaa7daaac81a42914f4a93"
+    },
+    {
+      "path": "Global/Dev/ProtocolResearch/PTXP400ReadOnlyDIDCatalog.swift",
+      "sha": "13d9ebc8a3de5f0c2f9852105730921f2729b3ca"
+    },
+    {
+      "path": "Global/Global/PTUnifiedVehicleTelemetry.swift",
+      "sha": "0a018fbe313a110c34ddc3fbc0d497470ab7f777"
+    },
+    {
+      "path": "Global/Global/PTVehicleConnectivityCoordinator.swift",
+      "sha": "e490c7b5c3c908f66b67511a8c0d3e30ba163bc7"
+    },
+    {
+      "path": "Global/Global/PTVehicleSpeedResolver.swift",
+      "sha": "c9f2cd221f368f0d08cfaa7f36a7982ca0854277"
+    },
+    {
+      "path": "Global/Global/PTVehicleTelemetryBridge.swift",
+      "sha": "a7f49f08edc2ff081674091995c87b6b0384b1a4"
+    },
+    {
+      "path": "Global/Log/PTBLELogger.swift",
+      "sha": "d63441f18c444e100c9b0545511b9260044a4716"
+    },
+    {
+      "path": "Global/Log/PTProtocolDiscoveryRecorder.swift",
+      "sha": "d204597b3c50d0b80fe80e4f706b32e30971f0fb"
+    },
+    {
+      "path": "Global/OBD/AdapterMaintenance/YMOBD/PTJieliSDKBridge.swift",
+      "sha": "5b86dd8d91e763eeada6444154bc6f5d44112b25"
+    },
+    {
+      "path": "Global/OBD/AdapterMaintenance/YMOBD/PTYMOBDAdapterModeCoordinator.swift",
+      "sha": "6b4954915edea3beb7ebbc0d08db724eda499f06"
+    },
+    {
+      "path": "Global/OBD/Coordination/PTOBDBusCoordinator.swift",
+      "sha": "eede50d1a73523b305570318bc783ed1d3269a08"
+    },
+    {
+      "path": "Global/OBD/Coordination/PTOBDCommandClassifierV2.swift",
+      "sha": "5e08ed5cf302fd0d09b3e8906e9d4660a04f7410"
+    },
+    {
+      "path": "Global/OBD/Coordination/PTOBDCompatibilityFacade.swift",
+      "sha": "1a90e0ea3c58fb8db5a7aa4387792a556902e49e"
+    },
+    {
+      "path": "Global/OBD/Coordination/PTOBDSessionTrace.swift",
+      "sha": "dc2c864437abdce03e7b53484358dab508584c0b"
+    },
+    {
+      "path": "Global/OBD/ELM327/PTBuild69OBDProtocolLayers.swift",
+      "sha": "b352a0b9072847ff113f829d6752c413465756e1"
+    },
+    {
+      "path": "Global/OBD/ELM327/PTELM327Capabilities.swift",
+      "sha": "122673c2f071b4a97213a373f1681bb6177aa5e0"
+    },
+    {
+      "path": "Global/OBD/ELM327/PTELM327CommandQueue.swift",
+      "sha": "891811cc2526c34d3448b9065a767d8d61eed945"
+    },
+    {
+      "path": "Global/OBD/ELM327/PTELM327Monitor.swift",
+      "sha": "f19cca55e081e5bd6b391876dc672a21643773b4"
+    },
+    {
+      "path": "Global/OBD/ELM327/PTELM327Parser.swift",
+      "sha": "68e0a5cd015ec6dcc8656d0216cd060cc19f168a"
+    },
+    {
+      "path": "Global/OBD/ELM327/PTELM327Session.swift",
+      "sha": "3d59370c4c0265aaf75d99c916ecb72bdcdc2491"
+    },
+    {
+      "path": "Global/OBD/ELM327/PTELM327State.swift",
+      "sha": "4867058619b44ad79bfa3c701aa610643c6c28ff"
+    },
+    {
+      "path": "Global/OBD/Function/PTBuild68OBDDeepDiagnostics.swift",
+      "sha": "dd52cf201da086ff24106c0f4a0fb14688a02092"
+    },
+    {
+      "path": "Global/OBD/Function/PTCANRecorder.swift",
+      "sha": "ea70d805d644ac55862f9f5bebb7e45fb036335e"
+    },
+    {
+      "path": "Global/OBD/Function/PTDashboardHacker.swift",
+      "sha": "760d03527e68c1c2c6bdffde75c6694e57c948b0"
+    },
+    {
+      "path": "Global/OBD/Function/PTHiddenOBDConnector.swift",
+      "sha": "7a15474065e680b952a2c8fc0f4b9609f6d3b55b"
+    },
+    {
+      "path": "Global/OBD/Function/PTOBDBusLease.swift",
+      "sha": "2a34e27e7582e7f8a174c85d3818543bd8dd049a"
+    },
+    {
+      "path": "Global/OBD/Function/PTOBDCommand.swift",
+      "sha": "97dd4fc5908d5582de408589b1b6417539c43684"
+    },
+    {
+      "path": "Global/OBD/Function/PTOBDCommandClassifier.swift",
+      "sha": "81ca98579354b518dcb2dcee4cd193e0746b7131"
+    },
+    {
+      "path": "Global/OBD/Function/PTOBDCommandSerialGate.swift",
+      "sha": "0add97cbd66daa80a9cc136fb759dc664ae8acf8"
+    },
+    {
+      "path": "Global/OBD/Function/PTOBDCompatibilityGateway.swift",
+      "sha": "2449e3c00005f8e6ed0fd934d726aed1deaa1905"
+    },
+    {
+      "path": "Global/OBD/Function/PTOBDiagnosticAddress.swift",
+      "sha": "791265dd62a233dd1bed8e183687fa27d963fac9"
+    },
+    {
+      "path": "Global/OBD/Function/PTUDSDiagnosticService.swift",
+      "sha": "8c7a32c530bac3f5a68afaf9011adede15f57053"
+    },
+    {
+      "path": "Global/OBD/Function/PTXP400InstructionCatalog.swift",
+      "sha": "b57ccdc82afdaf8c73f786a66c546306a72ded6c"
+    },
+    {
+      "path": "Global/OBD/Function/PTXP400InstructionEvidenceStore.swift",
+      "sha": "6c877b3a521cc90c285d5c49de334327d0ca9ffe"
+    },
+    {
+      "path": "Global/OBD/OTA/PTJieliBLETransport.swift",
+      "sha": "1df433a4058872e216951f1265aa5cb7ec8c51c1"
+    },
+    {
+      "path": "Global/OBD/OTA/PTJieliOTAEngine.swift",
+      "sha": "a849822aa3f843f39d190b366337ae0b6a6b6e74"
+    },
+    {
+      "path": "Global/OBD/OTA/PTJieliOTAManager.swift",
+      "sha": "379dee89a7229360763c68f0a4b4cd547e627a16"
+    },
+    {
+      "path": "Global/OBD/OTA/PTOTAAnalyticsLogger.swift",
+      "sha": "3c3b8dc12769ec9c79897a702a2371842609941e"
+    },
+    {
+      "path": "Global/OBD/OTA/PTOTAProductConfiguration.swift",
+      "sha": "dab8db48af32f54685c1344ee3b0e6b38020e35e"
+    },
+    {
+      "path": "Global/OBD/OTA/PTOTAResumeStore.swift",
+      "sha": "9358683595e2c7635257a49f368adb04795fbf98"
+    },
+    {
+      "path": "Global/OBD/OTA/PTOTAState.swift",
+      "sha": "939bc97a50a2bc4034fadae79f59edab5dfd4d75"
+    },
+    {
+      "path": "Global/OBD/OTA/PTOTAUpgradeViewController.swift",
+      "sha": "50943b582dae417f4baebe3cbe1880abf95fc2f1"
+    },
+    {
+      "path": "Global/OBD/OTA/PTOTAVersionVerifier.swift",
+      "sha": "4f87cb01a6cbaa7118080c8a6d3bc9373d9a7a7a"
+    },
+    {
+      "path": "Global/OBD/Transport/PTBLEOBDTransport.swift",
+      "sha": "b6fe43747bc6d83b1a33438e16d0b15242e55ff5"
+    },
+    {
+      "path": "Global/OBD/Transport/PTOBDMockTransport.swift",
+      "sha": "9b915a914cf7aa15ed31036c30b5a04a7dee2722"
+    },
+    {
+      "path": "Global/OBD/Transport/PTOBDTransport.swift",
+      "sha": "ea689730f6830c6ca813d5bcb48d1feec0eaa71f"
+    },
+    {
+      "path": "Global/OBD/Transport/PTWiFiOBDTransport.swift",
+      "sha": "b2e1a5b2cdef66813fee942eb5bbcf2f576e9001"
+    },
+    {
+      "path": "Global/OBD/VendorExtension/PTELM327VendorExtension.swift",
+      "sha": "2e1a27c176d30eac79b15fdc7e2162aa90a6a275"
+    },
+    {
+      "path": "Global/OBD/VendorExtension/YMOBD/PTYMOBDCapabilities.swift",
+      "sha": "d6932bddb3cd1ef504d18440b9e97aec2d709e5d"
+    },
+    {
+      "path": "Global/OBD/VendorExtension/YMOBD/PTYMOBDVendorExtension.swift",
+      "sha": "69ea2e97d7cf41a4cf5687f050ae220c6f7a0461"
+    },
+    {
+      "path": "Global/OBD/View/PTOBDDataView.swift",
+      "sha": "b43c3685c1fc490127fa265651cde17d7df930b1"
+    },
+    {
+      "path": "Global/OBD/ViewController/PTCANLabViewController.swift",
+      "sha": "e3a0f5d4902529acb38375e9ac290b21ace5686d"
+    },
+    {
+      "path": "Global/OBD/ViewController/PTDiagnosticCenterViewController.swift",
+      "sha": "14032869f41b78080c1c687aa703fc87515567a3"
+    },
+    {
+      "path": "Global/OBD/ViewController/PTOBDDataViewControllerCollection.swift",
+      "sha": "028f60c670441a14c3fa4fb624362291cfd29250"
+    },
+    {
+      "path": "Global/OBD/YMOBD/PTOBDPollingProfile.swift",
+      "sha": "58a5dc9d1712ee20dcd86a01aa2fc5c07c1ded90"
+    },
+    {
+      "path": "Global/OBD/YMOBD/PTYMOBDAuthenticator.swift",
+      "sha": "7ef2c46c6a4b803da2919d8281f0365ff9b3699f"
+    },
+    {
+      "path": "Global/OBD/YMOBD/PTYMOBDDeviceClassifier.swift",
+      "sha": "dba6d68953cba7f74182f440d0445aaea8750717"
+    },
+    {
+      "path": "Global/OBD/YMOBD/PTYMOBDFirmwareAPI.swift",
+      "sha": "7cd4bac3dbf14c31be19d19b5999c175a9d71e9d"
+    },
+    {
+      "path": "Global/OBD/YMOBD/PTYMOBDFirmwareCrypto.swift",
+      "sha": "a0793e58b88e37e365c3e6e77ad2253d5f75321b"
+    },
+    {
+      "path": "Global/OBD/YMOBD/PTYMOBDFirmwareDownloader.swift",
+      "sha": "f1821f0b1a4364b39e35c42381bc27ae99cbb49f"
+    },
+    {
+      "path": "Global/OBD/YMOBD/PTYMOBDFirmwareInfo.swift",
+      "sha": "8e9119ffa326e6b7d2275acb8c6942d615d72051"
+    },
+    {
+      "path": "Global/OBD/YMOBD/PTYMOBDFirmwareService.swift",
+      "sha": "65d1e32c97eb8e1523d0d2e4e69f23af4c9f831a"
+    },
+    {
+      "path": "Global/OBD/YMOBD/PTYMOBDInitializer.swift",
+      "sha": "263fdcf7117b5dab51854d6242028a5b7867cec9"
+    },
+    {
+      "path": "Global/OBD/YMOBD/PTYMOBDVersionParser.swift",
+      "sha": "e2e2b51b40a5345032afd3a24dd2a25bb9dc3903"
+    },
+    {
+      "path": "Global/PTScooterAuth.swift",
+      "sha": "fd9c93f3f797872d96baa5f21500f99cffc25676"
+    },
+    {
+      "path": "PTSpeedTests/PTJieliOTAP3Tests.swift",
+      "sha": "8ae1531a10b7b4054f01fc112d1a6013f3f556b2"
+    },
+    {
+      "path": "PTSpeedTests/PTOBDArchitectureV2Tests.swift",
+      "sha": "f25c33b6a6dc25b328438d3dca815518802515e1"
+    },
+    {
+      "path": "PTSpeedTests/PTXP400BLEP0Fixtures.swift",
+      "sha": "81c0fab0516d61bc751b60de63ef9a78d2ed21e3"
+    },
+    {
+      "path": "PTSpeedTests/PTXP400BLEP0Tests.swift",
+      "sha": "eb717dd5dc6a9f7c2bea201b6e2f3c43181511b5"
+    },
+    {
+      "path": "PTSpeedTests/PTXP400P1Tests.swift",
+      "sha": "0830e3f2a755e5f438451313fff6e230e6adfec0"
+    },
+    {
+      "path": "PTSpeedTests/PTXP400P2Tests.swift",
+      "sha": "acd893180b0b8bee45965c0ba5e660ac6ea3c0bf"
+    },
+    {
+      "path": "PTSpeedTests/PTXP400P3Tests.swift",
+      "sha": "024f7c8a9d24f8be37339a98cd6ccad741b21b47"
+    },
+    {
+      "path": "PTSpeedTests/PTYMOBDFirmwareP2Tests.swift",
+      "sha": "2511c99745ac60d9191c57115f1f64dbe305f15d"
+    },
+    {
+      "path": "PTSpeedTests/ReplayFixtures/PTReplayFixtureCatalog.swift",
+      "sha": "4a1a87862c04e6ba2b484e1e010537a7d016a8db"
+    },
+    {
+      "path": "PTSpeedTests/ReplayFixtures/README.md",
+      "sha": "a8febe8fab228d5d34bd46af84d5073288795511"
+    }
+  ]
+}

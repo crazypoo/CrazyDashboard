@@ -9,6 +9,7 @@
 
 import Foundation
 import UIKit
+import CryptoKit
 
 @MainActor
 public final class PTDashboardThemeCache {
@@ -54,10 +55,14 @@ public final class PTDashboardThemeEngine {
     private var currentArtworkKey = ""
     private var lastArtworkData: Data?
     private var extractionTask: Task<Void, Never>?
+    private var extractionGeneration: UInt64 = 0
+    private var extractionAttempts = 0
+    private weak var lastArtworkImage: UIImage?
+    private var lastTrackIdentifier: String?
     private var contextObserver: NSObjectProtocol?
     private var clientCount = 0
 
-    private init() {}
+    internal init() {}
 
     // EN: Dashboard and Twin pages share one observer so theme changes never duplicate work.
     // ES: El tablero y Twin comparten un observador para no duplicar trabajo al cambiar el tema.
@@ -94,8 +99,8 @@ public final class PTDashboardThemeEngine {
 
     public func setEnabled(_ enabled: Bool) {
         PTMotoUserDefaultStruct.PTDashboardArtworkThemeEnabled = enabled
-        extractionTask?.cancel()
-        extractionTask = nil
+        invalidateExtraction()
+        extractionAttempts = 0
         guard enabled else {
             currentPalette = nil
             publish()
@@ -107,30 +112,42 @@ public final class PTDashboardThemeEngine {
             publish()
             return
         }
-        beginExtraction(data: lastArtworkData, key: currentArtworkKey)
+        if let cached = cache.palette(for: currentArtworkKey) {
+            currentPalette = cached
+            publish()
+        } else {
+            beginExtraction(data: lastArtworkData, key: currentArtworkKey)
+        }
     }
 
     // EN: A missing or permission-limited artwork is a normal fallback, not an error state.
     // ES: Una portada ausente o limitada por permisos es un fallback normal, no un error.
     // 中文：封面缺失或权限受限属于正常回退，不当作错误状态。
     public func updateArtwork(_ image: UIImage?, trackIdentifier: String) {
-        extractionTask?.cancel()
-        extractionTask = nil
-        let imageData = image?.pngData()
+        // The same immutable UIImage instance needs neither another encode nor cancellation.
+        if lastArtworkImage === image, lastTrackIdentifier == trackIdentifier {
+            retryCurrentArtworkIfNeeded()
+            return
+        }
+        lastArtworkImage = image
+        lastTrackIdentifier = trackIdentifier
+        let imageData = image.flatMap(Self.paletteData)
         let artworkKey = imageData.map {
-            "\(trackIdentifier)|\($0.count)|\($0.hashValue)"
-        } ?? trackIdentifier
-        // EN: Ignore duplicate artwork notifications so the dashboard does not re-enter its transition state.
-        // ES: Ignora las notificaciones duplicadas de portada para que el tablero no reinicie su transición.
-        // 中文：忽略重复的封面通知，避免 Dashboard 反复进入过渡状态。
-        guard currentArtworkKey != artworkKey else { return }
+            "\(trackIdentifier)|\(SHA256.hash(data: $0))"
+        } ?? "\(trackIdentifier)|no-artwork"
+        guard currentArtworkKey != artworkKey else {
+            retryCurrentArtworkIfNeeded()
+            return
+        }
+        invalidateExtraction()
+        extractionAttempts = 0
         currentArtworkKey = artworkKey
         lastArtworkData = imageData
+        currentPalette = nil
 
         guard PTMotoUserDefaultStruct.PTDashboardArtworkThemeEnabled,
               let data = lastArtworkData,
               !trackIdentifier.isEmpty else {
-            currentPalette = nil
             publish()
             return
         }
@@ -140,7 +157,39 @@ public final class PTDashboardThemeEngine {
             publish()
             return
         }
+        publish()
         beginExtraction(data: data, key: artworkKey)
+    }
+
+    // The extractor samples 24 pixels; a bounded 48-point input avoids encoding full-size artwork.
+    private static func paletteData(_ image: UIImage) -> Data? {
+        let size = image.size
+        guard size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
+        let ratio = min(1, 48 / max(size.width, size.height))
+        let target = CGSize(width: max(1, (size.width * ratio).rounded()), height: max(1, (size.height * ratio).rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: target, format: format).pngData { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+    }
+
+    private func retryCurrentArtworkIfNeeded() {
+        guard PTMotoUserDefaultStruct.PTDashboardArtworkThemeEnabled,
+              extractionTask == nil, currentPalette == nil,
+              extractionAttempts < 2, let data = lastArtworkData,
+              let track = lastTrackIdentifier, !track.isEmpty else { return }
+        beginExtraction(data: data, key: currentArtworkKey)
+    }
+
+    private func invalidateExtraction() {
+        extractionGeneration &+= 1
+        extractionTask?.cancel()
+        extractionTask = nil
+    }
+
+    internal func waitForPendingArtwork() async {
+        await extractionTask?.value
     }
 
     public func update(context: PTDashboardContext) {
@@ -150,14 +199,25 @@ public final class PTDashboardThemeEngine {
     }
 
     private func beginExtraction(data: Data, key: String) {
+        extractionAttempts += 1
+        extractionGeneration &+= 1
+        let generation = extractionGeneration
         let extractionKey = key
         extractionTask = Task { @MainActor [weak self] in
-            let palette = await Task.detached(priority: .utility) {
-                PTDashboardArtworkColorExtractor.extract(from: data)
-            }.value
+            let worker = Task.detached(priority: .utility) {
+                guard !Task.isCancelled else { return nil as PTArtworkColorPalette? }
+                return PTDashboardArtworkColorExtractor.extract(from: data)
+            }
+            let palette = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
 
             guard let self,
                   !Task.isCancelled,
+                  self.extractionGeneration == generation,
+                  PTMotoUserDefaultStruct.PTDashboardArtworkThemeEnabled,
                   self.currentArtworkKey == extractionKey else {
                 return
             }

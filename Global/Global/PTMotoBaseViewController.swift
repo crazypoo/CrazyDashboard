@@ -11,6 +11,7 @@ import PooTools
 class PTMotoBaseViewController: PTBaseViewController {
 
     var vcDidLoad:Bool = false
+    private var statusBarGeneration: UInt64 = 0
     
     open override func preferredNavigationBarStyle() -> PTNavigationBarStyle {
         return .solid(.clear)
@@ -27,13 +28,18 @@ class PTMotoBaseViewController: PTBaseViewController {
     
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        statusBarGeneration &+= 1
         self.changeStatusBar(type: .Dark)
         PTBluetoothServerManager.shared.removeDelegate(self)
     }
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        PTGCDManager.shared.delayOnMain(time: 0.35) {
+        statusBarGeneration &+= 1
+        let generation = statusBarGeneration
+        PTGCDManager.shared.delayOnMain(time: 0.35) { [weak self] in
+            guard let self, self.statusBarGeneration == generation,
+                  self.viewIfLoaded?.window != nil else { return }
             self.changeStatusBar(type: .Dark)
         }
     }
