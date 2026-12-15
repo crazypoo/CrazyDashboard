@@ -86,11 +86,9 @@ class SceneDelegate: PTWindowSceneDelegate {
             }
         }
         
-        // Feedback CloudKit + APNs bootstrap. This is idempotent and never
-        // requests visible notification permission at launch.
-        Task { @MainActor in
-            await PTFeedbackBootstrap.configureFromInfoPlist()
-        }
+        // Preserve app-level CloudKit/APNs reconciliation, once per process;
+        // never request visible notification permission at launch.
+        PTFeedbackBootstrap.start()
     }
 
     // The ordinary decoration belongs to the scene that created it. No
