@@ -15,6 +15,10 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
 
     private var draft = PTFeedbackDraft()
     private var isSubmitting = false
+    private var didSubmit = false
+    private var pendingSuccessMessage: String?
+    private var acceptsAttachmentResults = true
+    private var draftSaveTask: Task<Void, Never>?
     private var attachmentDrafts: [PTFeedbackAttachmentDraft] = []
     private var attachmentTask: Task<Void, Never>?
     private var attachmentGeneration: UInt64 = 0
@@ -163,9 +167,21 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         }
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        acceptsAttachmentResults = true
+        refreshAttachmentUI()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        showPendingSuccessIfPossible()
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            acceptsAttachmentResults = false
             draftLoadTask?.cancel()
             attachmentTask?.cancel()
             attachmentGeneration &+= 1
@@ -174,10 +190,16 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         }
         // A presentation transition (including PHPicker) must not replace
         // an existing draft with untouched UI before its initial read completes.
-        guard !isSubmitting, didResolveInitialDraft || hasEditedDraft else { return }
+        guard !isSubmitting, !didSubmit, didResolveInitialDraft || hasEditedDraft else { return }
         updateDraftFromUI()
         let snapshot = draft
-        Task { await PTFeedbackDraftStore.shared.save(snapshot) }
+        let previous = draftSaveTask
+        // Serialize this compose owner's saves so a prior disappearance cannot
+        // restore a draft after a subsequent successful submission clears it.
+        draftSaveTask = Task {
+            await previous?.value
+            await PTFeedbackDraftStore.shared.save(snapshot)
+        }
     }
 
     private func setupUI() {
@@ -352,8 +374,9 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     }
 
     private func refreshAttachmentUI() {
-        attachmentButton.isEnabled = !isSubmitting && !isLoadingAttachments
-        submitButton.isEnabled = !isSubmitting && !isLoadingAttachments
+        contentView.isUserInteractionEnabled = !isSubmitting && !didSubmit
+        attachmentButton.isEnabled = !isSubmitting && !didSubmit && !isLoadingAttachments
+        submitButton.isEnabled = !isSubmitting && !didSubmit && !isLoadingAttachments
         let count = attachmentDrafts.count
         let buttonTitle = count == 0
             ? PTFeedbackPresentation.text("feedback_add_screenshot", fallback: "添加截图（可选）")
@@ -371,7 +394,8 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     }
 
     private func presentScreenshotPicker() {
-        guard !isSubmitting, !isLoadingAttachments else { return }
+        guard !isSubmitting, !didSubmit, !isLoadingAttachments, acceptsAttachmentResults,
+              presentedViewController == nil else { return }
         var configuration = PHPickerConfiguration(photoLibrary: .shared())
         configuration.filter = .images
         configuration.selectionLimit = 3
@@ -381,7 +405,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     }
 
     private func submit() {
-        guard !isSubmitting, !isLoadingAttachments else { return }
+        guard !isSubmitting, !didSubmit, !isLoadingAttachments else { return }
         draftLoadTask?.cancel()
         updateDraftFromUI()
 
@@ -423,6 +447,9 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
                     )
                 }
 
+                didSubmit = true
+                await draftSaveTask?.value
+                draftSaveTask = nil
                 await PTFeedbackDraftStore.shared.clear()
                 attachmentDrafts.removeAll()
 
@@ -438,11 +465,8 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
                         fallback: "反馈已安全保存在本地队列，网络或 iCloud 恢复后会重试。"
                     )
 
-                showResult(
-                    title: PTFeedbackPresentation.text("feedback_submit_success", fallback: "已收到"),
-                    message: message,
-                    popAfterDismiss: true
-                )
+                pendingSuccessMessage = message
+                showPendingSuccessIfPossible()
             } catch {
                 showResult(
                     title: PTFeedbackPresentation.text("feedback_submit_failed", fallback: "提交失败"),
@@ -460,16 +484,33 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         }
     }
 
+    private var canPresentResult: Bool {
+        guard let window = viewIfLoaded?.window,
+              window.windowScene?.activationState == .foregroundActive,
+              presentedViewController == nil else { return false }
+        return navigationController?.topViewController === self || navigationController == nil
+    }
+
+    private func showPendingSuccessIfPossible() {
+        guard canPresentResult, let message = pendingSuccessMessage else { return }
+        pendingSuccessMessage = nil
+        showResult(
+            title: PTFeedbackPresentation.text("feedback_submit_success", fallback: "已收到"),
+            message: message,
+            popAfterDismiss: true
+        )
+    }
+
     private func showResult(title: String, message: String, popAfterDismiss: Bool) {
-        guard viewIfLoaded?.window != nil, presentedViewController == nil,
-              navigationController?.topViewController === self || navigationController == nil else { return }
+        guard canPresentResult else { return }
         let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(
             title: PTFeedbackPresentation.text("button_confirm", fallback: "确定"),
             style: .default
         ) { [weak self] _ in
-            guard popAfterDismiss else { return }
-            self?.navigationController?.popViewController(animated: true)
+            guard popAfterDismiss, let self, let navigationController = self.navigationController,
+                  navigationController.topViewController === self else { return }
+            navigationController.popViewController(animated: true)
         })
         present(alert, animated: true)
     }
@@ -482,7 +523,8 @@ extension PTFeedbackComposeViewController: PHPickerViewControllerDelegate {
     ) {
         Task { @MainActor [weak self] in
             picker.dismiss(animated: true)
-            guard let self, !self.isSubmitting, !results.isEmpty else { return }
+            guard let self, self.acceptsAttachmentResults, !self.isSubmitting, !self.didSubmit,
+                  !results.isEmpty else { return }
             self.attachmentTask?.cancel()
             self.attachmentGeneration &+= 1
             let generation = self.attachmentGeneration
