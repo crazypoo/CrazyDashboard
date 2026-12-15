@@ -18,6 +18,37 @@ public nonisolated protocol PTMusicLibraryServing: Sendable {
     func artists(limit: Int, offset: Int) async throws -> [Artist]
     func playlists(limit: Int, offset: Int) async throws -> [Playlist]
     func recentlyPlayedSongs(limit: Int) async throws -> [Song]
+    func searchLibrary(term: String, category: PTMusicBrowseCategory, limit: Int) async throws -> PTMusicBrowsePayload
+}
+
+public extension PTMusicLibraryServing {
+    // Existing injected providers may opt in to personal-library search independently.
+    nonisolated func searchLibrary(term: String, category: PTMusicBrowseCategory, limit: Int) async throws -> PTMusicBrowsePayload {
+        throw PTMusicUIError.serviceUnavailable
+    }
+}
+
+extension PTMusicLibraryService {
+    public func searchLibrary(term: String, category: PTMusicBrowseCategory, limit: Int) async throws -> PTMusicBrowsePayload {
+        switch category {
+        case .songs:
+            var request = MusicLibrarySearchRequest(term: term, types: [Song.self])
+            request.limit = limit
+            return .songs(Array(try await request.response().songs))
+        case .albums:
+            var request = MusicLibrarySearchRequest(term: term, types: [Album.self])
+            request.limit = limit
+            return .albums(Array(try await request.response().albums))
+        case .artists:
+            var request = MusicLibrarySearchRequest(term: term, types: [Artist.self])
+            request.limit = limit
+            return .artists(Array(try await request.response().artists))
+        case .playlists:
+            var request = MusicLibrarySearchRequest(term: term, types: [Playlist.self])
+            request.limit = limit
+            return .playlists(Array(try await request.response().playlists))
+        }
+    }
 }
 
 public nonisolated protocol PTMusicCatalogServing: Sendable {
@@ -165,6 +196,17 @@ public final class PTMusicBrowseStore: ObservableObject {
         begin(key: key, forceRefresh: false, debounce: 0.3)
     }
 
+    public func searchLibrary(term: String, category: PTMusicBrowseCategory) {
+        let keyword = term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else {
+            selectLibrary(source: .library, category: category)
+            return
+        }
+        let key = PTMusicQueryKey(surface: .library, source: .library,
+                                  category: category, keyword: keyword)
+        begin(key: key, forceRefresh: false, debounce: 0.3)
+    }
+
     public func retryCurrentQuery() {
         guard let key = currentQueryKey else { return }
         begin(key: key, forceRefresh: true, debounce: nil)
@@ -186,6 +228,7 @@ public final class PTMusicBrowseStore: ObservableObject {
             let key = currentQueryKey,
             key.surface == .library,
             key.source == .library,
+            key.keyword == nil,
             let pageState,
             pageState.hasMore,
             !pageState.isLoadingNextPage,
@@ -478,6 +521,9 @@ public final class PTMusicBrowseStore: ObservableObject {
             case .recentlyPlayed:
                 return .songs(try await libraryService.recentlyPlayedSongs(limit: limit))
             default:
+                if let keyword = key.keyword {
+                    return try await libraryService.searchLibrary(term: keyword, category: key.category, limit: limit)
+                }
                 switch key.category {
                 case .songs:
                     return .songs(try await libraryService.songs(limit: limit, offset: offset))
@@ -550,7 +596,7 @@ public final class PTMusicBrowseStore: ObservableObject {
             nextPayload = result
         }
 
-        let hasMore = result.count >= limit
+        let hasMore = key.surface == .library && key.source == .library && key.keyword == nil && result.count >= limit
         let nextPageState = PTMusicPageState(
             offset: offset + result.count,
             pageSize: limit,
@@ -642,7 +688,7 @@ public final class PTMusicBrowseStore: ObservableObject {
     }
 
     private func trimSearchCacheIfNeeded() {
-        let searchKeys = cacheAccessOrder.filter { $0.surface == .search }
+        let searchKeys = cacheAccessOrder.filter { $0.surface == .search || $0.keyword != nil }
         guard searchKeys.count > cachePolicy.searchCacheLimit else { return }
 
         let keysToRemove = searchKeys.dropLast(cachePolicy.searchCacheLimit)
