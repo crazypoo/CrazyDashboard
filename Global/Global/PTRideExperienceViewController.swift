@@ -43,11 +43,6 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
         exportButton.isEnabled = true
     }
 
-    deinit {
-        blackBoxReadTask?.cancel()
-        blackBoxExportTask?.cancel()
-    }
-
     private lazy var markBlackBoxButton: UIButton = {
         let button = UIButton(type: .system)
         button.setTitle(PTDashboardConfig.languageFunc(text: "ride_mark_event"), for: .normal)

@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import PToolsStorageCore
 
 public nonisolated struct PTNowPlayingTrackSnapshot: Codable, Equatable, Sendable {
     public let id: String

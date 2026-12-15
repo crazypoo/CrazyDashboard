@@ -265,8 +265,6 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     private var importTask: Task<Void, Never>?
     private var importGeneration: UInt64 = 0
 
-    deinit { importTask?.cancel() }
-
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         // Presenting the document picker or scanner is not leaving this owner.

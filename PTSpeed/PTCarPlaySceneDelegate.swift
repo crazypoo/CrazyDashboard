@@ -6,7 +6,7 @@
 //
 
 import UIKit
-import CarPlay
+internal import CarPlay
 import PooTools
 import SnapKit
 

@@ -122,11 +122,6 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         }
     }
 
-    deinit {
-        refreshTask?.cancel()
-        connectivityTask?.cancel()
-    }
-
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         beginRefresh()

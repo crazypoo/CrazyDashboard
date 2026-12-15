@@ -9,7 +9,7 @@ import UIKit
 import PooTools
 import SnapKit
 import CoreLocation
-import CarPlay
+internal import CarPlay
 
 public let PTCarPlayDidBecomeActiveNotification = NSNotification.Name("PTCarPlayDidBecomeActiveNotification")
 public let PTCarPlayDidEnterBackgroundNotification = NSNotification.Name("PTCarPlayDidEnterBackgroundNotification")

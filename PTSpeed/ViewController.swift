@@ -8,7 +8,7 @@
 import UIKit
 import SnapKit
 import PooTools
-import CarPlay
+internal import CarPlay
 import AMapNaviKit
 
 public let PTAppEnterBackgroundNotification = NSNotification.Name("PTAppEnterBackgroundNotification")

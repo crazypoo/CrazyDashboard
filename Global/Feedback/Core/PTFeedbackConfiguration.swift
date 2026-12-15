@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import PToolsStorageCore
 
 nonisolated public struct PTFeedbackConfiguration: Sendable, Equatable {
     public static let consentDefaultsKey = PTLocalAppFlags.feedbackSubmission.key.rawValue

@@ -14,7 +14,7 @@ import AMapNaviKit
 import AMapLocationKit
 import AMapSearchKit
 import CoreMotion
-import CarPlay
+internal import CarPlay
 import MultipeerConnectivity
 
 public let PTCarPlayStopNavNotification = NSNotification.Name("PTCarPlayStopNavNotification")

@@ -313,11 +313,6 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         snapshotReadTasks.values.forEach { $0.cancel() }
     }
 
-    deinit {
-        shareTask?.cancel()
-        snapshotReadTasks.values.forEach { $0.cancel() }
-    }
-
     private var canPresentHistoryShare: Bool {
         guard historyVisible, let window = viewIfLoaded?.window,
               window.windowScene?.activationState == .foregroundActive,

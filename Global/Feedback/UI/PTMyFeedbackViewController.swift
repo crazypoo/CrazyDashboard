@@ -110,8 +110,6 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
         loadingIndicator.accessibilityLabel = PTFeedbackPresentation.text("alert_loading", fallback: "Loading")
     }
 
-    deinit { refreshTask?.cancel() }
-
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard let navigationController,

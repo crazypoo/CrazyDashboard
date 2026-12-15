@@ -9,6 +9,7 @@ import UIKit
 import CoreLocation
 import PooTools
 import SnapKit
+internal import CarPlay
 
 @MainActor
 class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
