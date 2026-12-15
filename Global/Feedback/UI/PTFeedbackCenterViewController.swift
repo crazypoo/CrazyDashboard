@@ -31,7 +31,8 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         let view = UILabel()
         view.numberOfLines = 0
         view.textColor = .secondaryLabel
-        view.font = .systemFont(ofSize: 14)
+        view.font = .preferredFont(forTextStyle: .subheadline)
+        view.adjustsFontForContentSizeCategory = true
         view.text = PTFeedbackPresentation.text(
             "feedback_privacy_summary",
             fallback: "反馈正文会在设备端脱敏并加密后通过 CloudKit 提交。公开的建议/Issue 只来自服务器再次脱敏后的人工发布内容。"
@@ -39,6 +40,8 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         return view
     }()
 
+    private let scrollView = UIScrollView()
+    private let contentStack = UIStackView()
     private lazy var stack = UIStackView()
     private lazy var composeButton = makeButton(
         title: PTFeedbackPresentation.text("feedback_submit", fallback: "提交反馈"),
@@ -76,7 +79,8 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
     private lazy var queueLabel: UILabel = {
         let view = UILabel()
         view.textColor = .tertiaryLabel
-        view.font = .systemFont(ofSize: 12)
+        view.font = .preferredFont(forTextStyle: .footnote)
+        view.adjustsFontForContentSizeCategory = true
         view.numberOfLines = 0
         return view
     }()
@@ -96,29 +100,31 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         pt_Title = PTFeedbackPresentation.text("feedback_center_title", fallback: "用户反馈")
+        scrollView.alwaysBounceVertical = true
+        contentStack.axis = .vertical
+        contentStack.spacing = 16
         stack.axis = .vertical
         stack.spacing = 12
-        stack.distribution = .fillEqually
+        stack.distribution = .fill
         [composeButton, historyButton, trendingButton, announcementButton, notificationButton]
             .forEach(stack.addArrangedSubview)
-        view.addSubviews([explanationLabel, stack, queueLabel, networkLabel])
-        explanationLabel.snp.makeConstraints { make in
+        [explanationLabel, stack, queueLabel, networkLabel].forEach(contentStack.addArrangedSubview)
+        view.addSubview(scrollView)
+        scrollView.addSubview(contentStack)
+        scrollView.snp.makeConstraints { make in
             navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total + 24).constraint
-            make.left.right.equalToSuperview().inset(24)
+            make.left.right.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom)
         }
-        stack.snp.makeConstraints { make in
-            make.top.equalTo(explanationLabel.snp.bottom).offset(24)
-            make.left.right.equalToSuperview().inset(24)
-            make.height.equalTo(288)
+        contentStack.snp.makeConstraints { make in
+            make.edges.equalTo(scrollView.contentLayoutGuide).inset(UIEdgeInsets(top: 0, left: 24, bottom: 24, right: 24))
+            make.width.equalTo(scrollView.frameLayoutGuide).offset(-48)
         }
-        queueLabel.snp.makeConstraints { make in
-            make.top.equalTo(stack.snp.bottom).offset(16)
-            make.left.right.equalTo(stack)
-        }
-        networkLabel.snp.makeConstraints { make in
-            make.top.equalTo(queueLabel.snp.bottom).offset(8)
-            make.left.right.equalTo(stack)
-        }
+    }
+
+    deinit {
+        refreshTask?.cancel()
+        connectivityTask?.cancel()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -177,7 +183,14 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
     ) -> PTBaseButton {
         let view = PTBaseButton(type: .custom)
         view.setTitle(title, for: .normal)
-        view.setTitleColor(.white, for: .normal)
+        view.setTitleColor(.label, for: .normal)
+        view.backgroundColor = .secondarySystemBackground
+        view.titleLabel?.font = .preferredFont(forTextStyle: primary ? .headline : .body)
+        view.titleLabel?.adjustsFontForContentSizeCategory = true
+        view.titleLabel?.numberOfLines = 0
+        view.titleLabel?.textAlignment = .center
+        view.contentEdgeInsets = UIEdgeInsets(top: 12, left: 16, bottom: 12, right: 16)
+        view.snp.makeConstraints { $0.height.greaterThanOrEqualTo(48) }
         view.viewCorner(radius: 10)
         view.addActionHandlers { _ in action() }
         return view
@@ -241,6 +254,8 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         defer { notificationActionInFlight = false; notificationButton.isEnabled = true }
         let manager = PTFeedbackLocalNotificationManager.shared
         let status = await manager.authorizationStatus()
+        guard generation == refreshGeneration,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
         switch status {
         case .notDetermined:
             _ = await manager.requestVisibleAuthorization()

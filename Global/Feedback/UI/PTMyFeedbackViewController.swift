@@ -11,6 +11,26 @@ import SnapKit
 final class PTMyFeedbackViewController: PTMotoBaseViewController {
 
     private var records: [PTFeedbackLocalRecord] = []
+    private var recordsByID: [UUID: PTFeedbackLocalRecord] = [:]
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
+    private lazy var dataSource = UITableViewDiffableDataSource<Int, UUID>(tableView: tableView) { [weak self] table, indexPath, id in
+        let cell = table.dequeueReusableCell(withIdentifier: "FeedbackCell", for: indexPath)
+        guard let record = self?.recordsByID[id] else {
+            cell.contentConfiguration = nil
+            cell.accessoryType = .none
+            return cell
+        }
+        var content = cell.defaultContentConfiguration()
+        content.text = record.title
+        content.secondaryText = "\(PTFeedbackPresentation.statusTitle(record.status)) · \(PTFeedbackPresentation.moduleTitle(record.module))"
+        content.secondaryTextProperties.color = .secondaryLabel
+        content.textProperties.numberOfLines = 0
+        content.secondaryTextProperties.numberOfLines = 0
+        cell.contentConfiguration = content
+        cell.accessoryType = .disclosureIndicator
+        return cell
+    }
     private var refreshTask: Task<Void, Never>?
     private var generation: UInt64 = 0
     private var didLoadLocal = false
@@ -25,8 +45,10 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
             UITableViewCell.self,
             forCellReuseIdentifier: "FeedbackCell"
         )
-        view.dataSource = self
         view.delegate = self
+        view.rowHeight = UITableView.automaticDimension
+        view.estimatedRowHeight = 64
+        view.alwaysBounceVertical = true
 
         let refresh = UIRefreshControl()
         refresh.addTarget(
@@ -44,6 +66,8 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
         view.numberOfLines = 0
         view.textAlignment = .center
         view.textColor = .secondaryLabel
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
         view.text = PTFeedbackPresentation.text(
             "feedback_empty",
             fallback: "还没有提交过反馈"
@@ -65,9 +89,13 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
             loadingIndicator
         ])
 
+        _ = dataSource
+        var initial = NSDiffableDataSourceSnapshot<Int, UUID>()
+        initial.appendSections([0])
+        dataSource.apply(initial, animatingDifferences: false)
         tableView.snp.makeConstraints { make in
-            make.top.equalToSuperview()
-                .inset(CGFloat.kNavBarHeight_Total)
+            navigationTopConstraint = make.top.equalToSuperview()
+                .inset(CGFloat.kNavBarHeight_Total).constraint
             make.left.right.bottom.equalToSuperview()
         }
 
@@ -78,6 +106,19 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
 
         loadingIndicator.snp.makeConstraints { $0.center.equalToSuperview() }
         emptyLabel.isHidden = true
+        emptyLabel.isUserInteractionEnabled = false
+        loadingIndicator.accessibilityLabel = PTFeedbackPresentation.text("alert_loading", fallback: "Loading")
+    }
+
+    deinit { refreshTask?.cancel() }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+              lastNavigationTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = inset
+        navigationTopConstraint?.update(inset: inset)
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -96,7 +137,10 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
 
     @objc
     private func refreshRequested() {
-        guard refreshTask == nil else { return }
+        guard refreshTask == nil else {
+            tableView.refreshControl?.endRefreshing()
+            return
+        }
         generation &+= 1
         let revision = generation
         if records.isEmpty && !didLoadLocal {
@@ -130,50 +174,22 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
 
     private func applyRecords(_ next: [PTFeedbackLocalRecord]) {
         if records != next {
-            records = next
-            tableView.reloadData()
+            let previous = recordsByID
+            var unique: [PTFeedbackLocalRecord] = []
+            var seen = Set<UUID>()
+            for record in next where seen.insert(record.feedbackID).inserted { unique.append(record) }
+            records = unique
+            recordsByID = Dictionary(uniqueKeysWithValues: unique.map { ($0.feedbackID, $0) })
+            var snapshot = NSDiffableDataSourceSnapshot<Int, UUID>()
+            snapshot.appendSections([0])
+            snapshot.appendItems(unique.map(\.feedbackID), toSection: 0)
+            let changed = unique.filter { previous[$0.feedbackID] != nil && previous[$0.feedbackID] != $0 }.map(\.feedbackID)
+            snapshot.reconfigureItems(changed)
+            dataSource.apply(snapshot, animatingDifferences: !UIAccessibility.isReduceMotionEnabled && view.window != nil)
         }
         // Keep the table available for pull-to-refresh even with no records.
         tableView.isHidden = false
         emptyLabel.isHidden = !records.isEmpty
-    }
-}
-
-extension PTMyFeedbackViewController: UITableViewDataSource {
-    func tableView(
-        _ tableView: UITableView,
-        numberOfRowsInSection section: Int
-    ) -> Int {
-        records.count
-    }
-
-    func tableView(
-        _ tableView: UITableView,
-        cellForRowAt indexPath: IndexPath
-    ) -> UITableViewCell {
-        let cell = tableView.dequeueReusableCell(
-            withIdentifier: "FeedbackCell",
-            for: indexPath
-        )
-
-        let record = records[indexPath.row]
-
-        var content = cell.defaultContentConfiguration()
-        content.text = record.title
-
-        let status = PTFeedbackPresentation.statusTitle(
-            record.status
-        )
-        let module = PTFeedbackPresentation.moduleTitle(
-            record.module
-        )
-        content.secondaryText = "\(status) · \(module)"
-        content.secondaryTextProperties.color = .secondaryLabel
-
-        cell.contentConfiguration = content
-        cell.accessoryType = .disclosureIndicator
-
-        return cell
     }
 }
 
@@ -187,10 +203,9 @@ extension PTMyFeedbackViewController: UITableViewDelegate {
             animated: true
         )
 
-        guard records.indices.contains(indexPath.row) else { return }
-        let controller = PTFeedbackDetailViewController(
-            record: records[indexPath.row]
-        )
+        guard let id = dataSource.itemIdentifier(for: indexPath),
+              let record = recordsByID[id] else { return }
+        let controller = PTFeedbackDetailViewController(record: record)
 
         navigationController?.pushViewController(
             controller,
