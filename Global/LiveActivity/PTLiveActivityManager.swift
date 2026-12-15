@@ -75,6 +75,28 @@ public enum PTLiveActivityEligibility {
     }
 }
 
+// Only presentation updates are coalesced; lifecycle start/end operations
+// and the existing ActivityAttributes contracts are not replaced.
+nonisolated struct PTLiveActivityPendingState<State: Equatable & Sendable>: Sendable {
+    private var pending: State?
+    private var delivered: State?
+
+    mutating func enqueue(_ state: State) { pending = state }
+
+    mutating func take() -> State? {
+        defer { pending = nil }
+        guard let pending, pending != delivered else { return nil }
+        return pending
+    }
+
+    mutating func markDelivered(_ state: State) { delivered = state }
+
+    mutating func reset(initial: State? = nil) {
+        pending = nil
+        delivered = initial
+    }
+}
+
 @MainActor
 public final class PTLiveActivityManager: NSObject {
     
@@ -87,6 +109,8 @@ public final class PTLiveActivityManager: NSObject {
     // 中文：跟踪导航生命周期操作，避免过期更新与停止操作发生竞态。
     private var navigationActivityGeneration: UInt = 0
     private var navigationCleanupTask: Task<Void, Never>?
+    private var navigationUpdateTask: Task<Void, Never>?
+    private var navigationPending = PTLiveActivityPendingState<MotoNaviAttributes.ContentState>()
     private var currentIntercomActivity: Activity<MotoIntercomAttributes>?
     private var intercomActivityGeneration: UInt = 0
     private var desiredIntercomChannel = "机车通讯"
@@ -130,6 +154,7 @@ public final class PTLiveActivityManager: NSObject {
             // 请求开启实时活动
             let content = ActivityContent(state: initialState, staleDate: nil)
             currentNaviActivity = try Activity.request(attributes: attributes, content: content, pushType: nil)
+            navigationPending.reset(initial: initialState)
             latestNavigationStatus = PTLiveActivityStatus(state: .active, peerCount: 0, message: "导航已启动")
             logger.info("Navigation activity started")
 
@@ -156,24 +181,32 @@ public final class PTLiveActivityManager: NSObject {
     
     /// 刷新导航实时数据 (在 AMapNaviDriveManager 的回调中调用)
     public func updateNavigationActivity(progress: Double, remainingKm: Double, expectedArrival: Date) {
-        guard let activity = currentNaviActivity else { return }
-        let generation = navigationActivityGeneration
-        
-        let updatedState = MotoNaviAttributes.ContentState(
-            progress: max(0.0, min(1.0, progress)), // 限制在 0~1 之间，防止 UI 溢出
+        guard currentNaviActivity != nil else { return }
+        guard progress.isFinite, remainingKm.isFinite,
+              expectedArrival.timeIntervalSinceReferenceDate.isFinite else { return }
+        navigationPending.enqueue(MotoNaviAttributes.ContentState(
+            progress: max(0.0, min(1.0, progress)),
             remainingDistanceKm: remainingKm,
             estimatedArrivalTime: expectedArrival
-        )
-        
-        Task { @MainActor [weak self] in
-            guard let self,
-                  self.navigationActivityGeneration == generation,
-                  self.currentNaviActivity?.id == activity.id else { return }
-            let content = ActivityContent(state: updatedState, staleDate: nil)
+        ))
+        guard navigationUpdateTask == nil else { return }
+        navigationUpdateTask = Task { @MainActor [weak self] in
+            await self?.drainNavigationUpdates()
+        }
+    }
+
+    private func drainNavigationUpdates() async {
+        defer { navigationUpdateTask = nil }
+        while let activity = currentNaviActivity, let state = navigationPending.take() {
+            let generation = navigationActivityGeneration
+            let content = ActivityContent(state: state, staleDate: nil)
             await activity.update(content, alertConfiguration: nil)
-            guard self.navigationActivityGeneration == generation,
-                  self.currentNaviActivity?.id == activity.id else { return }
-            self.latestNavigationStatus = PTLiveActivityStatus(state: .active, peerCount: 0, message: "导航更新")
+            // A new start/stop may have run while ActivityKit was suspended.
+            // Never commit an obsolete completion to the new activity's state.
+            guard navigationActivityGeneration == generation,
+                  currentNaviActivity?.id == activity.id else { continue }
+            navigationPending.markDelivered(state)
+            latestNavigationStatus = PTLiveActivityStatus(state: .active, peerCount: 0, message: "导航更新")
         }
     }
 
@@ -183,6 +216,7 @@ public final class PTLiveActivityManager: NSObject {
         let generation = navigationActivityGeneration
         navigationCleanupTask?.cancel()
         currentNaviActivity = nil
+        navigationPending.reset()
 
         // EN: ActivityKit owns the complete activity list; the local reference may be missing or stale.
         // ES: ActivityKit posee la lista completa; la referencia local puede faltar o estar obsoleta.
@@ -245,11 +279,22 @@ public final class PTLiveActivityManager: NSObject {
     }
 
     private func scheduleIntercomReconciliation() {
-        intercomReconciliationTask?.cancel()
-        let generation = intercomActivityGeneration
+        // Do not cancel an ActivityKit operation that is already suspended
+        // and start another on the same Activity. Serialize and reconcile
+        // the newest desired state immediately after the previous operation.
+        guard intercomReconciliationTask == nil else { return }
         intercomReconciliationTask = Task { @MainActor [weak self] in
-            await self?.reconcileIntercomActivity(generation: generation)
+            await self?.drainIntercomReconciliation()
         }
+    }
+
+    private func drainIntercomReconciliation() async {
+        defer { intercomReconciliationTask = nil }
+        var generation: UInt
+        repeat {
+            generation = intercomActivityGeneration
+            await reconcileIntercomActivity(generation: generation)
+        } while generation != intercomActivityGeneration
     }
 
     private func reconcileIntercomActivity(generation: UInt) async {
@@ -273,6 +318,7 @@ public final class PTLiveActivityManager: NSObject {
             for activity in existingActivities {
                 await activity.end(activity.content, dismissalPolicy: .immediate)
             }
+            guard generation == intercomActivityGeneration else { return }
             currentIntercomActivity = nil
             latestIntercomStatus = PTLiveActivityStatus(state: .unavailable, peerCount: peers.count, message: "Live Activity 权限未开启")
             logger.error("PTT activity unavailable because authorization is disabled")
@@ -315,9 +361,12 @@ public final class PTLiveActivityManager: NSObject {
             activePeers: desiredIntercomPeers
         )
         let content = ActivityContent(state: updatedState, staleDate: nil)
-        await activity.update(content, alertConfiguration: nil)
+        if activity.content.state != updatedState {
+            await activity.update(content, alertConfiguration: nil)
+        }
 
         for duplicate in existingActivities where duplicate.id != activity.id {
+            guard generation == intercomActivityGeneration else { return }
             await duplicate.end(duplicate.content, dismissalPolicy: .immediate)
         }
         guard generation == intercomActivityGeneration else { return }

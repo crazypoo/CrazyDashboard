@@ -16,6 +16,28 @@ import CoreGraphics
 
 @MainActor
 final class PTCoreTests: XCTestCase {
+    func testLiveActivityPendingStateCoalescesWithoutLosingReturnToPreviousValue() {
+        var queue = PTLiveActivityPendingState<Int>()
+        queue.reset(initial: 1)
+        queue.enqueue(1)
+        XCTAssertNil(queue.take())
+        queue.enqueue(2)
+        queue.enqueue(3)
+        XCTAssertEqual(queue.take(), 3)
+        // The 3 update is suspended, then the desired state returns to 1.
+        queue.enqueue(1)
+        queue.markDelivered(3)
+        XCTAssertEqual(queue.take(), 1)
+        queue.markDelivered(1)
+        queue.enqueue(1)
+        XCTAssertNil(queue.take())
+        queue.enqueue(4)
+        queue.reset(initial: 5)
+        XCTAssertNil(queue.take())
+        queue.enqueue(5)
+        XCTAssertNil(queue.take())
+    }
+
     func testAppUpdatePolicyReevaluatesCachedManifestAndRejectsExpiredEnforcement() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let current = PTAppVersion(version: "2.0.0", build: "80")
