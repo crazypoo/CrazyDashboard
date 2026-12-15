@@ -608,10 +608,10 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
                 }
             }
             do {
-                let clips = try await PTRideBlackBoxStore.shared.load()
+                let count = try await PTRideBlackBoxStore.shared.retainedClipCount()
                 guard !Task.isCancelled, let self, self.blackBoxExportGeneration == generation,
                       self.blackBoxPageVisible, self.presentedViewController == nil else { return }
-                guard !clips.isEmpty else {
+                guard count > 0 else {
                     showMessage(PTDashboardConfig.languageFunc(text: "ride_black_box_no_data"))
                     return
                 }
