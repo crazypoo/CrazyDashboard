@@ -16,6 +16,33 @@ import CoreGraphics
 
 @MainActor
 final class PTCoreTests: XCTestCase {
+    func testAppUpdatePolicyReevaluatesCachedManifestAndRejectsExpiredEnforcement() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let current = PTAppVersion(version: "2.0.0", build: "80")
+        let manifest = PTAppUpdateManifest(
+            schemaVersion: 1, generatedAt: now,
+            app: .init(name: "CrazyDashboard", bundleId: "test.bundle"),
+            betaGroup: .init(name: "Test", isInternal: false, state: "active"),
+            latest: .init(version: "2.0.1", build: "85", buildId: "85",
+                          uploadedAt: now, expiresAt: now.addingTimeInterval(2 * 86_400)),
+            testFlight: .init(url: nil), releaseNotes: [:],
+            policy: .init(enabled: true, minimumSupported: .init(version: "2.0.1", build: "82"))
+        )
+        func decision(_ time: Date, bundle: String = "test.bundle") -> PTAppUpdateResult {
+            PTAppUpdateDecision.evaluate(manifest, current: current, bundleIdentifier: bundle, now: time)
+        }
+        if case .required = decision(now) {} else { XCTFail("Expected required update") }
+        if case .required = decision(now.addingTimeInterval(30)) {} else { XCTFail("Cache must retain required result") }
+        if case .optional = decision(now.addingTimeInterval(86_401)) {} else { XCTFail("Stale enforcement must become optional") }
+        if case .optional = decision(now.addingTimeInterval(-1)) {} else { XCTFail("Future generation must not enforce") }
+        if case .unavailable = decision(now.addingTimeInterval(2 * 86_400)) {} else { XCTFail("Expired build") }
+        if case .unavailable = decision(now, bundle: "other.bundle") {} else { XCTFail("Wrong bundle") }
+        if case .latest = PTAppUpdateDecision.evaluate(manifest, current: .init(version: "2.0.1", build: "85"),
+                                                       bundleIdentifier: "test.bundle", now: now) {} else { XCTFail("Already current") }
+        if case .unavailable = PTAppUpdateDecision.evaluate(nil, current: current,
+                                                           bundleIdentifier: "test.bundle", now: now) {} else { XCTFail("Network failure") }
+    }
+
     func testNotificationReservationRollbackDoesNotEraseNewerClaim() throws {
         let base = Date(timeIntervalSince1970: 100)
         var values: [String: Date] = ["key": base]

@@ -7,103 +7,75 @@
 
 import Foundation
 
+// Keep request transport and version policy independent. The same manifest
+// can be re-evaluated for multiple scenes without manufacturing a .latest result.
+enum PTAppUpdateDecision {
+    static func evaluate(_ manifest: PTAppUpdateManifest?, current: PTAppVersion,
+                         bundleIdentifier: String?, now: Date,
+                         requiredMaxAge: TimeInterval = 24 * 60 * 60) -> PTAppUpdateResult {
+        guard let manifest else { return .unavailable }
+        guard manifest.policy.enabled else { return .latest }
+        guard manifest.app.bundleId == bundleIdentifier, manifest.latest.expiresAt > now else {
+            return .unavailable
+        }
+        let latest = PTAppVersion(version: manifest.latest.version, build: manifest.latest.build)
+        guard current < latest else { return .latest }
+        if let minimum = manifest.policy.minimumSupported {
+            let minimumVersion = PTAppVersion(version: minimum.version, build: minimum.build)
+            let age = now.timeIntervalSince(manifest.generatedAt)
+            // Future-dated or stale data cannot enforce a mandatory update.
+            if minimumVersion <= latest, current < minimumVersion,
+               age >= 0, age <= requiredMaxAge {
+                return .required(manifest: manifest)
+            }
+        }
+        return .optional(manifest: manifest)
+    }
+}
+
 @MainActor
 final class PTAppUpdateManager {
-
     static let shared = PTAppUpdateManager()
-
     private let checkInterval: TimeInterval = 30 * 60
-    private let requiredManifestMaxAge: TimeInterval = 24 * 60 * 60
-
+    private let failedCheckInterval: TimeInterval = 60
     private var lastCheckDate: Date?
-    private var inFlight: Task<PTAppUpdateResult, Never>?
+    private var lastManifest: PTAppUpdateManifest?
+    private var inFlight: Task<PTAppUpdateManifest?, Never>?
 
     private let manifestURL = URL(
-        string:
-        "https://crazypoo.github.io/CrazyDashboard/testflight/version.json"
+        string: "https://crazypoo.github.io/CrazyDashboard/testflight/version.json"
     )!
 
     private init() {}
 
-    func checkIfNeeded(
-        force: Bool = false
-    ) async -> PTAppUpdateResult {
-
-        // A scene going inactive must not cause another active scene to receive
-        // a false .latest while the shared request is still running.
-        if let inFlight { return await inFlight.value }
-        if !force,
-           let lastCheckDate,
-           Date().timeIntervalSince(lastCheckDate) < checkInterval {
-            return .latest
+    func checkIfNeeded(force: Bool = false) async -> PTAppUpdateResult {
+        if let inFlight {
+            return evaluate(await inFlight.value)
+        }
+        if !force, let lastCheckDate {
+            let elapsed = Date().timeIntervalSince(lastCheckDate)
+            let cached = evaluate(lastManifest)
+            let interval: TimeInterval
+            if case .unavailable = cached {
+                interval = failedCheckInterval
+            } else {
+                interval = checkInterval
+            }
+            if elapsed >= 0, elapsed < interval { return cached }
         }
 
-        let task = Task { @MainActor in await self.fetchUpdateResult() }
+        let task = Task { @MainActor in try? await self.requestManifest() }
         inFlight = task
-        let result = await task.value
-        inFlight = nil
+        let manifest = await task.value
+        lastManifest = manifest
         lastCheckDate = Date()
-        return result
+        inFlight = nil
+        return evaluate(manifest)
     }
 
-    private func fetchUpdateResult() async -> PTAppUpdateResult {
-        do {
-
-            let manifest = try await requestManifest()
-
-            guard manifest.policy.enabled else {
-                return .latest
-            }
-
-            guard manifest.app.bundleId == Bundle.main.bundleIdentifier else {
-                return .unavailable
-            }
-
-            guard manifest.latest.expiresAt > Date() else {
-                return .unavailable
-            }
-
-            let current = PTAppVersion.current
-
-            let latest = PTAppVersion(
-                version: manifest.latest.version,
-                build: manifest.latest.build
-            )
-
-            guard current < latest else {
-                return .latest
-            }
-
-            if let minimum = manifest.policy.minimumSupported {
-
-                let minimumVersion = PTAppVersion(
-                    version: minimum.version,
-                    build: minimum.build
-                )
-
-                // 防止错误配置 minimum > latest
-                if minimumVersion <= latest,
-                   current < minimumVersion {
-
-                    let age = Date().timeIntervalSince(
-                        manifest.generatedAt
-                    )
-
-                    if age <= requiredManifestMaxAge {
-                        return .required(
-                            manifest: manifest
-                        )
-                    }
-                }
-            }
-
-            return .optional(
-                manifest: manifest
-            )
-
-        } catch {
-            return .unavailable
-        }
+    private func evaluate(_ manifest: PTAppUpdateManifest?) -> PTAppUpdateResult {
+        PTAppUpdateDecision.evaluate(manifest, current: .current,
+                                     bundleIdentifier: Bundle.main.bundleIdentifier, now: Date())
     }
 
     private func requestManifest() async throws -> PTAppUpdateManifest {

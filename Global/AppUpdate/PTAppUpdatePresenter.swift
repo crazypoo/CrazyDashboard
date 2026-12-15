@@ -15,6 +15,7 @@ final class PTAppUpdatePresenter {
 
     private weak var activeAlert: UIAlertController?
     private var activeScope: PTSceneContext.Scope?
+    private var lastOptionalAction: (buildID: String, date: Date)?
 
     private init() {}
 
@@ -33,6 +34,11 @@ final class PTAppUpdatePresenter {
         case .latest, .unavailable: return
         case .optional(let value): manifest = value; required = false
         case .required(let value): manifest = value; required = true
+        }
+
+        if !required, let lastOptionalAction, lastOptionalAction.buildID == manifest.latest.buildId {
+            let elapsed = Date().timeIntervalSince(lastOptionalAction.date)
+            if elapsed >= 0, elapsed < 30 * 60 { return }
         }
 
         guard let scope = PTSceneContext.scope(for: scene),
@@ -80,6 +86,7 @@ final class PTAppUpdatePresenter {
                 style: .cancel
             ) { [weak self] _ in
 
+                self?.lastOptionalAction = (manifest.latest.buildId, Date())
                 self?.activeAlert = nil
                 self?.activeScope = nil
             }
@@ -94,6 +101,7 @@ final class PTAppUpdatePresenter {
 
             guard let self else { return }
 
+            if !required { self.lastOptionalAction = (manifest.latest.buildId, Date()) }
             self.activeAlert = nil
             self.activeScope = nil
 
