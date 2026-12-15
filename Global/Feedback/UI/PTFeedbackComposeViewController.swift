@@ -422,6 +422,21 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
 
     private func submit() {
         guard didResolveInitialDraft, !isSubmitting, !didSubmit, !isLoadingAttachments else { return }
+        // Direct routes and already-open compose pages also respect the
+        // persisted purge gate, before building diagnostics or telemetry links.
+        if PTLocalAppFlags.feedbackPendingPurge.isEnabled() {
+            let language = PTDashboardConfig.selectedLanguageIdentifier
+            let message = language.hasPrefix("zh-Hant")
+                ? "待傳送的加密回饋尚未確認清除，請返回回饋中心重試清理。"
+                : language.hasPrefix("zh")
+                    ? "待发送的加密反馈尚未确认清除，请返回反馈中心重试清理。"
+                    : language.hasPrefix("es")
+                        ? "El borrado de comentarios cifrados pendientes no se ha confirmado. Vuelve al centro de comentarios para reintentar."
+                        : "Deletion of pending encrypted feedback is not confirmed. Return to the feedback center to retry."
+            showResult(title: PTFeedbackPresentation.text("feedback_submit_failed", fallback: "提交失败"),
+                       message: message, popAfterDismiss: false)
+            return
+        }
         draftLoadTask?.cancel()
         updateDraftFromUI()
 
