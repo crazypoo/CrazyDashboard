@@ -416,6 +416,24 @@ Reopened original uploaded CrazyDashboard_CD_MODERN_001_120_Master_Plan(2).md, 3
 - GitHub compare from start to code checkpoint lists five commits and only Global/Feature/PTRidePhotoGallery.swift, Global/Feedback/UI/PTFeedbackComposeViewController.swift, Global/PTMotorcycleGarageViewController.swift. No protected communications, project, lockfile, compatibility, entitlement, Info.plist or PTools repository changes in this batch. Scoped compare, not full recursive freeze gate.
 - No Xcode build, XCTest, Actions invocation, simulator/device or performance runs. No measured gains or runtime acceptance claimed. No Apple account/signing/distribution operations.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch AE — code business logic only
+
+Start checkpoint `2cbaa5ae8f628891327b1da84b33b820a94ce01b`. Original CD-MODERN-001–120 plan and mandatory freeze remain authoritative. User owns runtime verification.
+
+- 075/104/105: read pinned PTools `NetWork/PTNetworkArchitecture.swift` and `Network.swift`. PTNetworkRequest exposes custom cache/expiration/dedup but not per-request Foundation cache policy or timeout; PTNetworkExecutor accepts 304, and underlying Network applies identity, plugins, cache, auth/retry pipeline. Retain the native public update-manifest URLSession path (no unnecessary wrapper or global transport changes), preserve URL, 10-second request timeout, reloadIgnoringLocalCacheData, 2xx-only response, ISO8601 JSON, previous interval and shared in-flight decision. Stream bytes with a 512 KiB cap even for unknown-length responses, cancel the URLSession task on oversized/invalid response and read failure. Decode on utility task using nonisolated immutable manifest. No total elapsed wall-clock deadline added; native inactivity timeout semantics remain. Caller cancellation does not cancel the shared request; no App Store Connect operation or distribution change.
+- 077: read pinned `PToolsNotifications/PTNotifications.swift` and `NotificationPermission/PTPermissionNotification.swift`. Linked value-only payload and category IDs adopted in app-local content builder. Do not instantiate PToolsNotifications.PTNotificationCenter because initializer sets UNUserNotificationCenter.delegate; upstream scheduler lacks required sound/interruption and arbitrary native trigger, permission helper discards original error. Preserve app delegate, categories including custom dismiss, action IDs, default sound, time-sensitive behavior, trigger, authorization/error, cooldown reservation, existing compatibility API and ANCS. No permission prompts added.
+- 089: PTT view-only read-only presentation values from existing manager getters; existing stable MCPeerID avatar views retained, peer signal cache bounded by current membership, callbacks reconcile latest status/membership, offscreen views avoid animations/layout updates, restore visible UI and local speaking glow on appearance, Reduce Motion honored by glow. Keep single weak delegate contract because manager's remote speaking snapshot is private; no new multi-scene observation/transport contract. No changes to touch down/up, power, mode, resume commands, permission, MCSession, ping, audio formats or protocol. No claim of independent simultaneous PTT UI owners.
+- 039/094/095/097/103: Spotlight serializes domain delete/write operations with newest pending intent so disable/purge follows actual completion of older indexing; disabled startup skips roadbook loading and retries purge, enabled bootstrap idempotent, index handle lazy. Existing local-only Bool key/default moved to typed PTLocalAppFlag alongside existing flags; no remote config or persistence format changes. Fixed-category, fixed-text PToolsLogging errors, no indexed payload/error details logged. Existing indexed fields unchanged. CoreSpotlight may reject cleanup; next disabled startup retries, not a guaranteed immediate system purge. Other startup services and privacy gates remain open.
+
+## Cumulative implementation accounting (2026-12-15, continuation AE)
+
+- Code checkpoint `749a08f8c0b961fc6e6369343f57fb7790b26604`. Seven code commits, six changed source paths: `8b00e25793239d4179c47e4f54723d84d5aee911`, `4fc0d3e400211b78c1b9d1a6f7d243ab4628fa38`, `21e8fb38550bbd8336fb7c2382ede1f9abe6173c`, `061fb685d360f2f25dbd5a8ad38a110d34e743df`, `088dfcfb71422bdbad307b1e29826f73ab273540`, `ad7f5ad8d020da358e35b6e7f8f11e8962790218`, `749a08f8c0b961fc6e6369343f57fb7790b26604`.
+- Code implemented 58/120 (48.33%); partial 35; retained 8; documented 2; pending 17. Code + retained + documented 68/120 (56.67%). 077 and 089 advance to source implementation complete; 075 retained with source evidence and native hardening. 52 tasks remain without complete source/decision/document closure, including original verification gates.
+- Exact GitHub compare from start to code checkpoint shows seven commits and six paths: Global/AppUpdate/PTAppUpdateManager.swift, Global/AppUpdate/PTAppUpdateManifest.swift, Global/Global/PTMotoUserDefaultStruct.swift (ordinary flag only), Global/Global/PTNotificationCenter.swift (typed local payload only), Global/PTMotoNativeFeatures.swift (Spotlight only), Global/PTPTT/ViewController/PTPTTViewController.swift (UI only). No Global/BLE, Global/OBD, PTT manager, other protected communications, project, lockfile, compatibility, entitlement, Info.plist or PTools repository changes. Scoped compare, not full recursive freeze gate.
+- No Xcode build, XCTest, Actions invocation, simulator/device or performance runs. No measured gains or runtime acceptance claimed. No Apple account/signing/distribution operations.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -456,7 +474,7 @@ Reopened original uploaded CrazyDashboard_CD_MODERN_001_120_Master_Plan(2).md, 3
 | CD-MODERN-036 | PARTIAL — initial history skeleton, feedback content states and music shared state view deduplication; broader screens remain |
 | CD-MODERN-037 | PENDING — pinned PToolsTheme is not linked by current compatibility product; ordinary feedback UI uses native semantic colors without changing dashboard safety palette; candidate integration remains |
 | CD-MODERN-038 | PARTIAL — feedback and music state Dynamic Type, 44-point retry/close controls and reduced-transparency lyric decoration; wider permission audit remains |
-| CD-MODERN-039 | PARTIAL — seven ordered startup stages extracted; optional-service lazy boundaries still pending |
+| CD-MODERN-039 | PARTIAL — ordered startup stages retained; Spotlight lazy index handle, idempotent enabled bootstrap, disabled path skips roadbook load and retries local domain purge; other optional service startup boundaries remain |
 | CD-MODERN-040 | PARTIAL |
 | CD-MODERN-041 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-042 | CODE IMPLEMENTED — immutable dashboard display values and shared per-field presentation comparison; verification delegated |
@@ -492,9 +510,9 @@ Reopened original uploaded CrazyDashboard_CD_MODERN_001_120_Master_Plan(2).md, 3
 | CD-MODERN-072 | PARTIAL — weather submission separated from provider task admission; broader presentation consumers remain |
 | CD-MODERN-073 | CODE IMPLEMENTED — independent phone/CarPlay annotations keyed by peer ID; no hidden map creation from peer updates; verification delegated |
 | CD-MODERN-074 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-075 | PARTIAL |
+| CD-MODERN-075 | RETAINED — pinned PTNetworkRequest lacks per-request Foundation cache policy and timeout, executor accepts 304 and Network applies identity/plugins/custom cache and retry pipeline. Retain native URLSession 10-second request timeout/reloadIgnoringLocalCacheData/2xx semantics, shared in-flight request, 512 KiB bounded stream and utility decode; no vehicle transport changes; verification delegated |
 | CD-MODERN-076 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-077 | PARTIAL |
+| CD-MODERN-077 | CODE IMPLEMENTED — use linked PToolsNotifications value-only PTNotificationPayload/category ID in typed app-local content builder; native notification center retains default sound, interruption level, native trigger, action/category options, dedup and permission/error semantics. Do not instantiate upstream center (replaces delegate); verification delegated |
 | CD-MODERN-078 | CODE IMPLEMENTED — personal library search uses native MusicLibrarySearchRequest, distinct key from catalog, existing permission/preflight/debounce/generation, bounded keyword cache and no unsupported search offset paging; verification delegated |
 | CD-MODERN-079 | CODE IMPLEMENTED — single-flight MusicKit permission request and live OS authorization recheck, explicit same-player pause compensation for outstanding play, previous generations/snapshot guards; verification delegated |
 | CD-MODERN-080 | CODE IMPLEMENTED — native PTMusicStateView retained with existing loading/error/empty states, stable search/library/detail snapshots, lyric index and consent/generation gates, page-owned cancellation; PToolsContentState not linked and no redundant dependency added; verification delegated |
@@ -506,23 +524,23 @@ Reopened original uploaded CrazyDashboard_CD_MODERN_001_120_Master_Plan(2).md, 3
 | CD-MODERN-086 | RETAINED — native ActivityKit serialization improved; pinned PTools coordinator lacks recovery parity; acceptance pending |
 | CD-MODERN-087 | CODE IMPLEMENTED — PTools RouteCore typed UI-only allowlist shared by App Intent, Spotlight, system control and URL entry; existing native execution results and vehicle routes retained; verification delegated |
 | CD-MODERN-088 | RETAINED — pinned PTAudioSessionCoordinator has global category/configure/activate/deactivate but no owner/priority leases; actual ordinary MusicKit playback has no direct app AVAudioSession mutation, remaining native callers are navigation/fuel voice and PTT. No global session changes; hardware verification delegated |
-| CD-MODERN-089 | PARTIAL |
+| CD-MODERN-089 | CODE IMPLEMENTED — PTT UI-only read-only state projection, membership-scoped signal/speaking presentation, stable cached peer avatar views, offscreen rendering gate, latest manager reads and Reduce Motion glow; retain existing single weak delegate (not a new multi-scene observer API), all commands/MCSession/audio/protocol unchanged; verification delegated |
 | CD-MODERN-090 | PENDING |
 | CD-MODERN-091 | CODE IMPLEMENTED — existing Manager/Queue/StatusStore/Repository layering retained; shared local draft owner and submission ID reservation, no stale clear/new owner overwrite, compose controls and result lifecycle, attachment source sanitation centralized; provider-specific lifecycle tracked separately in 092; verification delegated |
 | CD-MODERN-092 | PARTIAL — shared selected-image Progress/continuation cancellation bridge for ride photo and feedback file representation; provider callback sanitizes without copying source, bounded file/decode/output; fallback feedback UIImage object path and PToolsDocuments/Transfer evaluation remain |
 | CD-MODERN-093 | CODE IMPLEMENTED — staged sanitized local history journal matched to committed ciphertext, recovery before upload/list, UUID idempotency and stale acknowledgement, confirmed conflicts persisted and excluded from subsequent batches, failure isolation and purge barriers; verification delegated |
-| CD-MODERN-094 | PARTIAL — journal contains only existing sanitized local preview with protected storage, no raw diagnostics or attachment plaintext; purge disk failure and wider research audit remain |
-| CD-MODERN-095 | PARTIAL — ordinary Music Browse diagnostics moved from PTOBDLogger to PToolsLogging with no keyword/request UUID, prior fixed-category weather/history/BlackBox logs; broader ordinary log audit remains |
+| CD-MODERN-094 | PARTIAL — earlier protected feedback journal; serialized Spotlight index rebuild/purge prevents late write overtaking opt-out, disabled launch retries domain purge, no new indexed fields; OS failures and wider privacy/research verification remain |
+| CD-MODERN-095 | PARTIAL — previous fixed-category weather/history/BlackBox/music logs; Spotlight cleanup/write failures use PToolsLogging fixed messages without record content or error details; broader ordinary log audit remains |
 | CD-MODERN-096 | PARTIAL — MetricKit/signposts retained, payload-count logging uses PToolsLogging; pinned PToolsObservability product not linked and full local span/metric integration remains |
-| CD-MODERN-097 | PARTIAL — typed local-only app flags with unchanged defaults and native Bool format; full PToolsConfiguration actor/product migration not adopted |
+| CD-MODERN-097 | PARTIAL — typed local-only lyric/feedback/Spotlight Bool flags preserve keys and defaults; PToolsConfiguration not linked and its actor/Data layers do not directly preserve existing synchronous native Bool preference contract; other ordinary preferences remain |
 | CD-MODERN-098 | RETAINED — pinned PToolsFeedback is semantic haptics, not the encrypted feedback subsystem; no new haptic policy |
 | CD-MODERN-099 | RETAINED — pinned PTHTTPServer public configuration exposes loopback/localNetwork only, and makeParameters does not set requiredInterfaceType; existing Pit Wall requires Wi-Fi-specific listener. Retain native bounded HTTP server and token/CSP/stop semantics; no adapter or runtime comparison claimed |
 | CD-MODERN-100 | PENDING |
 | CD-MODERN-101 | PARTIAL — target Swift language/isolation settings recorded; compiler diagnostics pending |
 | CD-MODERN-102 | PARTIAL — settings presenter and typed UI routes MainActor-scoped; broader audit remains |
-| CD-MODERN-103 | PARTIAL — prior trace/music/feedback owner gates plus ride gallery cell/preview/import cancellation, shared provider Progress and exactly-once continuation; wider task/observer audit remains |
-| CD-MODERN-104 | PARTIAL — garage row value projection, ride photo and feedback callback immutable Data/draft, thumbnail/preview worker CGImage; wider cross-actor audit remains |
-| CD-MODERN-105 | PARTIAL — previous bounded trace/document/music workers plus ride photo ImageIO, cancellable atomic writes and thumbnail/preview decode off MainActor; metadata/version reads and retention cleanup remain synchronous; wider IO audit remains |
+| CD-MODERN-103 | PARTIAL — prior media/trace/feedback owner gates plus serialized Spotlight latest-intent index worker and PTT offscreen UI gate; wider task/observer audit remains |
+| CD-MODERN-104 | PARTIAL — previous garage/media immutable values plus explicitly nonisolated immutable update manifest for utility decode; PTT read-only projection stays on UI owner; wider cross-actor audit remains |
+| CD-MODERN-105 | PARTIAL — previous trace/media bounded workers plus streamed update manifest cap and off-main decode; other IO and resource limits remain |
 | CD-MODERN-106 | PARTIAL — repository validates supported schema before decode and preserves existing JSON/date/float contracts; PToolsModel/Date candidate and fixture coverage remain |
 | CD-MODERN-107 | PARTIAL — existing SnapKit top constraints follow measured PTools nav geometry, not full PToolsConstraintLayout adoption |
 | CD-MODERN-108 | PENDING |
