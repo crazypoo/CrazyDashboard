@@ -11,6 +11,7 @@ import Foundation
 import MetricKit
 import os.log
 import os.signpost
+import PToolsLogging
 
 // EN: MetricKit reports aggregate health data; it is never used as a vehicle telemetry source.
 // ES: MetricKit informa datos de salud agregados; nunca se usa como fuente de telemetría del vehículo.
@@ -59,20 +60,12 @@ public final class PTPerformanceMonitor: NSObject, MXMetricManagerSubscriber {
     }
 
     public func didReceive(_ payloads: [MXMetricPayload]) {
-        os_log(
-            "MetricKit received %d metric payload(s)",
-            log: log,
-            type: .info,
-            payloads.count
-        )
+        PTLogger.debug("metrickit.metrics.received", category: .performance,
+                       metadata: ["count": String(payloads.count)])
     }
 
     public func didReceive(_ payloads: [MXDiagnosticPayload]) {
-        os_log(
-            "MetricKit received %d diagnostic payload(s)",
-            log: log,
-            type: .info,
-            payloads.count
-        )
+        PTLogger.debug("metrickit.diagnostics.received", category: .performance,
+                       metadata: ["count": String(payloads.count)])
     }
 }

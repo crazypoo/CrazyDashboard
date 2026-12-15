@@ -7,6 +7,7 @@
 
 import Foundation
 import PooTools
+import PToolsLogging
 import CoreLocation
 
 public nonisolated struct PTTripOffRoadEvent: Codable, Sendable {
@@ -1008,7 +1009,7 @@ public class PTTripManager: NSObject {
                     guard let self, self.historyWriteRevision == revision else { return }
                     self.lastHistoryLocalError = error.localizedDescription
                     self.lastPersistenceError = error.localizedDescription
-                    PTNSLogConsole("❌ [行程记录] 数据编码或本地保存失败: \(error.localizedDescription)")
+                    PTLogger.error("history.local_commit.failed", category: .database)
                 }
             }
         }
@@ -1351,7 +1352,7 @@ public class PTTripManager: NSObject {
                 // was deleted while the detached builder was running.
                 try await PTRideBlackBoxStore.shared.clearJournal(forRideStartTime: start, through: endTime)
             } catch {
-                PTNSLogConsole("❌ [Moto Black Box] 本地事件片段保存失败: \(error.localizedDescription)")
+                PTLogger.error("blackbox.commit.failed", category: .database)
             }
         }
 
@@ -1385,7 +1386,7 @@ public class PTTripManager: NSObject {
                     )
                 }
             } catch {
-                PTNSLogConsole("❌ [行程报告] GPX 保存失败 [\(fileName)]: \(error.localizedDescription)")
+                PTLogger.error("ride.export.failed", category: .media)
             }
         }
     }
@@ -1462,7 +1463,7 @@ public class PTTripManager: NSObject {
                     checkpointAt: now
                 )
             } catch {
-                PTNSLogConsole("⚠️ [Moto Black Box] 活动行程检查点保存失败: \(error.localizedDescription)")
+                PTLogger.warning("blackbox.checkpoint.failed", category: .database)
             }
         }
         blackBoxCheckpointTask = checkpointTask
@@ -1474,8 +1475,16 @@ public class PTTripManager: NSObject {
     private func recoverBlackBoxJournal() {
         let clearGeneration = historyClearGeneration
         let load = historyLoadTask
-        blackBoxRecoveryTask = Task { [weak self] in
-            defer { self?.blackBoxRecoveryTask = nil }
+        let id = UUID()
+        blackBoxMutationID = id
+        let task = Task { @MainActor [weak self] in
+            defer {
+                self?.blackBoxRecoveryTask = nil
+                if self?.blackBoxMutationID == id {
+                    self?.blackBoxMutationID = nil
+                    self?.blackBoxMutationTask = nil
+                }
+            }
             do {
                 guard let journal = try await PTRideBlackBoxStore.shared.recoverJournal() else { return }
                 // Existing history tombstones survive process termination.
@@ -1496,26 +1505,19 @@ public class PTTripManager: NSObject {
                     createdAt: journal.checkpointAt,
                     origin: .recovered
                 )
-                // Recovery may enqueue after a user clear; recheck the
-                // generation at execution. No new recording checkpoint waits
-                // for the entire mutation chain, only for this recovery read.
-                self.enqueueBlackBoxMutation { [weak self] in
-                    do {
-                        if !clips.isEmpty, self?.historyClearGeneration == clearGeneration {
-                            _ = try await PTRideBlackBoxStore.shared.append(clips)
-                            if self?.historyClearGeneration == clearGeneration {
-                                NotificationCenter.default.post(name: PTRideBlackBoxUpdated, object: clips)
-                            }
-                        }
-                        try await PTRideBlackBoxStore.shared.clearJournal(forRideStartTime: journal.rideStartTime, through: journal.checkpointAt)
-                    } catch {
-                        PTNSLogConsole("⚠️ [Moto Black Box] 中断行程片段保存失败")
+                if !clips.isEmpty, self.historyClearGeneration == clearGeneration {
+                    _ = try await PTRideBlackBoxStore.shared.append(clips)
+                    if self.historyClearGeneration == clearGeneration {
+                        NotificationCenter.default.post(name: PTRideBlackBoxUpdated, object: clips)
                     }
                 }
+                try await PTRideBlackBoxStore.shared.clearJournal(forRideStartTime: journal.rideStartTime, through: journal.checkpointAt)
             } catch {
-                PTNSLogConsole("⚠️ [Moto Black Box] 中断行程检查点恢复失败: \(error.localizedDescription)")
+                PTLogger.warning("blackbox.recovery.failed", category: .database)
             }
         }
+        blackBoxRecoveryTask = task
+        blackBoxMutationTask = task
     }
     
     deinit {
@@ -1740,7 +1742,7 @@ extension PTTripManager {
             }
         }
 
-        PTNSLogConsole("🗑️ [行程管理] 完美删除行程: \(trip.startTime)，并已释放关联的磁盘空间。")
+        PTLogger.debug("history.delete.requested", category: .database)
     }
     
     /// 辅助方法：物理删除 iOS 沙盒中的指定文件
@@ -1755,15 +1757,15 @@ extension PTTripManager {
                     deleteFromICloud: true
                 )
                 if result.didDeleteLocal {
-                    PTNSLogConsole("🗑️ [文件清理] 已删除本地缓存文件: \(fileName)")
+                    PTLogger.debug("history.asset.local_delete.success", category: .database)
                 }
-                if let cloudErrorDescription = result.cloudErrorDescription {
-                    PTNSLogConsole("⚠️ [文件清理] 本地已处理，但 iCloud 删除失败 [\(fileName)]: \(cloudErrorDescription)")
+                if result.cloudErrorDescription != nil {
+                    PTLogger.warning("history.asset.cloud_delete.failed", category: .database)
                 } else if result.didDeleteCloud {
-                    PTNSLogConsole("☁️🗑️ [文件清理] 已删除 iCloud 文件: \(fileName)")
+                    PTLogger.debug("history.asset.cloud_delete.success", category: .database)
                 }
             } catch {
-                PTNSLogConsole("❌ [文件清理] 删除失败 [\(fileName)]: \(error.localizedDescription)")
+                PTLogger.error("history.asset.delete.failed", category: .database)
             }
         }
     }

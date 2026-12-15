@@ -9,6 +9,7 @@ import Foundation
 import WeatherKit
 import CoreLocation
 import PooTools
+import PToolsLogging
 import QWeatherSDK
 
 @MainActor
@@ -71,7 +72,7 @@ final class PTWeatherManager {
     // MARK: - 🌟 新增：强制刷新天气
     /// 无视时间和距离限制，立刻强制请求最新天气
     public func forceRefreshWeather(for location: CLLocation) {
-        PTNSLogConsole("🔄 [天气服务] 用户触发强制刷新天气...")
+        PTLogger.debug("weather.refresh.requested", category: .network)
         requestGeneration &+= 1
         requestTask?.cancel()
         requestTask = nil
@@ -127,7 +128,7 @@ final class PTWeatherManager {
         UserDefaults.standard.set(location.coordinate.latitude, forKey: kLastFetchLat)
         UserDefaults.standard.set(location.coordinate.longitude, forKey: kLastFetchLon)
         
-        PTNSLogConsole("🛰️ [天气服务] 准备向 Apple 索取最新天气... (当前重试次数: \(retryCount))")
+        PTLogger.debug("weather.primary.request", category: .network)
         
         // Cancel superseded work; only the latest accepted location may update UI or retry state.
         requestGeneration &+= 1
@@ -139,7 +140,7 @@ final class PTWeatherManager {
                 let weather = try await weatherService.weather(for: location)
                 guard !Task.isCancelled, self.requestGeneration == generation else { return }
                 let currentCondition = weather.currentWeather.condition
-                PTNSLogConsole("🌤️ 实时天气获取成功: \(currentCondition.description)")
+                PTLogger.debug("weather.primary.success", category: .network)
                 
                 self.retryCount = 0
                 
@@ -153,7 +154,7 @@ final class PTWeatherManager {
             } catch {
                 guard !Task.isCancelled, self.requestGeneration == generation else { return }
                 self.requestTask = nil
-                PTNSLogConsole("❌ [天气服务] 请求失败: \(error.localizedDescription)")
+                PTLogger.warning("weather.primary.failed", category: .network)
                 
                 // 🌟 第四步：失败与重试逻辑的智能分流
                 self.retryCount += 1
@@ -162,10 +163,10 @@ final class PTWeatherManager {
                     // 情况 A：主动清空记录的时间，让下一次定位回调能立刻突破拦截阀，实现快速重试
                     self.cachedFetchTime = nil
                     UserDefaults.standard.removeObject(forKey: kLastFetchTime)
-                    PTNSLogConsole("⚠️ [天气服务] 启动快速重试，准备进行第 \(self.retryCount + 1) 次尝试。")
+                    PTLogger.debug("weather.primary.retry", category: .network)
                 } else {
                     // 情况 B：触发熔断保护，进入 30 分钟休眠期，并开启降级方案
-                    PTNSLogConsole("⛔ [天气服务] 已连续失败 \(self.maxRetryLimit) 次！触发熔断保护。")
+                    PTLogger.warning("weather.primary.circuit_open", category: .network)
                     self.fetchQWeatherFallback(for: location, generation: generation)
                 }
             }
@@ -176,7 +177,7 @@ final class PTWeatherManager {
     /// 使用和风天气 API 获取备用天气数据
     private func fetchQWeatherFallback(for location: CLLocation, generation: UInt64) {
         guard let qWeatherService else {
-            PTNSLogConsole("ℹ️ [和风降级服务] 服务尚未初始化，跳过备用请求。")
+            PTLogger.debug("weather.fallback.unavailable", category: .network)
             return
         }
 
@@ -200,7 +201,7 @@ final class PTWeatherManager {
             } catch {
                 guard !Task.isCancelled, self.requestGeneration == generation else { return }
                 self.requestTask = nil
-                PTNSLogConsole("❌ [和风降级服务] 请求彻底失败: \(error)")
+                PTLogger.warning("weather.fallback.failed", category: .network)
             }
         }
     }
