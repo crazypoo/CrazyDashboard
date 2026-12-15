@@ -132,16 +132,16 @@ public final class PTRidePhotoAttachmentStore {
     }
 
     public func fileURL(for attachment: PTRidePhotoAttachment) -> URL? {
-        guard attachments.contains(where: { $0.id == attachment.id }) else { return nil }
-        let url = storageDirectory.appendingPathComponent(attachment.localFileName)
+        guard let current = attachments.first(where: { $0.id == attachment.id && $0.tripID == attachment.tripID }),
+              let url = safeFileURL(for: current.localFileName) else { return nil }
         return fileManager.fileExists(atPath: url.path) ? url : nil
     }
 
     public func delete(_ attachment: PTRidePhotoAttachment) throws {
-        guard let index = attachments.firstIndex(where: { $0.id == attachment.id }) else {
+        guard let index = attachments.firstIndex(where: { $0.id == attachment.id && $0.tripID == attachment.tripID }),
+              let url = safeFileURL(for: attachments[index].localFileName) else {
             throw PTRidePhotoError.photoNotFound
         }
-        let url = storageDirectory.appendingPathComponent(attachment.localFileName)
         if fileManager.fileExists(atPath: url.path) {
             try fileManager.removeItem(at: url)
         }
@@ -151,13 +151,23 @@ public final class PTRidePhotoAttachmentStore {
 }
 
 private extension PTRidePhotoAttachmentStore {
+    func safeFileURL(for name: String) -> URL? {
+        guard !name.isEmpty, name != ".", name != "..", !name.contains("/"), !name.contains("\\") else { return nil }
+        let root = storageDirectory.resolvingSymlinksInPath().standardizedFileURL
+        let url = root.appendingPathComponent(name)
+        guard url.resolvingSymlinksInPath().standardizedFileURL.deletingLastPathComponent() == root,
+              (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { return nil }
+        return url
+    }
+
     func load() {
         guard let data = userDefaults.data(forKey: Self.metadataKey),
               let values = try? JSONDecoder().decode([PTRidePhotoAttachment].self, from: data) else {
             return
         }
         attachments = values.filter {
-            fileManager.fileExists(atPath: storageDirectory.appendingPathComponent($0.localFileName).path)
+            guard let url = safeFileURL(for: $0.localFileName) else { return false }
+            return fileManager.fileExists(atPath: url.path)
         }
     }
 
@@ -171,8 +181,9 @@ private extension PTRidePhotoAttachmentStore {
         let sorted = attachments.sorted { $0.createdAt < $1.createdAt }
         let removeCount = attachments.count - Self.maximumRecordCount
         for attachment in sorted.prefix(removeCount) {
-            let url = storageDirectory.appendingPathComponent(attachment.localFileName)
-            try? fileManager.removeItem(at: url)
+            if let url = safeFileURL(for: attachment.localFileName) {
+                try? fileManager.removeItem(at: url)
+            }
         }
         let ids = Set(sorted.prefix(removeCount).map(\.id))
         attachments.removeAll { ids.contains($0.id) }
@@ -235,18 +246,27 @@ nonisolated private enum PTRidePhotoCodec {
 @MainActor
 final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
                                               PHPickerViewControllerDelegate,
-                                              UITableViewDataSource,
                                               UITableViewDelegate {
     private let tripID: String
     private let store: PTRidePhotoAttachmentStore
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
     private let emptyStateLabel = UILabel()
+    private var displayed: [PTRidePhotoAttachment] = []
+    private var displayedByID: [UUID: PTRidePhotoAttachment] = [:]
+    private var pageVisible = false
+    private var thumbnailTasks: [ObjectIdentifier: (UUID, Task<Void, Never>)] = [:]
+    private var importTask: Task<Void, Never>?
+    private var importID: UUID?
+    private lazy var dataSource = UITableViewDiffableDataSource<Int, UUID>(tableView: tableView) { [weak self] table, indexPath, id in
+        guard let self, let attachment = self.displayedByID[id] else { return UITableViewCell() }
+        return self.makeCell(table, indexPath: indexPath, attachment: attachment)
+    }
 
     lazy var addAction:PTBaseButton = {
         let view = PTBaseButton(type: .custom)
         view.setImage(UIImage(.plus.circleFill), for: .normal)
-        view.addActionHandlers { sender in
-            self.addPhotos()
+        view.addActionHandlers { [weak self] _ in
+            self?.addPhotos()
         }
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
         view.accessibilityLabel = PTDashboardConfig.languageFunc(text: "ride_photo_add")
@@ -268,7 +288,6 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         pt_Title = PTDashboardConfig.languageFunc(text: "ride_replay_photos")
         view.backgroundColor = .black
         tableView.backgroundColor = .clear
-        tableView.dataSource = self
         tableView.delegate = self
         tableView.rowHeight = 76
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "PTRidePhotoCell")
@@ -278,6 +297,10 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         emptyStateLabel.numberOfLines = 0
         emptyStateLabel.accessibilityIdentifier = "ridePhotos.emptyState"
         tableView.backgroundView = emptyStateLabel
+        _ = dataSource
+        var initial = NSDiffableDataSourceSnapshot<Int, UUID>()
+        initial.appendSections([0])
+        dataSource.apply(initial, animatingDifferences: false)
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
             make.left.right.bottom.equalToSuperview()
@@ -288,19 +311,54 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        tableView.reloadData()
-        updateEmptyState()
+        pageVisible = true
+        renderAttachments()
+        // Cancelled thumbnail bindings must restart even if the list did not change.
+        for cell in tableView.visibleCells {
+            guard let path = tableView.indexPath(for: cell), let id = dataSource.itemIdentifier(for: path),
+                  let attachment = displayedByID[id] else { continue }
+            bindThumbnail(to: cell, attachment: attachment)
+        }
         setCustomRightButtons(buttons: [addAction])
     }
 
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        store.attachments(for: tripID).count
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        pageVisible = false
+        for entry in thumbnailTasks.values { entry.1.cancel() }
+        thumbnailTasks.removeAll()
+        if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            importID = nil
+            importTask?.cancel()
+            importTask = nil
+        }
     }
 
-    func tableView(_ tableView: UITableView,
-                   cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+    @MainActor deinit {
+        importTask?.cancel()
+        for entry in thumbnailTasks.values { entry.1.cancel() }
+    }
+
+    private func renderAttachments() {
+        // Keep one coherent sorted snapshot for all cell and action callbacks.
+        var seen = Set<UUID>()
+        let next = store.attachments(for: tripID).filter { seen.insert($0.id).inserted }
+        if next != displayed {
+            let previous = displayedByID
+            displayed = next
+            displayedByID = Dictionary(uniqueKeysWithValues: next.map { ($0.id, $0) })
+            var snapshot = NSDiffableDataSourceSnapshot<Int, UUID>()
+            snapshot.appendSections([0])
+            snapshot.appendItems(next.map(\.id), toSection: 0)
+            snapshot.reconfigureItems(next.filter { previous[$0.id] != nil && previous[$0.id] != $0 }.map(\.id))
+            dataSource.apply(snapshot, animatingDifferences: false)
+        }
+        updateEmptyState()
+    }
+
+    private func makeCell(_ tableView: UITableView, indexPath: IndexPath,
+                          attachment: PTRidePhotoAttachment) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "PTRidePhotoCell", for: indexPath)
-        let attachment = store.attachments(for: tripID)[indexPath.row]
         cell.accessibilityIdentifier = attachment.id.uuidString
         var content = cell.defaultContentConfiguration()
         content.text = attachment.fileName
@@ -311,35 +369,46 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         content.imageProperties.tintColor = PTDashboardConfig.shared.appMainColor
         cell.contentConfiguration = content
         cell.backgroundColor = .clear
-
-        if let url = store.fileURL(for: attachment) {
-            Task { @MainActor [weak cell] in
-                let data = try? await Task.detached(priority: .utility) {
-                    try Data(contentsOf: url, options: .mappedIfSafe)
-                }.value
-                guard let cell,
-                      cell.accessibilityIdentifier == attachment.id.uuidString,
-                      let data,
-                      let decodedImage = UIImage(data: data),
-                      let image = await decodedImage.byPreparingThumbnail(ofSize: CGSize(width: 56, height: 56)) else {
-                    return
-                }
-                var updated = cell.defaultContentConfiguration()
-                updated.text = attachment.fileName
-                updated.secondaryText = Self.byteText(attachment.byteCount)
-                updated.textProperties.color = .white
-                updated.secondaryTextProperties.color = .systemGray
-                updated.image = image
-                cell.contentConfiguration = updated
-            }
-        }
+        bindThumbnail(to: cell, attachment: attachment)
         return cell
+    }
+
+    private func bindThumbnail(to cell: UITableViewCell, attachment: PTRidePhotoAttachment) {
+        let key = ObjectIdentifier(cell)
+        thumbnailTasks.removeValue(forKey: key)?.1.cancel()
+        guard pageVisible, let url = store.fileURL(for: attachment) else { return }
+        let token = UUID()
+        let task = Task { @MainActor [weak self, weak cell] in
+            defer {
+                if self?.thumbnailTasks[key]?.0 == token { self?.thumbnailTasks.removeValue(forKey: key) }
+            }
+            let worker = Task.detached(priority: .utility) {
+                guard !Task.isCancelled else { return nil as CGImage? }
+                return PTImageDownsampler.decode(url: url, targetSize: CGSize(width: 112, height: 112), scale: 1)?.cgImage
+            }
+            let bitmap = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, let self, self.pageVisible,
+                  self.thumbnailTasks[key]?.0 == token, let cell,
+                  cell.accessibilityIdentifier == attachment.id.uuidString,
+                  self.displayedByID[attachment.id] == attachment,
+                  self.store.fileURL(for: attachment) == url, let bitmap else { return }
+            guard var updated = cell.contentConfiguration as? UIListContentConfiguration else { return }
+            updated.image = UIImage(cgImage: bitmap, scale: 2, orientation: .up)
+            cell.contentConfiguration = updated
+        }
+        thumbnailTasks[key] = (token, task)
+    }
+
+    func tableView(_ tableView: UITableView, didEndDisplaying cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        thumbnailTasks.removeValue(forKey: ObjectIdentifier(cell))?.1.cancel()
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        let attachment = store.attachments(for: tripID)[indexPath.row]
-        guard let url = store.fileURL(for: attachment) else { return }
+        guard pageVisible, let id = dataSource.itemIdentifier(for: indexPath),
+              let attachment = displayedByID[id], let url = store.fileURL(for: attachment) else { return }
         navigationController?.pushViewController(
             PTRidePhotoPreviewViewController(title: attachment.fileName, fileURL: url),
             animated: true
@@ -349,18 +418,18 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     func tableView(_ tableView: UITableView,
                    trailingSwipeActionsConfigurationForRowAt indexPath: IndexPath)
         -> UISwipeActionsConfiguration? {
+        guard let id = dataSource.itemIdentifier(for: indexPath), let attachment = displayedByID[id] else { return nil }
         let action = UIContextualAction(
             style: .destructive,
             title: PTDashboardConfig.languageFunc(text: "garage_document_delete")
         ) { [weak self] _, _, completion in
-            guard let self else {
+            guard let self, self.pageVisible, self.displayedByID[id] == attachment else {
                 completion(false)
                 return
             }
             do {
-                try self.store.delete(self.store.attachments(for: self.tripID)[indexPath.row])
-                tableView.deleteRows(at: [indexPath], with: .automatic)
-                self.updateEmptyState()
+                try self.store.delete(attachment)
+                self.renderAttachments()
                 completion(true)
             } catch {
                 self.showMessage(error.localizedDescription)
@@ -371,6 +440,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     }
 
     @objc private func addPhotos() {
+        guard pageVisible, importTask == nil, presentedViewController == nil else { return }
         var configuration = PHPickerConfiguration()
         configuration.filter = .images
         configuration.selectionLimit = 20
@@ -381,28 +451,41 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     }
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-        dismiss(animated: true)
-        guard !results.isEmpty else { return }
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            for result in results {
+        picker.dismiss(animated: true)
+        guard !results.isEmpty, importTask == nil,
+              !isMovingFromParent, !isBeingDismissed else { return }
+        let token = UUID()
+        importID = token
+        importTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.importID == token {
+                    self?.importID = nil
+                    self?.importTask = nil
+                    self?.renderAttachments()
+                }
+            }
+            for result in results.prefix(20) {
+                guard !Task.isCancelled, self?.importID == token else { return }
                 do {
                     let data = try await Self.loadData(from: result.itemProvider)
-                    let normalizedData = await Task.detached(priority: .utility) {
+                    let worker = Task.detached(priority: .utility) {
                         PTRidePhotoCodec.normalizedJPEG(data: data)
-                    }.value
+                    }
+                    let normalizedData = await withTaskCancellationHandler {
+                        await worker.value
+                    } onCancel: { worker.cancel() }
+                    guard !Task.isCancelled, let self, self.importID == token else { return }
                     _ = try self.store.add(
                         data: normalizedData,
                         fileName: "Ride-\(UUID().uuidString.prefix(8)).jpg",
                         tripID: self.tripID
                     )
                 } catch {
-                    self.showMessage(error.localizedDescription)
+                    guard !Task.isCancelled, self?.importID == token else { return }
+                    self?.showMessage(error.localizedDescription)
                     break
                 }
             }
-            self.tableView.reloadData()
-            self.updateEmptyState()
         }
     }
 }
@@ -428,6 +511,8 @@ private extension PTRidePhotoGalleryViewController {
     }
 
     func showMessage(_ message: String) {
+        guard pageVisible, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              presentedViewController == nil else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "alert_title"),
             message: message,
@@ -444,7 +529,7 @@ private extension PTRidePhotoGalleryViewController {
     // ES: Mantiene el estado vacío fuera del origen de datos para que las celdas representen solo archivos reales.
     // 中文：将空状态放在数据源之外，确保照片单元格只代表真实文件。
     func updateEmptyState() {
-        emptyStateLabel.isHidden = !store.attachments(for: tripID).isEmpty
+        emptyStateLabel.isHidden = !displayed.isEmpty
     }
 }
 
