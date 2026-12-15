@@ -59,10 +59,9 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
         // 视图即将消失（比如返回上一页）时：强制恢复为竖屏
         PTRotationManager.shared.rotationToPortrait()
         
-        if let scene = viewIfLoaded?.window?.windowScene?.delegate as? SceneDelegate {
-            scene.weatherOverlay.snp.remakeConstraints { make in
-                make.edges.equalToSuperview()
-            }
+        if let windowScene = viewIfLoaded?.window?.windowScene,
+           let owner = windowScene.delegate as? SceneDelegate {
+            owner.updateWeatherOverlayLayout(in: windowScene)
         }
         
         if !PTDashboardConfig.shared.blueConnected {
@@ -216,10 +215,9 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
     override func viewControllerOrientation(_ orientationMask: UIInterfaceOrientationMask) {
         super.viewControllerOrientation(orientationMask)
         
-        if let scene = SceneDelegate.sceneDelegate() as? SceneDelegate {
-            scene.weatherOverlay.snp.remakeConstraints { make in
-                make.edges.equalToSuperview()
-            }
+        if let windowScene = viewIfLoaded?.window?.windowScene,
+           let owner = windowScene.delegate as? SceneDelegate {
+            owner.updateWeatherOverlayLayout(in: windowScene)
         }
         
         view.addSubviews([dashBoard])
