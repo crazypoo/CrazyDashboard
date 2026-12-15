@@ -265,6 +265,23 @@ User requested prioritizing code business logic and performing verification inde
 - Static protected-tree audit: both recursive trees complete; 111/111 protected blobs unchanged against `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`. Zero BLE/OBD prefix diff; project.pbxproj, Package.resolved, Package.swift, Podfile/lock, compatibility directory, entitlements and Info.plist unchanged.
 - Pending code work includes history merge/clear and durable queue recovery, scene UI/navigation/settings, media cancellation and ordinary preference adapters, location/map and audio presentation, dependency/import/concurrency isolation. Build/runtime/measurement/field gates are explicitly delegated to the user, not counted as implemented or verified.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch W — code business logic only
+
+- 093/091/094: both encrypted queues keep the existing final UUID.json / UUID.bin format. Shared transaction stages the metadata and ciphertext, verifies SHA-256 and size by bounded reads, then moves the ciphertext and commit marker; recover complete staged entries on subsequent reads/enqueue. Existing committed UUID entries are immutable and duplicate queue requests idempotent. Successful/failed stale upload callbacks match payload hash before changing queue entries. Submission/attachment ID guards and consent/history generations prevent overlapping work and stale status publication. Status store persists before replacing its cache, retains existing submission/reply revisions, and tolerates duplicate IDs on load. Error metadata uses bounded type classification. Existing synthetic fixture hashes adjusted for the digest check; no tests run. Remaining: local status and ciphertext are not one atomic transaction, interrupted incomplete staging requires cleanup/retry policy, and CloudKit serverRecordChanged acceptance/reconciliation and fault verification remain open.
+- 020/063/064/070: critical history mutations still commit locally immediately. Merge local persisted data before writing; preserve corrupt bytes successfully before recovery replacement. Cloud read/decode errors no longer mean empty history, and local/cloud errors are kept separately. Before publication read/merge the remote document against the current committed local revision, reject stale actor generations, use existing v3 schema and tombstones, and publish through one latest-slot cloud worker with one bounded retry. Reconciled records refresh the in-memory history only for current revision. No change to vehicle callbacks, raw samples or report generation. Concurrent cross-device conflict versions and physical interruption recovery remain open; this is not a distributed compare-and-swap guarantee.
+- 071/072: current-weather throttle state cached in memory, nearby requests join in-flight work before creating a provider task; forced refresh invalidates prior work. Remove unconditional per-position weather Task allocation at the existing MainActor-owned entry. Preserve 30-minute/10-km thresholds, retry/fallback, existing SDKs, and remaining ride/navigation/anti-theft sampling and callbacks. 072 remains partial for wider location presentation separation.
+- 073: distinct mutable annotation instances for phone and CarPlay per peer ID; reuse and update only changed coordinates/course, avoid creating inactive map surfaces from peer updates or delayed appearance callbacks, nonvisible transforms nonanimated. Navigation attachment and AMap coordinates remain unchanged.
+- 105: bounded hash reads and off-main history cloud merge/decoding; no broad IO executor migration claimed.
+
+## Cumulative implementation accounting (2026-12-15, continuation W)
+
+- Code checkpoint `d90e78a389f4c9c0fc0da575c215ced0a0f97a78`; six code commits touching 10 implementation files and one existing test fixture before progress update. Source commits: `ca3eaa793d53caa93c8bb7566a4f46694af5872e`, `d10b3d7dd40d0105752f31b00753c1a40df7861a`, `d13b820313b989b8bf7e2edf1c18518b6dd40fd2`, `8198015513a4d7318c784d27b76b63838a988738`, `3f95bc9da3e66a8ed5e86cf5b5b32aeda266a9b8`, `d90e78a389f4c9c0fc0da575c215ced0a0f97a78`.
+- Code implemented: 45/120 (37.50%); partial 40; retained 5; documented 2; pending 28. Code + retained + documented = 52/120 (43.33%); 063/071/073 advanced to implemented, 072 to partial. No verification-only task promoted. 68 tasks still lack complete implementation/decision/document closure, including explicit verification gates delegated to user.
+- Static recursive Git tree comparison: 111 protected blobs unchanged from `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no BLE/OBD prefix diff, no project/lockfile/compatibility/entitlement/plist changes. No PTools repository changes.
+- No build, XCTest, simulator, device/vehicle, Actions or performance run in this continuation, per user instruction. Existing fixture changed only to use actual synthetic ciphertext hash. No measured performance or runtime acceptance claimed.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -286,7 +303,7 @@ User requested prioritizing code business logic and performing verification inde
 | CD-MODERN-017 | PARTIAL |
 | CD-MODERN-018 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-019 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-020 | PARTIAL — completed-ride journal cleanup is scoped; history clear and cross-device reconciliation still need closure |
+| CD-MODERN-020 | PARTIAL — local history merges before commit; cloud read/merge before overwrite and corrupt input backup; simultaneous cross-device file conflicts remain |
 | CD-MODERN-021 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-022 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-023 | CODE IMPLEMENTED — verification pending |
@@ -329,17 +346,17 @@ User requested prioritizing code business logic and performing verification inde
 | CD-MODERN-060 | PENDING |
 | CD-MODERN-061 | PENDING |
 | CD-MODERN-062 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-063 | PARTIAL |
+| CD-MODERN-063 | CODE IMPLEMENTED — immediate local mutation writes and latest-slot single-flight cloud publication; verification delegated |
 | CD-MODERN-064 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-065 | PARTIAL |
 | CD-MODERN-066 | PENDING |
 | CD-MODERN-067 | PENDING |
 | CD-MODERN-068 | PARTIAL — journal ownership, checkpoint ordering and stale recovery callback strengthened; offline export/retention pending |
 | CD-MODERN-069 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-070 | PARTIAL |
-| CD-MODERN-071 | PARTIAL |
-| CD-MODERN-072 | PENDING |
-| CD-MODERN-073 | PARTIAL |
+| CD-MODERN-070 | PARTIAL — staged feedback recovery and history corruption preservation added; fault injection delegated |
+| CD-MODERN-071 | CODE IMPLEMENTED — in-memory throttle state and nearby in-flight admission before provider task creation; verification delegated |
+| CD-MODERN-072 | PARTIAL — weather submission separated from provider task admission; broader presentation consumers remain |
+| CD-MODERN-073 | CODE IMPLEMENTED — independent phone/CarPlay annotations keyed by peer ID; no hidden map creation from peer updates; verification delegated |
 | CD-MODERN-074 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-075 | PARTIAL |
 | CD-MODERN-076 | CODE IMPLEMENTED — verification pending |
@@ -357,10 +374,10 @@ User requested prioritizing code business logic and performing verification inde
 | CD-MODERN-088 | PENDING |
 | CD-MODERN-089 | PARTIAL |
 | CD-MODERN-090 | PENDING |
-| CD-MODERN-091 | PARTIAL |
+| CD-MODERN-091 | PARTIAL — duplicate submission and status revision protection; UI consolidation remains |
 | CD-MODERN-092 | PARTIAL |
-| CD-MODERN-093 | PARTIAL — consent epoch and attachment purge barrier added; duplicate/crash recovery still pending |
-| CD-MODERN-094 | PARTIAL — consent checked again before CloudKit save and attachment purge parity; full privacy audit pending |
+| CD-MODERN-093 | PARTIAL — immutable encrypted UUID entries, staged two-file transaction, SHA-256 validation, roll-forward and hash-matched acknowledgement; cross-store/CloudKit completion reconciliation remains |
+| CD-MODERN-094 | PARTIAL — bounded error classification, consent checks after queue and status operations; full research privacy audit remains |
 | CD-MODERN-095 | PARTIAL |
 | CD-MODERN-096 | PARTIAL |
 | CD-MODERN-097 | PENDING |
@@ -371,7 +388,7 @@ User requested prioritizing code business logic and performing verification inde
 | CD-MODERN-102 | PARTIAL |
 | CD-MODERN-103 | PARTIAL — MusicKit, lyric and feedback generations strengthened; global owner audit pending |
 | CD-MODERN-104 | PENDING |
-| CD-MODERN-105 | PARTIAL |
+| CD-MODERN-105 | PARTIAL — cloud history merge/decoding off-main, latest-slot publication; broader media and intelligence IO remains |
 | CD-MODERN-106 | PENDING |
 | CD-MODERN-107 | PENDING |
 | CD-MODERN-108 | PENDING |
