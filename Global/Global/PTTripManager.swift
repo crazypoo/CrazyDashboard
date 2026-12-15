@@ -9,7 +9,7 @@ import Foundation
 import PooTools
 import CoreLocation
 
-public struct PTTripOffRoadEvent: Codable, Sendable {
+public nonisolated struct PTTripOffRoadEvent: Codable, Sendable {
     public let timestamp: Date
     public let latitude: Double
     public let longitude: Double
@@ -29,7 +29,7 @@ public nonisolated struct PTLiveTripStats: Sendable {
     public let tractionLevelName: String
 }
 
-public struct PTRoutePoint: Codable, Sendable {
+public nonisolated struct PTRoutePoint: Codable, Sendable {
     public let lat: Double
     public let lon: Double
     
@@ -45,12 +45,12 @@ public struct PTRoutePoint: Codable, Sendable {
     public let slipRatio: Double
 }
 
-public enum PTTripDistanceSource: String, Codable, Sendable {
+public nonisolated enum PTTripDistanceSource: String, Codable, Sendable {
     case odometer
     case gps
 }
 
-public enum PTRideReviewEventType: String, Codable, Sendable, CaseIterable {
+public nonisolated enum PTRideReviewEventType: String, Codable, Sendable, CaseIterable {
     case hardBraking
     case hardAcceleration
     case heavyBump
@@ -68,7 +68,7 @@ public enum PTRideReviewEventType: String, Codable, Sendable, CaseIterable {
     }
 }
 
-public struct PTRideReviewEvent: Codable, Hashable, Sendable {
+public nonisolated struct PTRideReviewEvent: Codable, Hashable, Sendable {
     public let type: PTRideReviewEventType
     public let timestamp: Date
     public let latitude: Double
@@ -97,7 +97,7 @@ public struct PTRideReviewEvent: Codable, Hashable, Sendable {
 // EN: A stable report ID prevents equal timestamps from deleting or merging the wrong ride.
 // ES: Un identificador estable evita borrar o fusionar el viaje equivocado cuando las fechas coinciden.
 // 中文：稳定的报告 ID 可以避免相同时间戳导致误删或错误合并行程。
-public struct PTTripReport: Codable, Sendable {
+public nonisolated struct PTTripReport: Codable, Sendable {
     public let schemaVersion: Int = 2
     // EN: Private setters keep metadata immutable to callers while allowing the memberwise initializer to accept it.
     // ES: Los setters privados mantienen los metadatos inmutables para los llamadores y permiten recibirlos en el inicializador miembro a miembro.
@@ -149,6 +149,106 @@ public struct PTTripReport: Codable, Sendable {
     public let offRoadEvents: [PTTripOffRoadEvent] // 危险/脱困坐标点集合
     public let distanceSource: PTTripDistanceSource
     public let reviewEvents: [PTRideReviewEvent]
+}
+
+
+// Completed-ride value boundary. Capture once from the existing recording
+// state, then build a report without reading any managers, devices, clocks,
+// storage or UI. Array storage uses Swift copy-on-write.
+private nonisolated enum PTCompletedRideReportBuilder {
+    struct Identity: Sendable {
+        let id: String
+        let vehicleID: UUID?
+        let startTime: Date
+        let endTime: Date
+        let durationMinutes: Int
+        let gpxFileName: String?
+    }
+
+    struct Metrics: Sendable {
+        let maxSpeedKmh: Double
+        let maxRpm: Int
+        let startOdoKm: Double
+        let endOdoKm: Double
+        let distanceKm: Double
+        let avgConsumption: Double
+        let maxLeanAngleLeft: Double
+        let maxLeanAngleRight: Double
+        let maxAccelerationG: Double
+        let maxBrakingG: Double
+        let maxCorneringG: Double
+        let maxBumpG: Double
+        let maxPitchUp: Double
+        let maxPitchDown: Double
+        let idleTimeSeconds: TimeInterval
+        let best0To100Time: TimeInterval?
+        let maxSlipRatio: Double
+        let distanceSource: PTTripDistanceSource
+        let recordedMinimumSpeed: Double
+    }
+
+    struct Traces: Sendable {
+        let leanAngleTrace: [Double]
+        let gForceYTrace: [Double]
+        let gForceXTrace: [Double]
+        let gForceZTrace: [Double]
+        let pitchTrace: [Double]
+        let relativeAltitudeTrace: [Double]
+        let pressureTrace: [Double]
+        let speedTrace: [Double]
+        let rpmTrace: [Int]
+        let slipRatioTrace: [Double]
+    }
+
+    struct Events: Sendable {
+        let offRoadEvents: [PTTripOffRoadEvent]
+        let reviewEvents: [PTRideReviewEvent]
+    }
+
+    static func build(identity: Identity, metrics: Metrics, traces: Traces, events: Events) -> PTTripReport {
+        PTTripReport(
+            id: identity.id,
+            vehicleID: identity.vehicleID,
+            startTime: identity.startTime,
+            endTime: identity.endTime,
+            durationMinutes: identity.durationMinutes,
+            maxSpeedKmh: metrics.maxSpeedKmh,
+            maxRpm: metrics.maxRpm,
+            startOdoKm: metrics.startOdoKm,
+            endOdoKm: metrics.endOdoKm,
+            distanceKm: metrics.distanceKm,
+            avgConsumption: metrics.avgConsumption,
+            maxLeanAngleLeft: metrics.maxLeanAngleLeft,
+            maxLeanAngleRight: metrics.maxLeanAngleRight,
+            leanAngleTrace: traces.leanAngleTrace,
+            maxAccelerationG: metrics.maxAccelerationG,
+            maxBrakingG: metrics.maxBrakingG,
+            maxCorneringG: metrics.maxCorneringG,
+            maxBumpG: metrics.maxBumpG,
+            maxPitchUp: metrics.maxPitchUp,
+            maxPitchDown: metrics.maxPitchDown,
+            gForceYTrace: traces.gForceYTrace,
+            gForceXTrace: traces.gForceXTrace,
+            gForceZTrace: traces.gForceZTrace,
+            pitchTrace: traces.pitchTrace,
+            relativeAltitudeTrace: traces.relativeAltitudeTrace,
+            pressureTrace: traces.pressureTrace,
+            idleTimeSeconds: metrics.idleTimeSeconds,
+            speedTrace: traces.speedTrace,
+            rpmTrace: traces.rpmTrace,
+            best0To100Time: metrics.best0To100Time,
+            gpsAvgSpeedKmh: PTTripPresentationStatistics.averageSpeed(distanceKm: metrics.distanceKm, durationSeconds: identity.endTime.timeIntervalSince(identity.startTime)),
+            gpsMaxSpeedKmh: metrics.maxSpeedKmh,
+            gpsMinSpeedKmh: PTTripPresentationStatistics.minimumSpeed(metrics.recordedMinimumSpeed),
+            gpxFileName: identity.gpxFileName,
+            maxSlipRatio: metrics.maxSlipRatio,
+            heavySlipCount: events.offRoadEvents.count,
+            slipRatioTrace: traces.slipRatioTrace,
+            offRoadEvents: events.offRoadEvents,
+            distanceSource: metrics.distanceSource,
+            reviewEvents: events.reviewEvents
+        )
+    }
 }
 
 private nonisolated struct PTTripHistoryDocument: Codable, Sendable {
@@ -1128,8 +1228,6 @@ public class PTTripManager: NSObject {
         
         let finalDistance = currentDistanceKm
         
-        let hardwareAvgSpeed = PTTripPresentationStatistics.averageSpeed(distanceKm: finalDistance, durationSeconds: durationSec)
-        
         guard durationMin > 0 || finalDistance > 0.1 else {
             PTNSLogConsole("⚠️ [行程记录] 本次连接时间过短或未产生位移，已忽略。")
             let checkpointTask = blackBoxCheckpointTask
@@ -1159,55 +1257,52 @@ public class PTTripManager: NSObject {
         
         PTLocationUsageCoordinator.shared.release(.ride)
 
-        let report = PTTripReport(
-            id: reportID,
-            vehicleID: activeTripVehicleID,
-            startTime: start,
-            endTime: endTime,
-            durationMinutes: durationMin,
-            maxSpeedKmh: maxSpeed,
-            maxRpm: maxRpm,
-            startOdoKm: startOdo,
-            endOdoKm: latestOdo,
-            distanceKm: finalDistance,
-            avgConsumption: latestConsumption,
-            maxLeanAngleLeft: maxLeanLeft,
-            maxLeanAngleRight: maxLeanRight,
-            leanAngleTrace: leanTraceArray,
-            
-            // 新增的极限数据
-            maxAccelerationG: maxAccelG,
-            maxBrakingG: maxBrakeG,
-            maxCorneringG: maxCornerG,
-            maxBumpG: maxBump,
-            maxPitchUp: maxPitchUp,
-            maxPitchDown: maxPitchDown,
-            
-            // 新增的轨迹数据
-            gForceYTrace: gForceYTraceArray,
-            gForceXTrace: gForceXTraceArray,
-            gForceZTrace: gForceZTraceArray,
-            pitchTrace: pitchTraceArray,
-            
-            relativeAltitudeTrace: altitudeTraceArray,
-            
-            pressureTrace: pressureTraceArray,
-            idleTimeSeconds: idleTime,
-            speedTrace: speedTraceArray,
-            rpmTrace: rpmTraceArray,
-            best0To100Time: best0To100Time,
-            gpsAvgSpeedKmh: hardwareAvgSpeed, // 虽然参数名还叫 gpsAvgSpeedKmh，但它现在是更准的表显平均速度
-            gpsMaxSpeedKmh: maxSpeed,         // 保持一致
-            gpsMinSpeedKmh: PTTripPresentationStatistics.minimumSpeed(minSpeed),
-            
-            gpxFileName: generatedFileName,
-            
-            maxSlipRatio: maxSlipRatio,
-            heavySlipCount: offRoadEventsArray.count,
-            slipRatioTrace: slipRatioTraceArray,
-            offRoadEvents: offRoadEventsArray,
-            distanceSource: hasOdometerData ? .odometer : .gps,
-            reviewEvents: reviewEvents
+        let report = PTCompletedRideReportBuilder.build(
+            identity: .init(
+                id: reportID,
+                vehicleID: activeTripVehicleID,
+                startTime: start,
+                endTime: endTime,
+                durationMinutes: durationMin,
+                gpxFileName: generatedFileName
+            ),
+            metrics: .init(
+                maxSpeedKmh: maxSpeed,
+                maxRpm: maxRpm,
+                startOdoKm: startOdo,
+                endOdoKm: latestOdo,
+                distanceKm: finalDistance,
+                avgConsumption: latestConsumption,
+                maxLeanAngleLeft: maxLeanLeft,
+                maxLeanAngleRight: maxLeanRight,
+                maxAccelerationG: maxAccelG,
+                maxBrakingG: maxBrakeG,
+                maxCorneringG: maxCornerG,
+                maxBumpG: maxBump,
+                maxPitchUp: maxPitchUp,
+                maxPitchDown: maxPitchDown,
+                idleTimeSeconds: idleTime,
+                best0To100Time: best0To100Time,
+                maxSlipRatio: maxSlipRatio,
+                distanceSource: hasOdometerData ? .odometer : .gps,
+                recordedMinimumSpeed: minSpeed
+            ),
+            traces: .init(
+                leanAngleTrace: leanTraceArray,
+                gForceYTrace: gForceYTraceArray,
+                gForceXTrace: gForceXTraceArray,
+                gForceZTrace: gForceZTraceArray,
+                pitchTrace: pitchTraceArray,
+                relativeAltitudeTrace: altitudeTraceArray,
+                pressureTrace: pressureTraceArray,
+                speedTrace: speedTraceArray,
+                rpmTrace: rpmTraceArray,
+                slipRatioTrace: slipRatioTraceArray
+            ),
+            events: .init(
+                offRoadEvents: offRoadEventsArray,
+                reviewEvents: reviewEvents
+            )
         )
         activeTripVehicleID = nil
         
