@@ -225,9 +225,14 @@ public final class PTGarageAttachmentStore {
             throw PTGarageAttachmentError.attachmentNotFound
         }
         let stored = attachments[index]
+        guard stored == attachment,
+              !attachments.indices.contains(where: { $0 != index && attachments[$0].id == stored.id }) else {
+            throw PTGarageAttachmentError.storageUnavailable
+        }
+        let sharedFile = attachments.indices.contains { $0 != index && attachments[$0].localFileName == stored.localFileName }
+        let exists = try PTLocalAttachmentStaging.regularFileExists(at: url, manager: fileManager)
         try PTLocalAttachmentStaging.removeJournal(id: stored.id, in: storageDirectory, kind: .garageDocument)
-        if !attachments.indices.contains(where: { $0 != index && attachments[$0].localFileName == stored.localFileName }),
-           fileManager.fileExists(atPath: url.path) {
+        if !sharedFile, exists {
             try fileManager.removeItem(at: url)
         }
         attachments.remove(at: index)
@@ -265,7 +270,9 @@ private extension PTGarageAttachmentStore {
     func discardUnpublished(_ record: PTGarageAttachment) {
         try? PTLocalAttachmentStaging.removeJournal(id: record.id, in: storageDirectory, kind: .garageDocument)
         guard let url = localURL(for: record) else { return }
-        try? fileManager.removeItem(at: url)
+        if (try? PTLocalAttachmentStaging.regularFileExists(at: url, manager: fileManager)) == true {
+            try? fileManager.removeItem(at: url)
+        }
     }
 
     func recoverImports(_ entries: [PTGarageAttachment], persistedIDs: Set<UUID>) {
