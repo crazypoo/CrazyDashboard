@@ -69,3 +69,62 @@ public final class PTPerformanceMonitor: NSObject, MXMetricManagerSubscriber {
                        metadata: ["count": String(payloads.count)])
     }
 }
+
+// Local, explicitly enabled measurements for ordinary app business work.
+// No vehicle content, arbitrary labels, request URLs, persistent storage or
+// sinks. Existing MetricKit and signposts remain independent of this switch.
+@MainActor
+final class PTOrdinaryPerformanceMetrics {
+    static let shared = PTOrdinaryPerformanceMetrics()
+
+    enum Operation: String, CaseIterable {
+        case startup, announcementList, updateManifest, garageImport, ridePhotoImport
+    }
+
+    struct Token {
+        fileprivate let operation: Operation
+        fileprivate let start: TimeInterval
+        fileprivate let generation: UInt64
+    }
+
+    private(set) var enabled = PTLocalAppFlags.localPerformanceMetrics.isEnabled()
+    private var generation: UInt64 = 0
+    private var counts: [Operation: UInt64] = [:]
+    private var samples: [Operation: [Double]] = [:]
+
+    private init() {}
+
+    func setEnabled(_ enabled: Bool) {
+        guard self.enabled != enabled else { return }
+        self.enabled = enabled
+        PTLocalAppFlags.localPerformanceMetrics.set(enabled)
+        generation &+= 1
+        counts.removeAll()
+        samples.removeAll()
+    }
+
+    func begin(_ operation: Operation) -> Token? {
+        guard enabled else { return nil }
+        let count = counts[operation, default: 0]
+        counts[operation] = count &+ 1
+        // Sample frequently repeated list renders one in four; record the
+        // low-frequency startup and explicit user IO actions individually.
+        guard operation != .announcementList || count % 4 == 0 else { return nil }
+        return Token(operation: operation, start: ProcessInfo.processInfo.systemUptime, generation: generation)
+    }
+
+    func end(_ token: Token?) {
+        guard enabled, let token, token.generation == generation else { return }
+        let milliseconds = (ProcessInfo.processInfo.systemUptime - token.start) * 1000
+        guard milliseconds.isFinite, milliseconds >= 0 else { return }
+        var recent = samples[token.operation, default: []]
+        if recent.count >= 64 { recent.removeFirst() }
+        recent.append(milliseconds)
+        samples[token.operation] = recent
+    }
+
+    // Bounded value snapshot for developer inspection; no external sink.
+    func snapshot() -> [String: [Double]] {
+        Dictionary(uniqueKeysWithValues: samples.map { ($0.key.rawValue, $0.value) })
+    }
+}
