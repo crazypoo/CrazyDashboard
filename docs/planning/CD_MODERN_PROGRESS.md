@@ -70,7 +70,7 @@ Historical table superseded by the cumulative table below.
 - 078/079: music store coalesces identical active queries, honors fresh TTL only after permission/subscription preflight, forces explicit retries, clears unauthorized cache and protects against late permission replies; current CancellationError reaches a terminal state. Added request-count XCTest. No new Store or service.
 - 073: map peer display caches circular avatars per existing annotation identity, skips unchanged coordinate/course writes and animations, guards invalid display values and drops cached avatar on peer departure. Keep AMap, PTT messages and navigation lifecycle unchanged.
 
-## Cumulative implementation accounting (2026-12-15, continuation)
+## Previous cumulative implementation accounting (2026-12-15, continuation)
 
 Code checkpoint: `72066e79cddec38d2967c17fe18e160feaf50058`. Continuation commits: `ec87dc4778141acea50cc00e4009e8b613161ba3`, `ec6ac9a0acd7f928dd2724e632d39dd7388c69c9`, `f84b1fe5df352d7d275cf12004ac72fbc1284298`, `72066e79cddec38d2967c17fe18e160feaf50058`.
 
@@ -81,6 +81,45 @@ Code checkpoint: `72066e79cddec38d2967c17fe18e160feaf50058`. Continuation commit
 - Full acceptance: not completed. New XCTest cases for history merge/legacy decode and music request count added but not executed. No Xcode build, device run, Instruments measurement, or actual iOS test execution in this continuation.
 - Git recursive tree comparison: all 111 protected blobs match baseline `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no additions/deletions/changes in Global/BLE or Global/OBD; no project.pbxproj, Package.swift, Package.resolved, Podfile/lock, entitlements, Info.plist or PToolsCompatibility changes. 21 paths changed since the previous checkpoint (including this progress file).
 - 020 remains partial: pre-load clear/merge duplicate IDs handled; pending-write durability, cloud failure and blackbox clear races still require closure. 031/036/057 remain partial because only selected UI paths have migrated. 054 remains partial pending media lifecycle/pressure. 062 remains partial: stable ID index landed, vehicle/date indexes open. 069 remains pending: no off-main Ride DNA/cache migration. 073 remains partial: no map/navigation lifecycle split. 075 remains partial: no PTNetworkExecutor migration. 080/091/096 remain partial: no full content-state, feedback attachment/UI consolidation, or PToolsObservability adoption. 102/103 remain partial: not a global concurrency/cancellation audit. The existing compatibility package and frozen transport/delegate semantics are retained.
+
+Historical table superseded by the cumulative table below.
+
+## Continuation batch E
+
+- 069/105: fixed quadratic RPM trace conversion in Ride DNA sample alignment; list cells request a compact pace/impact projection from a single background actor with a 128-entry revision-scoped LRU, weak ownership, cancellation and binding identity. Full analysis and original trace values remain unchanged. Added equivalence and cache-limit/revision XCTest. Health/road repository caching still open.
+- 062: vehicle-indexed history query and optional date interval filter added alongside stable ID index; consumers need further audit. No persistent schema changes.
+
+## Continuation batch F
+
+- 064/070: shared persistence now distinguishes committed local revision from cloud result; retry uploads only the current local revision, no local rewrite or stale retry after an unversioned write/delete. History exposes separate local/cloud errors and a single bounded retry. Cloud restore checks intervening local mutation after download suspension; it cannot replace a newer local file or resurrect a concurrently deleted file. Added deterministic cloud-failure/retry/stale/delete fixture. Full cross-device conflict and startup durability remain open.
+- 020/068: blackbox offline clip store now shares one cold-load task, checks clear generation, normalizes duplicate IDs, persists a valid empty revision on clear, requires successful backup before corruption replacement and snapshots delete count before awaiting I/O. Active journal, original event windows and raw sampling unchanged. Late report-finalization vs clear and process-death cases still need testing.
+
+## Continuation batch G
+
+- 017/056: snapshot manager serializes a single offscreen AMap, bounds pending requests to 6 and per-key waiters to 8, deduplicates same GPX, uses cancellable PTools deadline and checks report existence before/after writing. History list caps active GPX reads at 4 and retains review markers on regeneration. Coordinates, AMap SDK and recorded GPX remain unchanged. SDK callback/reuse/deletion device tests pending.
+- 062: history analysis controller now consumes the vehicle-indexed comparison pool; existing builder filters still apply. Date filtering is available over vehicle-indexed entries.
+- 091/092/093/103: feedback draft load cannot overwrite typed UI; screenshot selection is generation-gated, preserves previous selection on cancel/failure and blocks submit while preparing. Sanitizer actually tries the lower-quality JPEG within existing 2 MiB and 2048px limit. Existing limited PHPicker consent, redraw and CloudKit encryption/upload unchanged. Background sanitation and upload queue test closure pending.
+- 095: use existing PToolsLogging for sanitized route-thumbnail error categories; no file name, path, coordinates or diagnostic contents in these new logs. No logger global configuration changed.
+
+## Continuation batch H
+
+- 020/063/064: critical mutations before initial history load completes use a synchronous actor read/merge/atomic-local-write transaction. No incomplete startup array overwrites the prior local document or writes to cloud before reconciliation. Old revisions are rejected before transform; decode failure leaves original bytes intact. After an empty initial read, pending mutation is republished. No debounce of critical finish/delete/clear. Added fixture for merge, stale revision and transform failure. Cross-device cloud conflict, corrupt-load policy and crash-injection validation remain open.
+- 091/103: presentation transitions no longer save untouched UI over an unresolved existing draft.
+
+## Continuation batch I
+
+- 062: extracted value-only PTTripHistoryIndex for stable ID, vehicle and binary-search date range lookup. Preserves original report order, nil vehicle isolation and inclusive date boundaries. Index rebuild tied to history mutation. Added deterministic fixture; no JSON/AppGroup/schema changes.
+- 092: reject invalid screenshot dimensions before invoking UIGraphicsImageRenderer.
+
+## Cumulative implementation accounting (2026-12-15, continuation E–I)
+
+Code checkpoint `e4ea0b0c7d8a1d781f4bc169d703349dae3beb48`. Code commits this continuation: `5f56c7f53e73964ae034d12ce482ca66a6ff59b4`, `8578bce70310c98c20ba23ad8ff23dbbea138bf4`, `41cac773a276f6175a1fcac52ab29cc905b897e1`, `ae9bce99575f7921989e0634b0488ed61f0f4bb1`, `e4ea0b0c7d8a1d781f4bc169d703349dae3beb48`.
+
+- Code implementation: 29/120 (24.17%), partial 39, retained 1, pending 51. Code implementation is not device acceptance.
+- New code implementations 056 (bounded AMap snapshot queue, identity and review-event preservation), 062 (ID/vehicle/date index and indexed analysis consumer), 064 (local/cloud results and revision-gated retry). 020/063 remain partial: initial local merge added but cross-device conflicts, corruption policy and late BlackBox finalization remain open; critical finish/delete/clear not debounced. 069 remains partial: list summary cache and quadratic RPM conversion fixed; health/road repositories not yet cached. 095 remains partial: selected ordinary route logs now use existing PTLogger; global logging audit outstanding. 075 remains partial: actual pinned PTNetworkRequest has no per-request timeout field and executor wraps Network's cache/plugin pipeline; retain existing URLSession until isolated configuration/transport equivalence is verified. No new network dependency or FlagKit replacement.
+- New XCTest cases authored (Ride DNA summary/cache, local merge, cloud retry, history index); not run in Xcode. Isolated Swift 6.2.1 Linux fixture, copied PTTripHistoryIndex algorithm with minimal report value stub: 250 equivalence checks against linear filters across 0/1/100/1000/10000 synthetic records passed; not full-project, iOS, storage I/O or Instruments verification. 113 therefore partial.
+- Git recursive tree comparison: 111 protected blobs unchanged from `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`, no BLE/OBD additions/deletions/changes, no project.pbxproj, Package.swift/resolved, Podfile/lock, entitlements, Info.plist or compatibility changes. 11 paths changed since `c81369fbfe6c5bc94eff9fa62cc9c410d41bc625` including this file; 40 paths relative to original freeze baseline.
+- No Xcode environment; actual project compilation, iCloud/AMap/Watch/vehicle validation and CPU/GPU/memory measurements not performed. No claim of full 120-item closure.
 
 | Task | Status |
 |---|---|
@@ -139,21 +178,21 @@ Code checkpoint: `72066e79cddec38d2967c17fe18e160feaf50058`. Continuation commit
 | CD-MODERN-053 | PARTIAL |
 | CD-MODERN-054 | PARTIAL |
 | CD-MODERN-055 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-056 | PENDING |
+| CD-MODERN-056 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-057 | PARTIAL |
 | CD-MODERN-058 | PENDING |
 | CD-MODERN-059 | PENDING |
 | CD-MODERN-060 | PENDING |
 | CD-MODERN-061 | PENDING |
-| CD-MODERN-062 | PARTIAL |
-| CD-MODERN-063 | PENDING |
-| CD-MODERN-064 | PENDING |
+| CD-MODERN-062 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-063 | PARTIAL |
+| CD-MODERN-064 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-065 | PARTIAL |
 | CD-MODERN-066 | PENDING |
 | CD-MODERN-067 | PENDING |
-| CD-MODERN-068 | PENDING |
-| CD-MODERN-069 | PENDING |
-| CD-MODERN-070 | PENDING |
+| CD-MODERN-068 | PARTIAL |
+| CD-MODERN-069 | PARTIAL |
+| CD-MODERN-070 | PARTIAL |
 | CD-MODERN-071 | PARTIAL |
 | CD-MODERN-072 | PENDING |
 | CD-MODERN-073 | PARTIAL |
@@ -175,10 +214,10 @@ Code checkpoint: `72066e79cddec38d2967c17fe18e160feaf50058`. Continuation commit
 | CD-MODERN-089 | PENDING |
 | CD-MODERN-090 | PENDING |
 | CD-MODERN-091 | PARTIAL |
-| CD-MODERN-092 | PENDING |
-| CD-MODERN-093 | PENDING |
+| CD-MODERN-092 | PARTIAL |
+| CD-MODERN-093 | PARTIAL |
 | CD-MODERN-094 | PENDING |
-| CD-MODERN-095 | PENDING |
+| CD-MODERN-095 | PARTIAL |
 | CD-MODERN-096 | PARTIAL |
 | CD-MODERN-097 | PENDING |
 | CD-MODERN-098 | PENDING |
@@ -188,7 +227,7 @@ Code checkpoint: `72066e79cddec38d2967c17fe18e160feaf50058`. Continuation commit
 | CD-MODERN-102 | PARTIAL |
 | CD-MODERN-103 | PARTIAL |
 | CD-MODERN-104 | PENDING |
-| CD-MODERN-105 | PENDING |
+| CD-MODERN-105 | PARTIAL |
 | CD-MODERN-106 | PENDING |
 | CD-MODERN-107 | PENDING |
 | CD-MODERN-108 | PENDING |
@@ -196,7 +235,7 @@ Code checkpoint: `72066e79cddec38d2967c17fe18e160feaf50058`. Continuation commit
 | CD-MODERN-110 | PENDING |
 | CD-MODERN-111 | PENDING |
 | CD-MODERN-112 | PENDING |
-| CD-MODERN-113 | PENDING |
+| CD-MODERN-113 | PARTIAL |
 | CD-MODERN-114 | PENDING |
 | CD-MODERN-115 | PENDING |
 | CD-MODERN-116 | PARTIAL |
@@ -204,30 +243,3 @@ Code checkpoint: `72066e79cddec38d2967c17fe18e160feaf50058`. Continuation commit
 | CD-MODERN-118 | PENDING |
 | CD-MODERN-119 | PENDING |
 | CD-MODERN-120 | PARTIAL |
-
-## Continuation batch E
-
-- 069/105: fixed quadratic RPM trace conversion in Ride DNA sample alignment; list cells request a compact pace/impact projection from a single background actor with a 128-entry revision-scoped LRU, weak ownership, cancellation and binding identity. Full analysis and original trace values remain unchanged. Added equivalence and cache-limit/revision XCTest. Health/road repository caching still open.
-- 062: vehicle-indexed history query and optional date interval filter added alongside stable ID index; consumers need further audit. No persistent schema changes.
-
-## Continuation batch F
-
-- 064/070: shared persistence now distinguishes committed local revision from cloud result; retry uploads only the current local revision, no local rewrite or stale retry after an unversioned write/delete. History exposes separate local/cloud errors and a single bounded retry. Cloud restore checks intervening local mutation after download suspension; it cannot replace a newer local file or resurrect a concurrently deleted file. Added deterministic cloud-failure/retry/stale/delete fixture. Full cross-device conflict and startup durability remain open.
-- 020/068: blackbox offline clip store now shares one cold-load task, checks clear generation, normalizes duplicate IDs, persists a valid empty revision on clear, requires successful backup before corruption replacement and snapshots delete count before awaiting I/O. Active journal, original event windows and raw sampling unchanged. Late report-finalization vs clear and process-death cases still need testing.
-
-## Continuation batch G
-
-- 017/056: snapshot manager serializes a single offscreen AMap, bounds pending requests to 6 and per-key waiters to 8, deduplicates same GPX, uses cancellable PTools deadline and checks report existence before/after writing. History list caps active GPX reads at 4 and retains review markers on regeneration. Coordinates, AMap SDK and recorded GPX remain unchanged. SDK callback/reuse/deletion device tests pending.
-- 062: history analysis controller now consumes the vehicle-indexed comparison pool; existing builder filters still apply. Date filtering is available over vehicle-indexed entries.
-- 091/092/093/103: feedback draft load cannot overwrite typed UI; screenshot selection is generation-gated, preserves previous selection on cancel/failure and blocks submit while preparing. Sanitizer actually tries the lower-quality JPEG within existing 2 MiB and 2048px limit. Existing limited PHPicker consent, redraw and CloudKit encryption/upload unchanged. Background sanitation and upload queue test closure pending.
-- 095: use existing PToolsLogging for sanitized route-thumbnail error categories; no file name, path, coordinates or diagnostic contents in these new logs. No logger global configuration changed.
-
-## Continuation batch H
-
-- 020/063/064: critical mutations before initial history load completes use a synchronous actor read/merge/atomic-local-write transaction. No incomplete startup array overwrites the prior local document or writes to cloud before reconciliation. Old revisions are rejected before transform; decode failure leaves original bytes intact. After an empty initial read, pending mutation is republished. No debounce of critical finish/delete/clear. Added fixture for merge, stale revision and transform failure. Cross-device cloud conflict, corrupt-load policy and crash-injection validation remain open.
-- 091/103: presentation transitions no longer save untouched UI over an unresolved existing draft.
-
-## Continuation batch I
-
-- 062: extracted value-only PTTripHistoryIndex for stable ID, vehicle and binary-search date range lookup. Preserves original report order, nil vehicle isolation and inclusive date boundaries. Index rebuild tied to history mutation. Added deterministic fixture; no JSON/AppGroup/schema changes.
-- 092: reject invalid screenshot dimensions before invoking UIGraphicsImageRenderer.
