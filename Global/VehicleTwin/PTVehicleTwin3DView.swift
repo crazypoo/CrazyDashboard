@@ -32,6 +32,9 @@ final class PTXP400Twin3DView: UIView {
     private var isPresentationActive = true
     private var renderedLampStates: [ObjectIdentifier: Bool] = [:]
     private var renderedTheme: PTDashboardThemeTokens?
+    private var renderedSnapshot: PTVehicleTwinSnapshot?
+    private var renderedLanguage: String?
+    private var renderedMetricUnits: Bool?
     private(set) var cameraPreset: PTVehicleTwin3DCameraPreset = .follow
     private(set) var fallbackReason: PTVehicleTwin3DFallbackReason?
     private(set) var isRendererAvailable = false
@@ -65,6 +68,7 @@ final class PTXP400Twin3DView: UIView {
         self.configuration = activeConfiguration
         renderedLampStates.removeAll()
         renderedTheme = nil
+        renderedSnapshot = nil
         let asset = PTVehicleTwin3DAssetFactory.makeScene(configuration: activeConfiguration)
         sceneView.scene = asset.scene
         nodeReferences = asset.nodes
@@ -79,6 +83,7 @@ final class PTXP400Twin3DView: UIView {
         guard isPresentationActive != active else { return }
         isPresentationActive = active
         lastSnapshotDate = nil
+        renderedSnapshot = nil
         if !active { sceneView.isPlaying = false }
     }
 
@@ -86,18 +91,71 @@ final class PTXP400Twin3DView: UIView {
         currentSnapshot = snapshot
         refreshFallbackState()
 
-        guard isPresentationActive, isRendererAvailable, fallbackReason == nil, let nodeReferences else { return }
+        guard isPresentationActive, isRendererAvailable, fallbackReason == nil, let nodeReferences else {
+            renderedSnapshot = nil
+            return
+        }
+
+        let previous = renderedSnapshot
+        let language = PTDashboardConfig.selectedLanguageIdentifier
+        let metricUnits = PTDashboardConfig.shared.appUniIsMetric
+        let freshnessChanged = previous?.freshness != snapshot.freshness
+        let motionChanged = previous == nil || freshnessChanged
+            || !sameMetric(previous?.leanDegrees, snapshot.leanDegrees)
+            || !sameMetric(previous?.pitchDegrees, snapshot.pitchDegrees)
+            || !sameMetric(previous?.lateralG, snapshot.lateralG)
+            || !sameMetric(previous?.longitudinalG, snapshot.longitudinalG)
+        let lampsChanged = previous == nil || freshnessChanged
+            || !sameMetric(previous?.highBeamOn, snapshot.highBeamOn)
+            || !sameMetric(previous?.lowBeamOn, snapshot.lowBeamOn)
+            || !sameMetric(previous?.leftIndicatorOn, snapshot.leftIndicatorOn)
+            || !sameMetric(previous?.rightIndicatorOn, snapshot.rightIndicatorOn)
+            || !sameMetric(previous?.hazardOn, snapshot.hazardOn)
+        let speedChanged = previous == nil || !sameMetric(previous?.speedKmh, snapshot.speedKmh)
+        let stateChanged = speedChanged || freshnessChanged
+            || renderedLanguage != language || renderedMetricUnits != metricUnits
+            || !sameMetric(previous?.rpm, snapshot.rpm)
+            || !sameMetric(previous?.fuelPercent, snapshot.fuelPercent)
+            || !sameMetric(previous?.voltage, snapshot.voltage)
+            || !sameMetric(previous?.kickstandDown, snapshot.kickstandDown)
+            || !sameMetric(previous?.engineState, snapshot.engineState)
+            || !sameMetric(previous?.tcsState, snapshot.tcsState)
+            || !sameMetric(previous?.absState, snapshot.absState)
+        let wheelChanged = advanceWheelRotation(snapshot: snapshot)
+        let moving = snapshot.speedKmh.map {
+            ($0.freshness == .fresh || $0.freshness == .aging) && $0.value > 1
+        } ?? false
+        let cameraChanged = speedChanged || (moving && cameraPreset != .follow)
+        renderedSnapshot = snapshot
+        renderedLanguage = language
+        renderedMetricUnits = metricUnits
+        guard previous == nil || wheelChanged || motionChanged || lampsChanged || stateChanged || cameraChanged else { return }
 
         let duration: CFTimeInterval = UIAccessibility.isReduceMotionEnabled || !animated ? 0 : 0.12
         SCNTransaction.begin()
         SCNTransaction.animationDuration = duration
-        updateWheelRotation(snapshot: snapshot)
-        updateMotion(snapshot: snapshot, nodes: nodeReferences)
-        updateLights(snapshot: snapshot, nodes: nodeReferences)
-        updateState(snapshot: snapshot, nodes: nodeReferences)
-        updateCameraPolicy(snapshot: snapshot)
+        if previous == nil || wheelChanged {
+            nodeReferences.frontWheel.eulerAngles.z = wheelRotation
+            nodeReferences.rearWheel.eulerAngles.z = wheelRotation
+        }
+        if motionChanged { updateMotion(snapshot: snapshot, nodes: nodeReferences) }
+        if lampsChanged { updateLights(snapshot: snapshot, nodes: nodeReferences) }
+        if stateChanged { updateState(snapshot: snapshot, nodes: nodeReferences) }
+        if cameraChanged { updateCameraPolicy(snapshot: snapshot) }
         SCNTransaction.commit()
         sceneView.setNeedsDisplay()
+    }
+
+    // A new capture timestamp alone is not a new displayed value. Source,
+    // freshness and synthetic identity still participate in the render key.
+    private func sameMetric<Value>(_ lhs: PTVehicleTwinMetric<Value>?, _ rhs: PTVehicleTwinMetric<Value>?) -> Bool {
+        switch (lhs, rhs) {
+        case (nil, nil): return true
+        case let (left?, right?):
+            return left.value == right.value && left.source == right.source
+                && left.freshness == right.freshness && left.isSynthetic == right.isSynthetic
+        default: return false
+        }
     }
 
     func refreshFallbackState() {
@@ -243,12 +301,12 @@ final class PTXP400Twin3DView: UIView {
         return cameraNode
     }
 
-    private func updateWheelRotation(snapshot: PTVehicleTwinSnapshot) {
+    private func advanceWheelRotation(snapshot: PTVehicleTwinSnapshot) -> Bool {
         guard let speed = snapshot.speedKmh,
               speed.freshness == .fresh || speed.freshness == .aging,
               speed.value.isFinite else {
             lastSnapshotDate = snapshot.updatedAt
-            return
+            return false
         }
 
         let currentDate = snapshot.updatedAt
@@ -256,12 +314,12 @@ final class PTXP400Twin3DView: UIView {
         let clampedDelta = min(max(delta, 0.0), 0.25)
         let wheelRadius = 0.34
         let distanceMeters = max(0, speed.value) / 3.6 * clampedDelta
-        wheelRotation += Float(distanceMeters / (2 * Double.pi * wheelRadius) * 2 * Double.pi)
+        let increment = Float(distanceMeters / (2 * Double.pi * wheelRadius) * 2 * Double.pi)
         lastSnapshotDate = currentDate
-
-        guard let nodes = nodeReferences else { return }
-        nodes.frontWheel.eulerAngles.z = wheelRotation
-        nodes.rearWheel.eulerAngles.z = wheelRotation
+        let next = wheelRotation + increment
+        guard next.isFinite, next != wheelRotation else { return false }
+        wheelRotation = next
+        return true
     }
 
     private func updateMotion(snapshot: PTVehicleTwinSnapshot, nodes: PTVehicleTwin3DNodeReferences) {
