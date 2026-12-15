@@ -471,7 +471,7 @@ public class PTNowPlayingView: UIView {
             title: title,
             artist: artist,
             album: album,
-            duration: item.playbackDuration,
+            duration: item.playbackDuration.isFinite ? max(0, item.playbackDuration) : 0,
             embeddedLyrics: item.lyrics
         )
         let trackChanged = currentTrackSnapshot != snapshot

@@ -58,16 +58,20 @@ public actor PTFeedbackManager {
             forKey: PTFeedbackConfiguration.consentDefaultsKey
         )
 
-        // The production attachment queue shares this consent preference.
-        // An injected test defaults suite must not mutate the shared queue.
-        if defaults === UserDefaults.standard, didChange || (!enabled && purgePendingDataWhenDisabled) {
-            await PTFeedbackAttachmentManager.shared.invalidateConsent(
-                purgePending: !enabled && purgePendingDataWhenDisabled
-            )
-        }
-
-        if !enabled && purgePendingDataWhenDisabled {
-            await purgeBodyQueue()
+        // Establish the local purge barrier before any await so an immediate
+        // re-enable cannot start a new submission while this purge is running.
+        let shouldPurge = !enabled && purgePendingDataWhenDisabled
+        if shouldPurge, !purgingPendingData {
+            consentGeneration &+= 1
+            purgingPendingData = true
+            defer { purgingPendingData = false }
+            if defaults === UserDefaults.standard {
+                await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: true)
+            }
+            await queue.purgeAll()
+        } else if didChange, defaults === UserDefaults.standard {
+            // An injected defaults suite must not mutate the shared queue.
+            await PTFeedbackAttachmentManager.shared.invalidateConsent(purgePending: false)
         }
     }
 
@@ -270,13 +274,6 @@ public actor PTFeedbackManager {
 
     private func canContinueUpload(generation: UInt64) -> Bool {
         isFeedbackEnabled() && !purgingPendingData && consentGeneration == generation
-    }
-
-    private func purgeBodyQueue() async {
-        consentGeneration &+= 1
-        purgingPendingData = true
-        defer { purgingPendingData = false }
-        await queue.purgeAll()
     }
 
     public func purgePendingEncryptedFeedback() async {

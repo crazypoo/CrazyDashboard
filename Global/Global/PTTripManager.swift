@@ -1234,6 +1234,7 @@ public class PTTripManager: NSObject {
     // ES: Recupera el diario de un viaje interrumpido antes de que el siguiente viaje sobrescriba su punto de control limitado.
     // 中文：在下一次行程覆盖有界检查点前，先恢复被中断行程的日志。
     private func recoverBlackBoxJournal() {
+        let clearGeneration = historyClearGeneration
         blackBoxRecoveryTask = Task { [weak self] in
             do {
                 guard let journal = try await PTRideBlackBoxStore.shared.recoverJournal() else { return }
@@ -1247,9 +1248,10 @@ public class PTTripManager: NSObject {
                     createdAt: journal.checkpointAt,
                     origin: .recovered
                 )
-                if !clips.isEmpty {
+                if !clips.isEmpty, self?.historyClearGeneration == clearGeneration {
                     _ = try await PTRideBlackBoxStore.shared.append(clips)
-                    await MainActor.run {
+                    await MainActor.run { [weak self] in
+                        guard self?.historyClearGeneration == clearGeneration else { return }
                         NotificationCenter.default.post(name: PTRideBlackBoxUpdated, object: clips)
                     }
                 }
