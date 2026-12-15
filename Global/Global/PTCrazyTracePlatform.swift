@@ -123,6 +123,10 @@ nonisolated public struct PTCrazyTracePackage: Equatable, Sendable {
 }
 
 nonisolated public enum PTCrazyTracePackageWriter {
+    // Recovery and publication must not delete another active writer's
+    // staging directory. This lock is local to offline package exports.
+    private static let exportLock = NSLock()
+
     public static let fileNames = [
         "manifest.json",
         "timeline.jsonl",
@@ -161,10 +165,14 @@ nonisolated public enum PTCrazyTracePackageWriter {
         privacyLevel: String = "redacted",
         fileManager: FileManager = .default
     ) throws -> URL {
+        exportLock.lock()
+        defer { exportLock.unlock() }
+        try Task.checkCancellation()
         let exportedDocument = PTCrazyTracePackagePrivacy.document(
             document,
             privacyLevel: privacyLevel
         )
+        try Task.checkCancellation()
         let targetURL = directoryURL.standardizedFileURL
         let parentURL = targetURL.deletingLastPathComponent()
         let stagingURL = parentURL.appendingPathComponent(
@@ -176,7 +184,7 @@ nonisolated public enum PTCrazyTracePackageWriter {
         // ES: Construye el paquete completo junto al destino y publícalo solo cuando todos los archivos sean válidos.
         // 中文：先在目标旁边构建完整数据包，所有文件有效后再一次性发布。
         try fileManager.createDirectory(at: parentURL, withIntermediateDirectories: true)
-        _ = try recoverIncompletePackages(in: parentURL, fileManager: fileManager)
+        _ = try recoverIncompletePackagesLocked(in: parentURL, fileManager: fileManager)
         try fileManager.createDirectory(at: stagingURL, withIntermediateDirectories: true)
         defer { try? fileManager.removeItem(at: stagingURL) }
         try fileManager.createDirectory(at: stagingURL.appendingPathComponent("attachments", isDirectory: true), withIntermediateDirectories: true)
@@ -284,6 +292,12 @@ nonisolated public enum PTCrazyTracePackageWriter {
         in parentURL: URL,
         fileManager: FileManager = .default
     ) throws -> Int {
+        exportLock.lock()
+        defer { exportLock.unlock() }
+        return try recoverIncompletePackagesLocked(in: parentURL, fileManager: fileManager)
+    }
+
+    private static func recoverIncompletePackagesLocked(in parentURL: URL, fileManager: FileManager) throws -> Int {
         guard fileManager.fileExists(atPath: parentURL.path) else { return 0 }
         let entries = try fileManager.contentsOfDirectory(
             at: parentURL,
@@ -294,7 +308,8 @@ nonisolated public enum PTCrazyTracePackageWriter {
         for entry in entries {
             let name = entry.lastPathComponent
             guard name.hasPrefix("."), name.hasSuffix(".staging") else { continue }
-            guard try entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { continue }
+            let values = try entry.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values.isDirectory == true, values.isSymbolicLink != true else { continue }
             try fileManager.removeItem(at: entry)
             removedCount += 1
         }
@@ -634,6 +649,13 @@ nonisolated public enum PTCrazyTracePackageReader {
         guard candidate.path.hasPrefix(rootPath) else {
             throw PTCrazyTracePackageError.invalidPackage
         }
+        // Do not follow an imported stream through a symlink outside its
+        // package. Resolve the root too, for sandbox paths with system aliases.
+        let resolvedRoot = rootURL.resolvingSymlinksInPath().path
+        let resolvedPrefix = resolvedRoot.hasSuffix("/") ? resolvedRoot : resolvedRoot + "/"
+        guard candidate.resolvingSymlinksInPath().path.hasPrefix(resolvedPrefix) else {
+            throw PTCrazyTracePackageError.invalidPackage
+        }
         return candidate
     }
 
@@ -908,7 +930,7 @@ public extension PTCrazyTraceRecorder {
                 isDirectory: true
             )
         }
-        return try await Task.detached(priority: .utility) {
+        let worker = Task.detached(priority: .utility) {
             try PTCrazyTracePackageWriter.write(
                 document: document,
                 to: destination,
@@ -916,7 +938,8 @@ public extension PTCrazyTraceRecorder {
                 buildNumber: buildNumber,
                 privacyLevel: privacyLevel
             )
-        }.value
+        }
+        return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
     }
 
     func exportLatestPackage(

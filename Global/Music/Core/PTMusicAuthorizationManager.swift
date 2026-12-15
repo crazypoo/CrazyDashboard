@@ -19,6 +19,8 @@ public final class PTMusicAuthorizationManager: ObservableObject {
     private var subscriptionUpdatesTask: Task<Void, Never>?
     private var subscriptionGeneration: UInt64 = 0
     private var observationGeneration: UInt64 = 0
+    private var authorizationRequest: Task<MusicAuthorization.Status, Never>?
+    private var authorizationRequestID: UUID?
 
     private init() {
         authorizationStatus = MusicAuthorization.currentStatus
@@ -56,14 +58,28 @@ public final class PTMusicAuthorizationManager: ObservableObject {
 
     @discardableResult
     public func requestAuthorization() async -> MusicAuthorization.Status {
-        let result = await MusicAuthorization.request()
-        applyAuthorizationStatus(result)
-
-        if result == .authorized {
+        if let request = authorizationRequest {
+            _ = await request.value
+            refreshAuthorizationStatus()
+            return authorizationStatus
+        }
+        let id = UUID()
+        let request = Task { await MusicAuthorization.request() }
+        authorizationRequestID = id
+        authorizationRequest = request
+        _ = await request.value
+        // The OS is authoritative, not the earlier request result. A
+        // settings change during an await must not restore revoked access.
+        refreshAuthorizationStatus()
+        if isAuthorized {
             await refreshSubscription()
+            refreshAuthorizationStatus()
             if isAuthorized { startObservingSubscriptionUpdates() }
         }
-
+        if authorizationRequestID == id {
+            authorizationRequest = nil
+            authorizationRequestID = nil
+        }
         return authorizationStatus
     }
 
@@ -77,11 +93,13 @@ public final class PTMusicAuthorizationManager: ObservableObject {
         let generation = subscriptionGeneration
         do {
             let value = try await MusicSubscription.current
+            refreshAuthorizationStatus()
             guard !Task.isCancelled, isAuthorized,
                   subscriptionGeneration == generation else { return }
             subscription = value
             lastErrorDescription = nil
         } catch {
+            refreshAuthorizationStatus()
             guard !Task.isCancelled, isAuthorized,
                   subscriptionGeneration == generation else { return }
             lastErrorDescription = error.localizedDescription
@@ -99,8 +117,10 @@ public final class PTMusicAuthorizationManager: ObservableObject {
                 }
             }
             for await update in MusicSubscription.subscriptionUpdates {
-                guard !Task.isCancelled, let self, self.isAuthorized,
+                guard !Task.isCancelled, let self,
                       self.observationGeneration == generation else { break }
+                self.refreshAuthorizationStatus()
+                guard self.isAuthorized, self.observationGeneration == generation else { break }
                 self.subscriptionGeneration &+= 1
                 self.subscription = update
                 self.lastErrorDescription = nil
