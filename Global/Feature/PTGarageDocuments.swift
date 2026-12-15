@@ -211,6 +211,8 @@ public final class PTGarageAttachmentStore {
 
     public func fileURL(for attachment: PTGarageAttachment) -> URL? {
         guard let stored = attachments.first(where: { $0.id == attachment.id && $0.vehicleID == attachment.vehicleID }),
+              stored == attachment,
+              attachments.lazy.filter({ $0.id == attachment.id }).prefix(2).count == 1,
               let url = localURL(for: stored) else { return nil }
         guard let attributes = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
               attributes.isRegularFile == true, attributes.isSymbolicLink != true,
