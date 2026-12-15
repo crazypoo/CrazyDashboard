@@ -144,10 +144,53 @@ public final class PTGarageAttachmentStore {
         return record
     }
 
+    // The UI uses the cancellable path; retain the original synchronous
+    // importData contract for existing callers and fixtures.
+    @discardableResult
+    public func importDataAsync(
+        _ data: Data, fileName: String, vehicleID: UUID,
+        kind: PTGarageAttachmentKind = .document, typeIdentifier: String? = nil
+    ) async throws -> PTGarageAttachment {
+        guard !data.isEmpty else { throw PTGarageAttachmentError.emptyFile }
+        guard data.count <= Self.maximumFileSize else {
+            throw PTGarageAttachmentError.fileTooLarge(maximumBytes: Self.maximumFileSize)
+        }
+        try Task.checkCancellation()
+        let id = UUID()
+        let name = Self.sanitizedFileName(fileName)
+        let localName = "\(id.uuidString)-\(name)"
+        let directory = storageDirectory
+        let url = directory.appendingPathComponent(localName)
+        let record = PTGarageAttachment(
+            id: id, vehicleID: vehicleID, fileName: name, localFileName: localName,
+            kind: kind, typeIdentifier: typeIdentifier ?? UTType(filenameExtension: url.pathExtension)?.identifier ?? UTType.data.identifier,
+            byteCount: data.count
+        )
+        let worker = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        }
+        do {
+            try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            try Task.checkCancellation()
+        } catch {
+            // Awaited worker has finished; remove only this request's unique file.
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+        attachments.append(record)
+        persist()
+        return record
+    }
+
     public func fileURL(for attachment: PTGarageAttachment) -> URL? {
         guard let stored = attachments.first(where: { $0.id == attachment.id && $0.vehicleID == attachment.vehicleID }),
               let url = localURL(for: stored) else { return nil }
-        return fileManager.fileExists(atPath: url.path) ? url : nil
+        guard let attributes = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              attributes.isRegularFile == true, attributes.isSymbolicLink != true,
+              attributes.fileSize == stored.byteCount else { return nil }
+        return url
     }
 
     public func delete(_ attachment: PTGarageAttachment) throws {
@@ -218,6 +261,24 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
     private let emptyStateLabel = UILabel()
     private var rows: [PTGarageAttachment] = []
+    private var importTask: Task<Void, Never>?
+    private var importGeneration: UInt64 = 0
+
+    deinit { importTask?.cancel() }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        // Presenting the document picker or scanner is not leaving this owner.
+        if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            cancelImport()
+        }
+    }
+
+    private func cancelImport() {
+        importGeneration &+= 1
+        importTask?.cancel()
+        importTask = nil
+    }
 
     lazy var addButton:PTBaseButton = {
         let view = PTBaseButton(type: .custom)
@@ -226,7 +287,7 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         view.addActionHandlers(handler: { [weak self] _ in
             self?.showAddMenu()
         })
-        view.titleLabel?.accessibilityLabel = PTDashboardConfig.languageFunc(text: "garage_document_import")
+        view.accessibilityLabel = PTDashboardConfig.languageFunc(text: "garage_document_import")
         return view
     }()
     
@@ -336,6 +397,8 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     }
 
     @objc private func showAddMenu() {
+        guard importTask == nil, presentedViewController == nil,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "garage_documents"),
             message: nil,
@@ -381,72 +444,84 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     func documentPicker(_ controller: UIDocumentPickerViewController,
                         didPickDocumentsAt urls: [URL]) {
         guard let url = urls.first else { return }
-        let didAccess = url.startAccessingSecurityScopedResource()
+        beginImport(url: url, fileName: url.lastPathComponent, kind: .document,
+                    typeIdentifier: UTType(filenameExtension: url.pathExtension)?.identifier,
+                    removeTemporaryFile: false)
+    }
+
+    private func beginImport(url: URL, fileName: String, kind: PTGarageAttachmentKind,
+                             typeIdentifier: String?, removeTemporaryFile: Bool) {
+        cancelImport()
+        let generation = importGeneration
         let maximumBytes = PTGarageAttachmentStore.maximumFileSize
-        Task { @MainActor [weak self] in
+        let store = self.store
+        let vehicleID = self.vehicleID
+        importTask = Task { @MainActor [weak self] in
             defer {
-                if didAccess { url.stopAccessingSecurityScopedResource() }
+                if removeTemporaryFile { try? FileManager.default.removeItem(at: url) }
+                if self?.importGeneration == generation { self?.importTask = nil }
             }
             do {
                 let worker = Task.detached(priority: .utility) {
-                    try Self.readBoundedDocument(at: url, maximumBytes: maximumBytes)
+                    let didAccess = url.startAccessingSecurityScopedResource()
+                    defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+                    return try Self.readBoundedDocument(at: url, maximumBytes: maximumBytes)
                 }
                 let data = try await withTaskCancellationHandler {
                     try await worker.value
-                } onCancel: {
-                    worker.cancel()
-                }
+                } onCancel: { worker.cancel() }
                 try Task.checkCancellation()
-                guard let self else { return }
-                _ = try self.store.importData(
-                    data,
-                    fileName: url.lastPathComponent,
-                    vehicleID: self.vehicleID,
-                    typeIdentifier: UTType(filenameExtension: url.pathExtension)?.identifier
-                )
+                guard self?.importGeneration == generation else { return }
+                _ = try await store.importDataAsync(data, fileName: fileName, vehicleID: vehicleID,
+                                                    kind: kind, typeIdentifier: typeIdentifier)
+                guard !Task.isCancelled, let self, self.importGeneration == generation else { return }
                 self.refreshRows()
             } catch is CancellationError {
                 return
             } catch {
-                self?.showMessage(error.localizedDescription)
+                guard let self, self.importGeneration == generation,
+                      self.viewIfLoaded?.window != nil else { return }
+                self.showMessage(error.localizedDescription)
             }
         }
     }
 
     func documentCameraViewController(_ controller: VNDocumentCameraViewController,
                                       didFinishWith scan: VNDocumentCameraScan) {
-        dismiss(animated: true)
-        guard scan.pageCount > 0 else { return }
-        let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
-        let pdfData = renderer.pdfData { context in
-            for index in 0..<scan.pageCount {
-                autoreleasepool {
-                    let image = scan.imageOfPage(at: index)
-                    context.beginPage()
-                    guard image.size.width > 0, image.size.height > 0 else { return }
-                    let pageRect = CGRect(x: 24, y: 24, width: 564, height: 744)
-                    let scale = min(pageRect.width / image.size.width, pageRect.height / image.size.height)
-                    let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-                    image.draw(in: CGRect(
-                        x: pageRect.midX - size.width / 2,
-                        y: pageRect.midY - size.height / 2,
-                        width: size.width,
-                        height: size.height
-                    ))
+        guard scan.pageCount > 0 else { dismiss(animated: true); return }
+        let temporaryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GarageScan-\(UUID().uuidString).pdf")
+        do {
+            // Render pages directly into a temporary PDF instead of retaining
+            // the entire PDF plus all page images in memory. VisionKit/UIImage
+            // remain on the UI actor; the bounded file read/write is off-main.
+            let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
+            try renderer.writePDF(to: temporaryURL) { context in
+                for index in 0..<scan.pageCount {
+                    autoreleasepool {
+                        let image = scan.imageOfPage(at: index)
+                        context.beginPage()
+                        guard image.size.width > 0, image.size.height > 0 else { return }
+                        let pageRect = CGRect(x: 24, y: 24, width: 564, height: 744)
+                        let scale = min(pageRect.width / image.size.width, pageRect.height / image.size.height)
+                        let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                        image.draw(in: CGRect(x: pageRect.midX - size.width / 2, y: pageRect.midY - size.height / 2,
+                                              width: size.width, height: size.height))
+                    }
                 }
             }
-        }
-        do {
-            _ = try store.importData(
-                pdfData,
-                fileName: "Vehicle-Scan-\(Self.fileDate()).pdf",
-                vehicleID: vehicleID,
-                kind: .scan,
-                typeIdentifier: UTType.pdf.identifier
-            )
-            refreshRows()
+            dismiss(animated: true) { [weak self] in
+                guard let self, self.viewIfLoaded?.window != nil else {
+                    try? FileManager.default.removeItem(at: temporaryURL)
+                    return
+                }
+                self.beginImport(url: temporaryURL, fileName: "Vehicle-Scan-\(Self.fileDate()).pdf",
+                                 kind: .scan, typeIdentifier: UTType.pdf.identifier, removeTemporaryFile: true)
+            }
         } catch {
-            showMessage(error.localizedDescription)
+            try? FileManager.default.removeItem(at: temporaryURL)
+            let message = error.localizedDescription
+            dismiss(animated: true) { [weak self] in self?.showMessage(message) }
         }
     }
 
@@ -456,8 +531,8 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
 
     func documentCameraViewController(_ controller: VNDocumentCameraViewController,
                                       didFailWithError error: Error) {
-        dismiss(animated: true)
-        showMessage(error.localizedDescription)
+        let message = error.localizedDescription
+        dismiss(animated: true) { [weak self] in self?.showMessage(message) }
     }
 }
 
@@ -473,6 +548,8 @@ private extension PTGarageDocumentsViewController {
     }
 
     func showMessage(_ message: String) {
+        guard viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              presentedViewController == nil else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "alert_title"),
             message: message,
@@ -499,8 +576,8 @@ private extension PTGarageDocumentsViewController {
 
     nonisolated static func readBoundedDocument(at url: URL, maximumBytes: Int) throws -> Data {
         guard maximumBytes > 0 else { throw PTGarageAttachmentError.storageUnavailable }
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
-        guard values.isRegularFile == true else { throw PTGarageAttachmentError.storageUnavailable }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard values.isRegularFile == true, values.isSymbolicLink != true else { throw PTGarageAttachmentError.storageUnavailable }
         if let size = values.fileSize, size > maximumBytes {
             throw PTGarageAttachmentError.fileTooLarge(maximumBytes: maximumBytes)
         }
