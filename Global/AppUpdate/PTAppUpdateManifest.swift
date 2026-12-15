@@ -7,7 +7,7 @@
 
 import Foundation
 
-struct PTAppUpdateManifest: Decodable, Sendable {
+nonisolated struct PTAppUpdateManifest: Decodable, Sendable {
 
     struct App: Decodable, Sendable {
         let name: String
