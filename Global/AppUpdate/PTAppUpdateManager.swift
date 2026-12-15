@@ -64,7 +64,10 @@ final class PTAppUpdateManager {
             if elapsed >= 0, elapsed < interval { return cached }
         }
 
-        let task = Task { @MainActor in try? await self.requestManifest() }
+        let url = manifestURL
+        let task = Task.detached(priority: .utility) {
+            try? await Self.requestManifest(at: url)
+        }
         inFlight = task
         let manifest = await task.value
         lastManifest = manifest
@@ -78,33 +81,47 @@ final class PTAppUpdateManager {
                                      bundleIdentifier: Bundle.main.bundleIdentifier, now: Date())
     }
 
-    private func requestManifest() async throws -> PTAppUpdateManifest {
-
-        var request = URLRequest(
-            url: manifestURL
-        )
-
+    // The pinned PTools executor cannot express Foundation's per-request
+    // reloadIgnoringLocalCacheData policy or timeout. Its cache/identity
+    // pipeline and 304 handling also differ. Retain native URLSession for
+    // this public manifest; no global network configuration is changed.
+    private nonisolated static func requestManifest(at url: URL) async throws -> PTAppUpdateManifest {
+        var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.timeoutInterval = 10
 
-        let (data, response) = try await URLSession.shared.data(
-            for: request
-        )
-
-        guard
-            let httpResponse = response as? HTTPURLResponse,
-            200..<300 ~= httpResponse.statusCode
-        else {
+        // Enforce a bounded manifest, including chunked responses. The
+        // foreground scenes share this one read, not one read per presenter.
+        let maximumBytes = 512 * 1024
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        guard let httpResponse = response as? HTTPURLResponse,
+              (200..<300).contains(httpResponse.statusCode) else {
+            bytes.task.cancel()
             throw URLError(.badServerResponse)
         }
-
+        guard response.expectedContentLength <= Int64(maximumBytes) else {
+            bytes.task.cancel()
+            throw URLError(.dataLengthExceedsMaximum)
+        }
+        var data = Data()
+        if response.expectedContentLength > 0 {
+            data.reserveCapacity(Int(response.expectedContentLength))
+        }
+        do {
+            for try await byte in bytes {
+                try Task.checkCancellation()
+                guard data.count < maximumBytes else {
+                    throw URLError(.dataLengthExceedsMaximum)
+                }
+                data.append(byte)
+            }
+        } catch {
+            bytes.task.cancel()
+            throw error
+        }
+        try Task.checkCancellation()
         let decoder = JSONDecoder()
-
         decoder.dateDecodingStrategy = .iso8601
-
-        return try decoder.decode(
-            PTAppUpdateManifest.self,
-            from: data
-        )
+        return try decoder.decode(PTAppUpdateManifest.self, from: data)
     }
 }
