@@ -42,11 +42,22 @@ public actor PTFeedbackAttachmentQueue {
 
     public func enqueue(_ envelope: PTFeedbackAttachmentEnvelope) throws {
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        recoverStagedEntries()
         let base = envelope.attachmentID.uuidString.lowercased()
         let fileName = base + ".bin"
         let target = directory.appendingPathComponent(fileName)
-        try? fm.removeItem(at: target)
-        try fm.copyItem(at: envelope.payloadFileURL, to: target)
+        let marker = directory.appendingPathComponent(base + ".json")
+        if fm.fileExists(atPath: marker.path) {
+            guard let data = try? Data(contentsOf: marker),
+                  let existing = try? JSONDecoder().decode(Stored.self, from: data),
+                  existing.attachmentID == envelope.attachmentID,
+                  existing.feedbackID == envelope.feedbackID, existing.fileName == fileName,
+                  PTFeedbackQueueTransaction.validPayload(target, bytes: existing.payloadByteCount,
+                                                          hash: existing.payloadHash) else {
+                throw PTFeedbackError.storageFailure("Existing encrypted attachment needs recovery.")
+            }
+            return
+        }
         let stored = Stored(
             attachmentID: envelope.attachmentID,
             feedbackID: envelope.feedbackID,
@@ -62,13 +73,13 @@ public actor PTFeedbackAttachmentQueue {
             createdAt: Date()
         )
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(stored).write(
-            to: directory.appendingPathComponent(base + ".json"),
-            options: .atomic
-        )
+        try PTFeedbackQueueTransaction.commit(metadata: encoder.encode(stored), source: envelope.payloadFileURL,
+                                              base: base, directory: directory, bytes: envelope.payloadByteCount,
+                                              hash: envelope.payloadHash, fileManager: fm)
     }
 
     public func pending(limit: Int = 8) -> [PTFeedbackAttachmentEnvelope] {
+        recoverStagedEntries()
         guard let urls = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else {
             return []
         }
@@ -86,9 +97,8 @@ public actor PTFeedbackAttachmentQueue {
         var result: [PTFeedbackAttachmentEnvelope] = []
         for item in values {
             let file = directory.appendingPathComponent(item.fileName)
-            guard let attributes = try? file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-                  attributes.isRegularFile == true,
-                  attributes.fileSize == item.payloadByteCount else { continue }
+            guard PTFeedbackQueueTransaction.validPayload(file, bytes: item.payloadByteCount,
+                                                          hash: item.payloadHash) else { continue }
             result.append(.init(
                 attachmentID: item.attachmentID,
                 feedbackID: item.feedbackID,
@@ -107,8 +117,14 @@ public actor PTFeedbackAttachmentQueue {
         return result
     }
 
-    public func remove(attachmentID: UUID) {
+    public func remove(attachmentID: UUID, matchingHash: String? = nil) {
         let base = attachmentID.uuidString.lowercased()
+        if let matchingHash {
+            let marker = directory.appendingPathComponent(base + ".json")
+            guard let data = try? Data(contentsOf: marker),
+                  let stored = try? JSONDecoder().decode(Stored.self, from: data),
+                  stored.attachmentID == attachmentID, stored.payloadHash == matchingHash else { return }
+        }
         try? fm.removeItem(at: directory.appendingPathComponent(base + ".json"))
         try? fm.removeItem(at: directory.appendingPathComponent(base + ".bin"))
     }
@@ -117,8 +133,21 @@ public actor PTFeedbackAttachmentQueue {
         try? fm.removeItem(at: directory)
     }
 
+    private func recoverStagedEntries() {
+        guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
+        for url in files where url.pathExtension == "pending" {
+            guard let data = try? Data(contentsOf: url),
+                  let item = try? JSONDecoder().decode(Stored.self, from: data) else { continue }
+            let base = item.attachmentID.uuidString.lowercased()
+            guard url.lastPathComponent == base + ".pending", item.fileName == base + ".bin" else { continue }
+            PTFeedbackQueueTransaction.recover(base: base, directory: directory, bytes: item.payloadByteCount,
+                                               hash: item.payloadHash, fileManager: fm)
+        }
+    }
+
     public func pendingCount() -> Int {
-        (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+        recoverStagedEntries()
+        return (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }.count) ?? 0
     }
 }

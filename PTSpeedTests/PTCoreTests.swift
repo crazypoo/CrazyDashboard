@@ -313,11 +313,11 @@ final class PTCoreTests: XCTestCase {
         for id in [brokenID, validID] {
             _ = try await body.enqueue(.init(schemaVersion: 1, feedbackID: id, appBuild: "test",
                 cryptoVersion: 1, ephemeralPublicKey: Data(), nonce: Data(), tag: Data(),
-                payloadHash: "synthetic", payloadByteCount: bytes.count, payloadFileURL: input))
+                payloadHash: "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a", payloadByteCount: bytes.count, payloadFileURL: input))
             try await attachments.enqueue(.init(attachmentID: id, feedbackID: id,
                 kind: .screenshot, mimeType: "image/jpeg", cryptoVersion: 1,
                 ephemeralPublicKey: Data(), nonce: Data(), tag: Data(),
-                payloadHash: "synthetic", payloadByteCount: bytes.count, payloadFileURL: input))
+                payloadHash: "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a", payloadByteCount: bytes.count, payloadFileURL: input))
         }
         let brokenFile = brokenID.uuidString.lowercased() + ".bin"
         try FileManager.default.removeItem(at: bodyDirectory.appendingPathComponent(brokenFile))

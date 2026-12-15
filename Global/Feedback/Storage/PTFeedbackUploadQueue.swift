@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import CryptoKit
 
 public actor PTFeedbackUploadQueue {
     public static let shared = PTFeedbackUploadQueue()
@@ -64,6 +65,7 @@ public actor PTFeedbackUploadQueue {
         _ envelope: PTFeedbackEnvelope
     ) throws -> UUID {
         try ensureDirectory()
+        recoverStagedEntries()
 
         let id = envelope.feedbackID
         let baseName = id.uuidString.lowercased()
@@ -75,14 +77,18 @@ public actor PTFeedbackUploadQueue {
             payloadName
         )
 
-        if fileManager.fileExists(atPath: queuePayloadURL.path) {
-            try? fileManager.removeItem(at: queuePayloadURL)
+        if fileManager.fileExists(atPath: metadataURL.path) {
+            // A feedback UUID is an idempotency key. Keep the first committed
+            // ciphertext even if the caller encrypted the same draft again.
+            guard let data = try? Data(contentsOf: metadataURL),
+                  let existing = try? JSONDecoder().decode(StoredEnvelope.self, from: data),
+                  existing.feedbackID == id, existing.payloadFileName == payloadName,
+                  PTFeedbackQueueTransaction.validPayload(queuePayloadURL, bytes: existing.payloadByteCount,
+                                                          hash: existing.payloadHash) else {
+                throw PTFeedbackError.storageFailure("Existing encrypted feedback needs recovery.")
+            }
+            return id
         }
-
-        try fileManager.copyItem(
-            at: envelope.payloadFileURL,
-            to: queuePayloadURL
-        )
 
         let stored = StoredEnvelope(
             schemaVersion: envelope.schemaVersion,
@@ -103,7 +109,10 @@ public actor PTFeedbackUploadQueue {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(stored)
-        try data.write(to: metadataURL, options: .atomic)
+        try PTFeedbackQueueTransaction.commit(metadata: data, source: envelope.payloadFileURL,
+                                              base: baseName, directory: directoryURL,
+                                              bytes: envelope.payloadByteCount, hash: envelope.payloadHash,
+                                              fileManager: fileManager)
 
         return id
     }
@@ -111,6 +120,7 @@ public actor PTFeedbackUploadQueue {
     public func pending(
         limit: Int
     ) -> [PTFeedbackEnvelope] {
+        recoverStagedEntries()
         guard let files = try? fileManager.contentsOfDirectory(
             at: directoryURL,
             includingPropertiesForKeys: nil
@@ -145,9 +155,8 @@ public actor PTFeedbackUploadQueue {
                 item.payloadFileName
             )
 
-            guard let values = try? payloadURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
-                  values.isRegularFile == true,
-                  values.fileSize == item.payloadByteCount else { continue }
+            guard PTFeedbackQueueTransaction.validPayload(payloadURL, bytes: item.payloadByteCount,
+                                                          hash: item.payloadHash) else { continue }
 
             result.append(PTFeedbackEnvelope(
                 schemaVersion: item.schemaVersion,
@@ -167,8 +176,9 @@ public actor PTFeedbackUploadQueue {
     }
 
     public func markUploaded(
-        feedbackID: UUID
+        feedbackID: UUID, matchingHash: String? = nil
     ) {
+        guard matchesCurrentEntry(feedbackID, hash: matchingHash) else { return }
         let baseName = feedbackID.uuidString.lowercased()
         try? fileManager.removeItem(
             at: directoryURL.appendingPathComponent("\(baseName).json")
@@ -180,8 +190,10 @@ public actor PTFeedbackUploadQueue {
 
     public func markFailed(
         feedbackID: UUID,
-        error: Error
+        error: Error,
+        matchingHash: String? = nil
     ) {
+        guard matchesCurrentEntry(feedbackID, hash: matchingHash) else { return }
         let baseName = feedbackID.uuidString.lowercased()
         let metadataURL = directoryURL.appendingPathComponent(
             "\(baseName).json"
@@ -195,10 +207,10 @@ public actor PTFeedbackUploadQueue {
             return
         }
 
-        stored.retryCount += 1
-        stored.lastError = String(
-            describing: error
-        ).prefix(500).description
+        if stored.retryCount < Int.max { stored.retryCount += 1 }
+        // Persist only a bounded error classification, not arbitrary server
+        // descriptions that may contain identifiers or request details.
+        stored.lastError = String(reflecting: type(of: error)).prefix(120).description
 
         guard let updated = try? JSONEncoder().encode(stored) else {
             return
@@ -211,6 +223,7 @@ public actor PTFeedbackUploadQueue {
     }
 
     public func pendingCount() -> Int {
+        recoverStagedEntries()
         guard let files = try? fileManager.contentsOfDirectory(
             at: directoryURL,
             includingPropertiesForKeys: nil
@@ -229,6 +242,26 @@ public actor PTFeedbackUploadQueue {
         )
     }
 
+    private func matchesCurrentEntry(_ id: UUID, hash: String?) -> Bool {
+        guard let hash else { return true }
+        let url = directoryURL.appendingPathComponent(id.uuidString.lowercased() + ".json")
+        guard let data = try? Data(contentsOf: url),
+              let stored = try? JSONDecoder().decode(StoredEnvelope.self, from: data) else { return false }
+        return stored.feedbackID == id && stored.payloadHash == hash
+    }
+
+    private func recoverStagedEntries() {
+        guard let files = try? fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil) else { return }
+        for url in files where url.pathExtension == "pending" {
+            guard let data = try? Data(contentsOf: url),
+                  let item = try? JSONDecoder().decode(StoredEnvelope.self, from: data) else { continue }
+            let base = item.feedbackID.uuidString.lowercased()
+            guard url.lastPathComponent == base + ".pending", item.payloadFileName == base + ".bin" else { continue }
+            PTFeedbackQueueTransaction.recover(base: base, directory: directoryURL, bytes: item.payloadByteCount,
+                                               hash: item.payloadHash, fileManager: fileManager)
+        }
+    }
+
     private func ensureDirectory() throws {
         do {
             try fileManager.createDirectory(
@@ -239,6 +272,73 @@ public actor PTFeedbackUploadQueue {
             throw PTFeedbackError.storageFailure(
                 error.localizedDescription
             )
+        }
+    }
+}
+
+
+// Shared local transaction mechanics for the two encrypted feedback queues.
+// The final .json is the commit marker; staging metadata allows roll-forward
+// after termination. No plaintext or new cloud fields are introduced.
+nonisolated enum PTFeedbackQueueTransaction {
+    static func validPayload(_ url: URL, bytes: Int, hash: String) -> Bool {
+        guard bytes >= 0,
+              let attributes = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              attributes.isRegularFile == true, attributes.isSymbolicLink != true,
+              attributes.fileSize == bytes,
+              let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        defer { try? handle.close() }
+        do {
+            var digest = SHA256()
+            var count = 0
+            while let data = try handle.read(upToCount: 64 * 1024), !data.isEmpty {
+                guard data.count <= bytes - count else { return false }
+                count += data.count
+                digest.update(data: data)
+            }
+            let actual = digest.finalize().map { String(format: "%02x", $0) }.joined()
+            return count == bytes && actual == hash.lowercased()
+        } catch { return false }
+    }
+
+    static func commit(metadata: Data, source: URL, base: String, directory: URL,
+                       bytes: Int, hash: String, fileManager: FileManager) throws {
+        let marker = directory.appendingPathComponent(base + ".json")
+        let payload = directory.appendingPathComponent(base + ".bin")
+        let stagedMarker = directory.appendingPathComponent(base + ".pending")
+        let stagedPayload = directory.appendingPathComponent(base + ".staging")
+        guard !fileManager.fileExists(atPath: marker.path) else {
+            throw PTFeedbackError.storageFailure("Existing feedback entry must not be overwritten.")
+        }
+        // A valid staged entry is recovered before commit by the caller.
+        // Any remaining files here belong to an uncommitted attempt.
+        for url in [stagedMarker, stagedPayload, payload] where fileManager.fileExists(atPath: url.path) {
+            try fileManager.removeItem(at: url)
+        }
+        try metadata.write(to: stagedMarker, options: .atomic)
+        try fileManager.copyItem(at: source, to: stagedPayload)
+        guard validPayload(stagedPayload, bytes: bytes, hash: hash) else {
+            throw PTFeedbackError.storageFailure("Invalid encrypted feedback payload.")
+        }
+        try fileManager.moveItem(at: stagedPayload, to: payload)
+        try fileManager.moveItem(at: stagedMarker, to: marker)
+    }
+
+    static func recover(base: String, directory: URL, bytes: Int, hash: String, fileManager: FileManager) {
+        let marker = directory.appendingPathComponent(base + ".json")
+        guard !fileManager.fileExists(atPath: marker.path) else { return }
+        let payload = directory.appendingPathComponent(base + ".bin")
+        let stagedMarker = directory.appendingPathComponent(base + ".pending")
+        let stagedPayload = directory.appendingPathComponent(base + ".staging")
+        do {
+            if !validPayload(payload, bytes: bytes, hash: hash) {
+                guard !fileManager.fileExists(atPath: payload.path),
+                      validPayload(stagedPayload, bytes: bytes, hash: hash) else { return }
+                try fileManager.moveItem(at: stagedPayload, to: payload)
+            }
+            try fileManager.moveItem(at: stagedMarker, to: marker)
+        } catch {
+            // Leave the staged files available for the next recovery attempt.
         }
     }
 }

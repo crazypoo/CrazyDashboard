@@ -195,7 +195,8 @@ public actor PTFeedbackManager {
                     )
 
                     await queue.markUploaded(
-                        feedbackID: envelope.feedbackID
+                        feedbackID: envelope.feedbackID,
+                        matchingHash: envelope.payloadHash
                     )
 
                     if envelope.feedbackID == targetFeedbackID {
@@ -221,7 +222,8 @@ public actor PTFeedbackManager {
                 } catch {
                     await queue.markFailed(
                         feedbackID: envelope.feedbackID,
-                        error: error
+                        error: error,
+                        matchingHash: envelope.payloadHash
                     )
 
                     // Avoid a retry storm when iCloud/network is unavailable.

@@ -71,7 +71,7 @@ public actor PTFeedbackAttachmentManager {
                                                 })
                     // A request already accepted by CloudKit cannot be recalled;
                     // acknowledge its success, but recheck consent before the next.
-                    await queue.remove(attachmentID: envelope.attachmentID)
+                    await queue.remove(attachmentID: envelope.attachmentID, matchingHash: envelope.payloadHash)
                 } catch {
                     return // no immediate retry storm
                 }
