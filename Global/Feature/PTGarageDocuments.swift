@@ -160,6 +160,7 @@ public final class PTGarageAttachmentStore {
         let name = Self.sanitizedFileName(fileName)
         let localName = "\(id.uuidString)-\(name)"
         let directory = storageDirectory
+        let manager = fileManager
         let url = directory.appendingPathComponent(localName)
         let record = PTGarageAttachment(
             id: id, vehicleID: vehicleID, fileName: name, localFileName: localName,
@@ -168,7 +169,7 @@ public final class PTGarageAttachmentStore {
         )
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
             try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         do {
@@ -176,7 +177,7 @@ public final class PTGarageAttachmentStore {
             try Task.checkCancellation()
         } catch {
             // Awaited worker has finished; remove only this request's unique file.
-            try? FileManager.default.removeItem(at: url)
+            try? manager.removeItem(at: url)
             throw error
         }
         attachments.append(record)

@@ -244,7 +244,7 @@ public actor PTFeedbackUploadQueue {
         // Persist only a bounded error classification, not arbitrary server
         // descriptions that may contain identifiers or request details.
         stored.lastError = String(reflecting: type(of: error)).prefix(120).description
-        if case PTFeedbackError.cloudDuplicateConflict = error {
+        if case .cloudDuplicateConflict? = error as? PTFeedbackError {
             stored.conflictBlocked = true
         }
 

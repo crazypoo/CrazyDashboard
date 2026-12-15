@@ -209,6 +209,10 @@ private nonisolated enum PTTripHistoryRepositoryError: LocalizedError {
 }
 
 private nonisolated enum PTTripHistoryRepository {
+    private struct SchemaHeader: Decodable {
+        let schemaVersion: Int?
+    }
+
     /// EN: Decode history off the main thread and keep legacy array files readable.
     /// ES: Decodifica el historial fuera del hilo principal y conserva la lectura de archivos heredados en forma de array.
     /// 中文：在后台解码历史记录，并继续兼容旧版数组格式文件。
@@ -220,12 +224,13 @@ private nonisolated enum PTTripHistoryRepository {
             nan: "NaN"
         )
 
+        // Check the header before decoding report fields. A future document
+        // whose report payload differs from v3 is not a corrupt v3 file.
+        if let header = try? decoder.decode(SchemaHeader.self, from: data),
+           let version = header.schemaVersion, !(1...3).contains(version) {
+            throw PTTripHistoryRepositoryError.unsupportedSchemaVersion(version)
+        }
         if let document = try? decoder.decode(PTTripHistoryDocument.self, from: data) {
-            // Unknown future formats must not be treated as corruption or
-            // silently rewritten as schema v3 by an older app.
-            guard (1...3).contains(document.schemaVersion) else {
-                throw PTTripHistoryRepositoryError.unsupportedSchemaVersion(document.schemaVersion)
-            }
             return PTTripHistorySnapshot(
                 trips: document.trips,
                 deletedTripIDs: document.deletedTripIDs,
@@ -285,7 +290,7 @@ private nonisolated enum PTTripHistoryRepository {
         )
     }
 
-    nonisolated private static func maxDate(_ lhs: Date?, _ rhs: Date?) -> Date? {
+    nonisolated static func maxDate(_ lhs: Date?, _ rhs: Date?) -> Date? {
         switch (lhs, rhs) {
         case let (lhs?, rhs?): return max(lhs, rhs)
         case let (value?, nil), let (nil, value?): return value
@@ -764,7 +769,7 @@ public class PTTripManager: NSObject {
                 mergedDeletedTripIDs[id] = date
             }
             historyDeletedTripIDs = mergedDeletedTripIDs
-            historyClearedAt = Self.maxDate(historyClearedAt, snapshot.clearedAt)
+            historyClearedAt = PTTripHistoryRepository.maxDate(historyClearedAt, snapshot.clearedAt)
 
             if historyMutationPendingBeforeLoad {
                 // clearAllTrips already removed pre-clear records. Keep new records
@@ -1116,7 +1121,13 @@ public class PTTripManager: NSObject {
         let reviewEvents = PTRideReviewAnalyzer.analyze(points: routeArray)
         let offRoadEventsForBlackBox = offRoadEventsArray
         let manualEventsForBlackBox = manualBlackBoxEvents
-        let generatedFileName = routeArray.isEmpty ? nil : PTGPXRecorder.shared.makeGPXFileName()
+        let reportID = UUID().uuidString
+        // The old timestamp-only name can collide across rides/devices. New
+        // exports keep the existing prefix/extension and add report identity.
+        // Existing reports and their GPX filenames remain readable unchanged.
+        let generatedFileName: String? = routeArray.isEmpty ? nil :
+            URL(fileURLWithPath: PTGPXRecorder.shared.makeGPXFileName())
+                .deletingPathExtension().lastPathComponent + "-" + reportID + ".gpx"
         let routePointsForExport = routeArray
         let coordinatesForSnapshot = routeArray.map {
             CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon)
@@ -1125,7 +1136,7 @@ public class PTTripManager: NSObject {
         PTLocationUsageCoordinator.shared.release(.ride)
 
         let report = PTTripReport(
-            id: UUID().uuidString,
+            id: reportID,
             vehicleID: activeTripVehicleID,
             startTime: start,
             endTime: endTime,
@@ -1186,7 +1197,7 @@ public class PTTripManager: NSObject {
         NotificationCenter.default.post(name: MotorcycleTripReportGenerated, object: report)
         
         if let fileName = generatedFileName {
-            exportCompletedRoute(fileName: fileName, routePointsForExport: routePointsForExport,
+            exportCompletedRoute(reportID: reportID, fileName: fileName, routePointsForExport: routePointsForExport,
                                  coordinatesForSnapshot: coordinatesForSnapshot, reviewEvents: reviewEvents)
         }
 
@@ -1225,18 +1236,26 @@ public class PTTripManager: NSObject {
         PTNSLogConsole("🏁 [行程报告生成] 已提交持久化，当前共保存 \(tripHistory.count) 条记录。")
     }
 
-    private func exportCompletedRoute(fileName: String, routePointsForExport: [PTRoutePoint],
+    private func exportCompletedRoute(reportID: String, fileName: String, routePointsForExport: [PTRoutePoint],
                                       coordinatesForSnapshot: [CLLocationCoordinate2D], reviewEvents: [PTRideReviewEvent]) {
         // EN: Persist GPX off the main thread before asking the map SDK to render its snapshot.
         // ES: Guarda el GPX fuera del hilo principal antes de pedir al SDK del mapa la instantánea.
         // 中文：先在后台完成 GPX 持久化，再请求地图 SDK 生成缩略图。
-        Task { [routePointsForExport, coordinatesForSnapshot, reviewEvents] in
+        Task { [weak self, routePointsForExport, coordinatesForSnapshot, reviewEvents] in
             do {
+                guard self?.historyReport(id: reportID)?.gpxFileName == fileName else { return }
                 _ = try await PTGPXRecorder.shared.exportGPXAsync(
                     from: routePointsForExport,
                     fileName: fileName
                 )
+                guard self?.historyReport(id: reportID)?.gpxFileName == fileName else {
+                    // This filename belongs only to the new report, so a
+                    // delete/clear while encoding cannot leave an orphan export.
+                    _ = try? await PTDataPersistenceActor.shared.delete(fileName: fileName)
+                    return
+                }
                 await MainActor.run {
+                    guard self?.historyReport(id: reportID)?.gpxFileName == fileName else { return }
                     PTRouteSnapshotManager.shared.generateAndSaveSnapshot(
                         coordinates: coordinatesForSnapshot,
                         gpxFileName: fileName,
@@ -1555,7 +1574,10 @@ extension PTTripManager {
         saveHistory()
         
         // 3. 深度清理：销毁与之关联的 GPX 轨迹文件和 JPG 缩略图文件
-        if let gpxName = trip.gpxFileName {
+        if let gpxName = trip.gpxFileName,
+           // Legacy same-second filenames may have multiple owners. Before
+           // initial history restoration, conservatively retain the resource.
+           historyHasLoaded, !tripHistory.contains(where: { $0.gpxFileName == gpxName }) {
             let jpgName = gpxName.replacingOccurrences(of: ".gpx", with: ".jpg")
             deleteFileFromDisk(fileName: gpxName)
             deleteFileFromDisk(fileName: jpgName)
