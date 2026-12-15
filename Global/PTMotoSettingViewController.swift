@@ -260,9 +260,10 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         let view = PTBaseButton(type: .custom)
         view.setImage(UIImage(.globe).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            PTDashboardConfig.globalLanguageAlert()
-        })
+        view.addActionHandlers { [weak self] _ in
+            guard let self else { return }
+            PTDashboardConfig.globalLanguageAlert(from: self)
+        }
         return view
     }()
                 
@@ -311,34 +312,10 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         let view = PTBaseButton(type: .custom)
         view.setImage(UIImage(.pencil).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            let actions = [
-                PTDashboardConfig.languageFunc(text: "Feedback"),
-                PTDashboardConfig.languageFunc(text: "Notification"),
-                PTDashboardConfig.languageFunc(text: "Suggestion")
-            ]
-            UIAlertController.base_alertVC(title: PTDashboardConfig.languageFunc(text: "Feedback & Notification"), titleColor: PTDashboardConfig.shared.appMainColor, titleFont: .appfont(size: 16), okBtns: actions, cancelBtn: PTDashboardConfig.languageFunc(text: "button_cancel"), showIn: PTUtils.getCurrentVC(), cancelBtnColor: .systemBlue, doneBtnColors: [.systemBlue], moreBtn:  { index, title in
-                switch index {
-                case 0:
-                    self.navigationController?.pushViewController(
-                        PTFeedbackCenterViewController(),
-                        animated: true
-                    )
-                case 1:
-                    self.navigationController?.pushViewController(
-                        PTAnnouncementListViewController(),
-                        animated: true
-                    )
-                case 2:
-                    self.navigationController?.pushViewController(
-                        PTFeatureSuggestionListViewController(),
-                        animated: true
-                    )
-                default:
-                    break
-                }
-            })
-        })
+        view.addActionHandlers { [weak self] _ in
+            guard let self else { return }
+            PTSettingsPresentation.presentFeedbackMenu(from: self)
+        }
         return view
     }()
 
@@ -346,6 +323,14 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         super.viewWillAppear(animated)
         setLeftButtons(views: [appLogo])
         setCustomRightButtons(buttons: [feedbackButton,globalButton],buttonSpacing:CGFloat.GlobalItemSpacing)
+        refreshOrdinaryPreferences()
+    }
+
+    private func refreshOrdinaryPreferences() {
+        pttRestoreSwitch.setOn(PTMotoUserDefaultStruct.PTTLaunchAutoRestoreEnabled, animated: false)
+        lyricsOnlineSwitch.setOn(PTLyricsSettings.onlineLookupEnabled, animated: false)
+        artworkThemeSwitch.setOn(PTMotoUserDefaultStruct.PTDashboardArtworkThemeEnabled, animated: false)
+        pitWallSwitch.setOn(PTPitWallManager.shared.isEnabled, animated: false)
     }
 
     // EN: Do not surface a delayed confirmation after leaving the settings screen.
@@ -375,30 +360,30 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         settingsRowsStack.alignment = .fill
         settingsRowsStack.spacing = 16
         settingsRowsStack.addArrangedSubview(
-            makeSettingRow(title: dashBoadColorTitle, control: dashBoardColorButton)
+            PTSettingsPresentation.makeSettingRow(title: dashBoadColorTitle, control: dashBoardColorButton)
         )
         settingsRowsStack.addArrangedSubview(
-            makeSettingRow(title: dashUniTitle, control: dashBoardUniButton)
+            PTSettingsPresentation.makeSettingRow(title: dashUniTitle, control: dashBoardUniButton)
         )
         settingsRowsStack.addArrangedSubview(
-            makeSettingRow(title: dashLanguageTitle, control: dashBoardLanguageButton)
+            PTSettingsPresentation.makeSettingRow(title: dashLanguageTitle, control: dashBoardLanguageButton)
         )
         settingsRowsStack.addArrangedSubview(
-            makeSettingRow(title: pttRestoreTitle, control: pttRestoreSwitch)
+            PTSettingsPresentation.makeSettingRow(title: pttRestoreTitle, control: pttRestoreSwitch)
         )
         settingsRowsStack.addArrangedSubview(
-            makeSettingRow(title: dashboardNotificationTitle, control: dashboardNotificationButton)
+            PTSettingsPresentation.makeSettingRow(title: dashboardNotificationTitle, control: dashboardNotificationButton)
         )
         settingsRowsStack.addArrangedSubview(
-            makeSettingRow(title: lyricsOnlineTitle, control: lyricsOnlineSwitch)
+            PTSettingsPresentation.makeSettingRow(title: lyricsOnlineTitle, control: lyricsOnlineSwitch)
         )
         settingsRowsStack.addArrangedSubview(
-            makeSettingRow(title: artworkThemeTitle, control: artworkThemeSwitch)
+            PTSettingsPresentation.makeSettingRow(title: artworkThemeTitle, control: artworkThemeSwitch)
         )
         settingsRowsStack.addArrangedSubview(
-            makeSettingRow(title: pitWallTitle, control: pitWallSwitch)
+            PTSettingsPresentation.makeSettingRow(title: pitWallTitle, control: pitWallSwitch)
         )
-        settingsRowsStack.addArrangedSubview(makeTrailingButtonRow(pitWallPairingButton))
+        settingsRowsStack.addArrangedSubview(PTSettingsPresentation.makeTrailingButtonRow(pitWallPairingButton))
         settingsContainer.addSubview(settingsRowsStack)
         settingsRowsStack.snp.makeConstraints { make in
             make.edges.equalToSuperview().inset(16)
@@ -498,7 +483,8 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         artworkThemeSwitch.onTintColor = PTDashboardConfig.shared.appMainColor
         pitWallPairingButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
         
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
             self.dashBoardColorButton.viewCorner(radius: 4)
             self.dashBoardUniButton.viewCorner(radius: 4)
             self.dashBoardLanguageButton.viewCorner(radius: 4)
@@ -514,8 +500,8 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
             object: PTPitWallManager.shared
         )
 
-        pt_observerLanguage {
-            if self.vcDidLoad {
+        pt_observerLanguage { [weak self] in
+            if let self, self.vcDidLoad {
                 self.dashLanguageTitle.text = PTDashboardConfig.languageFunc(text: "casa_card_lan")
                 self.dashBoadColorTitle.text = PTDashboardConfig.languageFunc(text: "dashboard_color_set_title")
                 self.dashUniTitle.text = PTDashboardConfig.languageFunc(text: "dashboard_set_title")
@@ -532,37 +518,6 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
             }
         }
         vcDidLoad = true
-    }
-
-    // EN: Use a reusable row so localized titles can wrap without colliding with controls.
-    // ES: Usa una fila reutilizable para que los títulos localizados se ajusten sin chocar con los controles.
-    // 中文：使用可复用行，让多语言标题自动换行，避免与控件重叠。
-    private func makeSettingRow(title: UILabel, control: UIView) -> UIStackView {
-        title.numberOfLines = 0
-        title.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        control.setContentHuggingPriority(.required, for: .horizontal)
-        control.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        let row = UIStackView(arrangedSubviews: [title, control])
-        row.axis = .horizontal
-        row.alignment = .center
-        row.distribution = .fill
-        row.spacing = 12
-        return row
-    }
-
-    // EN: Keep secondary actions right-aligned while letting the card determine its height.
-    // ES: Mantén las acciones secundarias alineadas a la derecha y deja que la tarjeta determine su altura.
-    // 中文：让次级操作保持右对齐，并由卡片内容自动决定高度。
-    private func makeTrailingButtonRow(_ button: UIButton) -> UIStackView {
-        let spacer = UIView()
-        let row = UIStackView(arrangedSubviews: [spacer, button])
-        row.axis = .horizontal
-        row.alignment = .center
-        row.distribution = .fill
-        row.spacing = 12
-        return row
     }
 
     private func setupSocialButtons() {
@@ -1148,5 +1103,72 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
             self.garageButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
             self.dashboardNotificationButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
         }
+    }
+}
+
+
+// Presentation-only helpers; the dashboard configuration expectation,
+// command dispatch and confirmation timers remain in their existing owner.
+@MainActor
+private enum PTSettingsPresentation {
+    // EN: Use a reusable row so localized titles can wrap without colliding with controls.
+    // ES: Usa una fila reutilizable para que los títulos localizados se ajusten sin chocar con los controles.
+    // 中文：使用可复用行，让多语言标题自动换行，避免与控件重叠。
+    static func makeSettingRow(title: UILabel, control: UIView) -> UIStackView {
+        title.numberOfLines = 0
+        title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        title.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        control.setContentHuggingPriority(.required, for: .horizontal)
+        control.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let row = UIStackView(arrangedSubviews: [title, control])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.distribution = .fill
+        row.spacing = 12
+        return row
+    }
+
+    // EN: Keep secondary actions right-aligned while letting the card determine its height.
+    // ES: Mantén las acciones secundarias alineadas a la derecha y deja que la tarjeta determine su altura.
+    // 中文：让次级操作保持右对齐，并由卡片内容自动决定高度。
+    static func makeTrailingButtonRow(_ button: UIButton) -> UIStackView {
+        let spacer = UIView()
+        let row = UIStackView(arrangedSubviews: [spacer, button])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.distribution = .fill
+        row.spacing = 12
+        return row
+    }
+
+
+    static func presentFeedbackMenu(from owner: UIViewController) {
+        guard let scene = PTSceneContext.windowScene(for: owner.viewIfLoaded),
+              scene.activationState == .foregroundActive,
+              owner.presentedViewController == nil else { return }
+        let actions = ["Feedback", "Notification", "Suggestion"].map {
+            PTDashboardConfig.languageFunc(text: $0)
+        }
+        UIAlertController.base_alertVC(
+            title: PTDashboardConfig.languageFunc(text: "Feedback & Notification"),
+            titleColor: PTDashboardConfig.shared.appMainColor,
+            titleFont: .appfont(size: 16), okBtns: actions,
+            cancelBtn: PTDashboardConfig.languageFunc(text: "button_cancel"),
+            showIn: owner, cancelBtnColor: .systemBlue, doneBtnColors: [.systemBlue],
+            moreBtn: { [weak owner] index, _ in
+                guard let owner, owner.viewIfLoaded?.window?.windowScene === scene,
+                      scene.activationState == .foregroundActive,
+                      let navigation = owner.navigationController,
+                      navigation.topViewController === owner else { return }
+                let destination: UIViewController
+                switch index {
+                case 0: destination = PTFeedbackCenterViewController()
+                case 1: destination = PTAnnouncementListViewController()
+                case 2: destination = PTFeatureSuggestionListViewController()
+                default: return
+                }
+                navigation.pushViewController(destination, animated: true)
+            })
     }
 }

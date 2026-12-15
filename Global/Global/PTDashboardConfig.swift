@@ -290,12 +290,25 @@ class PTDashboardConfig: NSObject,@unchecked Sendable  {
     }
 
     static func globalLanguageAlert() {
-        let map = PTDashboardConfig.shared.lauguageModels.map { value in
-            return value.name
-        }
-        UIAlertController.base_alertVC(title: PTDashboardConfig.languageFunc(text: "language_set_title"), titleColor: PTDashboardConfig.shared.appMainColor, titleFont: .appfont(size: 16), okBtns: map, cancelBtn: PTDashboardConfig.languageFunc(text: "button_cancel"), showIn: PTUtils.getCurrentVC(), cancelBtnColor: .systemBlue, doneBtnColors: [.systemBlue], moreBtn:  { index, title in
-            PTDashboardConfig.applyLanguageSelection(PTDashboardConfig.shared.lauguageModels[index])
-        })
+        // Retain the legacy entry for existing callers; new UI supplies its owner.
+        globalLanguageAlert(from: PTUtils.getCurrentVC())
+    }
+
+    @MainActor
+    static func globalLanguageAlert(from owner: UIViewController?) {
+        guard let owner, let scene = PTSceneContext.windowScene(for: owner.viewIfLoaded),
+              scene.activationState == .foregroundActive,
+              owner.presentedViewController == nil else { return }
+        let models = PTDashboardConfig.shared.lauguageModels
+        UIAlertController.base_alertVC(title: PTDashboardConfig.languageFunc(text: "language_set_title"),
+            titleColor: PTDashboardConfig.shared.appMainColor, titleFont: .appfont(size: 16),
+            okBtns: models.map(\.name), cancelBtn: PTDashboardConfig.languageFunc(text: "button_cancel"),
+            showIn: owner, cancelBtnColor: .systemBlue, doneBtnColors: [.systemBlue],
+            moreBtn: { [weak owner] index, _ in
+                guard let owner, owner.viewIfLoaded?.window?.windowScene === scene,
+                      scene.activationState == .foregroundActive, models.indices.contains(index) else { return }
+                PTDashboardConfig.applyLanguageSelection(models[index])
+            })
     }
 
     // EN: Keep the app-selected identifier independent from third-party resolution and normalize legacy Traditional Chinese values.
