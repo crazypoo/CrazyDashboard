@@ -361,6 +361,19 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     private var thumbnailTasks: [ObjectIdentifier: (UUID, Task<Void, Never>)] = [:]
     private var importTask: Task<Void, Never>?
     private var importID: UUID?
+    private var acceptsPickerResults = false
+    private var pendingImportError: String?
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
+    private static let thumbnailCache: NSCache<NSString, UIImage> = {
+        let cache = NSCache<NSString, UIImage>()
+        cache.countLimit = 80
+        cache.totalCostLimit = 8 * 1024 * 1024
+        return cache
+    }()
+    private static let memoryWarningRegistration = PTMemoryWarningCoordinator.shared.register {
+        thumbnailCache.removeAllObjects()
+    }
     private lazy var dataSource = UITableViewDiffableDataSource<Int, UUID>(tableView: tableView) { [weak self] table, indexPath, id in
         guard let self, let attachment = self.displayedByID[id] else { return UITableViewCell() }
         return self.makeCell(table, indexPath: indexPath, attachment: attachment)
@@ -389,6 +402,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     
     override func viewDidLoad() {
         super.viewDidLoad()
+        _ = Self.memoryWarningRegistration
         pt_Title = PTDashboardConfig.languageFunc(text: "ride_replay_photos")
         view.backgroundColor = .black
         tableView.backgroundColor = .clear
@@ -408,7 +422,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
             make.left.right.bottom.equalToSuperview()
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
+            navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
         }
         updateEmptyState()
     }
@@ -416,6 +430,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         pageVisible = true
+        acceptsPickerResults = true
         renderAttachments()
         // Cancelled thumbnail bindings must restart even if the list did not change.
         for cell in tableView.visibleCells {
@@ -426,12 +441,28 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         setCustomRightButtons(buttons: [addAction])
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        showPendingImportError()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+              lastNavigationTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = inset
+        navigationTopConstraint?.update(inset: inset)
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         pageVisible = false
         for entry in thumbnailTasks.values { entry.1.cancel() }
         thumbnailTasks.removeAll()
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            acceptsPickerResults = false
+            pendingImportError = nil
             importID = nil
             importTask?.cancel()
             importTask = nil
@@ -481,6 +512,17 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         let key = ObjectIdentifier(cell)
         thumbnailTasks.removeValue(forKey: key)?.1.cancel()
         guard pageVisible, let url = store.fileURL(for: attachment) else { return }
+        let version = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let cacheKey: NSString? = {
+            guard let size = version?.fileSize, let modified = version?.contentModificationDate else { return nil }
+            return "\(attachment.id.uuidString)|112|\(size)|\(modified.timeIntervalSinceReferenceDate)" as NSString
+        }()
+        if let cacheKey, let cached = Self.thumbnailCache.object(forKey: cacheKey),
+           var content = cell.contentConfiguration as? UIListContentConfiguration {
+            content.image = cached
+            cell.contentConfiguration = content
+            return
+        }
         let token = UUID()
         let task = Task { @MainActor [weak self, weak cell] in
             defer {
@@ -498,8 +540,13 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
                   cell.accessibilityIdentifier == attachment.id.uuidString,
                   self.displayedByID[attachment.id] == attachment,
                   self.store.fileURL(for: attachment) == url, let bitmap else { return }
-            guard var updated = cell.contentConfiguration as? UIListContentConfiguration else { return }
-            updated.image = UIImage(cgImage: bitmap, scale: 2, orientation: .up)
+            let currentVersion = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            guard currentVersion?.fileSize == version?.fileSize,
+                  currentVersion?.contentModificationDate == version?.contentModificationDate,
+                  var updated = cell.contentConfiguration as? UIListContentConfiguration else { return }
+            let image = UIImage(cgImage: bitmap, scale: 2, orientation: .up)
+            if let cacheKey { Self.thumbnailCache.setObject(image, forKey: cacheKey, cost: bitmap.bytesPerRow * bitmap.height) }
+            updated.image = image
             cell.contentConfiguration = updated
         }
         thumbnailTasks[key] = (token, task)
@@ -556,7 +603,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
-        guard !results.isEmpty, importTask == nil,
+        guard !results.isEmpty, acceptsPickerResults, importTask == nil,
               !isMovingFromParent, !isBeingDismissed else { return }
         let token = UUID()
         importID = token
@@ -580,7 +627,8 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
                     )
                 } catch {
                     guard !Task.isCancelled, self?.importID == token else { return }
-                    self?.showMessage(error.localizedDescription)
+                    self?.pendingImportError = error.localizedDescription
+                    self?.showPendingImportError()
                     break
                 }
             }
@@ -621,6 +669,13 @@ private extension PTRidePhotoGalleryViewController {
     static func byteText(_ value: Int) -> String {
         if value >= 1_048_576 { return String(format: "%.1f MB", Double(value) / 1_048_576) }
         return String(format: "%.1f KB", Double(value) / 1_024)
+    }
+
+    func showPendingImportError() {
+        guard pageVisible, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              presentedViewController == nil, let message = pendingImportError else { return }
+        pendingImportError = nil
+        showMessage(message)
     }
 
     func showMessage(_ message: String) {
