@@ -20,6 +20,7 @@ public actor PTFeedbackManager {
     private var configuration: PTFeedbackConfiguration?
     private var uploadInProgress = false
     private var uploadRequestedWhileBusy = false
+    private var consentGeneration: UInt64 = 0
 
     public init(
         queue: PTFeedbackUploadQueue = .shared,
@@ -42,19 +43,14 @@ public actor PTFeedbackManager {
     }
 
     public func isFeedbackEnabled() -> Bool {
-        defaults.object(
-            forKey: PTFeedbackConfiguration.consentDefaultsKey
-        ) == nil
-            ? true
-            : defaults.bool(
-                forKey: PTFeedbackConfiguration.consentDefaultsKey
-            )
+        PTFeedbackConfiguration.isSubmissionEnabled(defaults: defaults)
     }
 
     public func setFeedbackEnabled(
         _ enabled: Bool,
         purgePendingDataWhenDisabled: Bool = false
     ) async {
+        if enabled != isFeedbackEnabled() { consentGeneration &+= 1 }
         defaults.set(
             enabled,
             forKey: PTFeedbackConfiguration.consentDefaultsKey
@@ -150,6 +146,7 @@ public actor PTFeedbackManager {
         }
 
         uploadInProgress = true
+        let generation = consentGeneration
         defer {
             uploadInProgress = false
         }
@@ -164,11 +161,14 @@ public actor PTFeedbackManager {
                 limit: configuration.uploadBatchSize
             )
 
-            guard !pending.isEmpty else {
-                break
-            }
+            guard !pending.isEmpty, isFeedbackEnabled(),
+                  consentGeneration == generation else { break }
 
             for envelope in pending {
+                guard isFeedbackEnabled(), consentGeneration == generation else {
+                    shouldStop = true
+                    break
+                }
                 do {
                     try Task.checkCancellation()
 
@@ -181,6 +181,16 @@ public actor PTFeedbackManager {
                         feedbackID: envelope.feedbackID
                     )
 
+                    if envelope.feedbackID == targetFeedbackID {
+                        uploadedTarget = true
+                    }
+                    // An already completed upload is recorded, but revoking
+                    // consent prevents starting any subsequent network work.
+                    guard isFeedbackEnabled(), consentGeneration == generation else {
+                        shouldStop = true
+                        break
+                    }
+
                     // A push is only a signal. Failing to create the
                     // subscription must never turn a successful submission
                     // into a failed submission.
@@ -188,10 +198,6 @@ public actor PTFeedbackManager {
                         feedbackID: envelope.feedbackID,
                         configuration: configuration
                     )
-
-                    if envelope.feedbackID == targetFeedbackID {
-                        uploadedTarget = true
-                    }
                 } catch is CancellationError {
                     shouldStop = true
                     break

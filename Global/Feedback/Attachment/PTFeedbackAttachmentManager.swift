@@ -12,6 +12,7 @@ public actor PTFeedbackAttachmentManager {
     private let repository = PTFeedbackAttachmentRepository.shared
     private var configuration: PTFeedbackConfiguration?
     private var flushing = false
+    private var flushRequestedWhileBusy = false
 
     private init() {}
 
@@ -23,8 +24,10 @@ public actor PTFeedbackAttachmentManager {
         feedbackID: UUID,
         drafts: [PTFeedbackAttachmentDraft]
     ) async {
-        guard let configuration, !drafts.isEmpty else { return }
+        guard let configuration, !drafts.isEmpty,
+              PTFeedbackConfiguration.isSubmissionEnabled() else { return }
         for draft in drafts.prefix(3) {
+            guard !Task.isCancelled, PTFeedbackConfiguration.isSubmissionEnabled() else { break }
             do {
                 let envelope = try PTFeedbackAttachmentEncryptor.encrypt(
                     draft,
@@ -41,17 +44,32 @@ public actor PTFeedbackAttachmentManager {
     }
 
     public func flushPendingUploads() async {
-        guard let configuration, !flushing else { return }
-        flushing = true
-        defer { flushing = false }
-        for envelope in await queue.pending(limit: 8) {
-            do {
-                try await repository.upload(envelope, configuration: configuration)
-                await queue.remove(attachmentID: envelope.attachmentID)
-            } catch {
-                break
-            }
+        guard let configuration, PTFeedbackConfiguration.isSubmissionEnabled() else { return }
+        if flushing {
+            flushRequestedWhileBusy = true
+            return
         }
+        flushing = true
+        defer {
+            flushing = false
+            flushRequestedWhileBusy = false
+        }
+        repeat {
+            flushRequestedWhileBusy = false
+            let pending = await queue.pending(limit: 8)
+            guard !pending.isEmpty else { return }
+            for envelope in pending {
+                guard !Task.isCancelled, PTFeedbackConfiguration.isSubmissionEnabled() else { return }
+                do {
+                    try await repository.upload(envelope, configuration: configuration)
+                    // A request already accepted by CloudKit cannot be recalled;
+                    // acknowledge its success, but recheck consent before the next.
+                    await queue.remove(attachmentID: envelope.attachmentID)
+                } catch {
+                    return // no immediate retry storm
+                }
+            }
+        } while flushRequestedWhileBusy
     }
 
     public func pendingCount() async -> Int {

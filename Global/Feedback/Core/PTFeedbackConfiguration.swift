@@ -13,6 +13,14 @@ nonisolated public struct PTFeedbackConfiguration: Sendable, Equatable {
     public static let cryptoVersion = 1
     public static let hkdfSalt = "CrazyDashboardFeedback-v1"
 
+    // Both encrypted queues must respect the same existing local switch.
+    // Preserve the historical default for an unset preference.
+    public static func isSubmissionEnabled(defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: consentDefaultsKey) == nil
+            ? true
+            : defaults.bool(forKey: consentDefaultsKey)
+    }
+
     public let cloudKit: PTCloudKitConfiguration
     public let serverPublicKeyBase64: String
     public let uploadBatchSize: Int
