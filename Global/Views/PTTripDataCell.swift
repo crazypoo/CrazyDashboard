@@ -406,7 +406,10 @@ class PTTripDataCell: PTBaseSwipeCell {
         thumbnailImageView.image = nil
 
         let reportID = cellModel?.id ?? ""
-        thumbnailTask = Task { [weak self] in
+        thumbnailTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.thumbnailRequestID == requestID { self?.thumbnailTask = nil }
+            }
             let localImageURL = await Self.fetchLocalURL(fileName: imageName)
             guard !Task.isCancelled else { return }
 
@@ -429,8 +432,9 @@ class PTTripDataCell: PTBaseSwipeCell {
                 self.thumbnailTask = nil
                 return
             }
-            guard let imageData = await Self.downsampledImageData(at: localImageURL),
-                  !Task.isCancelled else { return }
+            guard let bitmap = await PTOrdinaryBitmapExecutor.shared.bitmap(
+                at: localImageURL, targetSize: CGSize(width: 512, height: 512)
+            ), !Task.isCancelled else { return }
             let current = try? URL(fileURLWithPath: localImageURL.path).resourceValues(
                 forKeys: [.contentModificationDateKey, .fileSizeKey])
             guard current?.contentModificationDate == attributes?.contentModificationDate,
@@ -438,9 +442,9 @@ class PTTripDataCell: PTBaseSwipeCell {
 
             await MainActor.run { [weak self] in
                 guard let self,
-                      self.thumbnailRequestID == requestID,
-                      let image = UIImage(data: imageData) else { return }
-                let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? imageData.count
+                      !Task.isCancelled, self.thumbnailRequestID == requestID else { return }
+                let image = UIImage(cgImage: bitmap)
+                let cost = bitmap.bytesPerRow * bitmap.height
                 if hasVersion { Self.thumbnailCache.setObject(image, forKey: cacheKey, cost: cost) }
                 self.thumbnailImageView.image = image
                 self.thumbnailTask = nil
@@ -456,21 +460,7 @@ class PTTripDataCell: PTBaseSwipeCell {
         )
     }
 
-    private static func downsampledImageData(at url: URL) async -> Data? {
-        // PTools owns ImageIO decode policy. Keep UIImage inside the worker and return only Data.
-        let worker = Task.detached(priority: .userInitiated) {
-            guard !Task.isCancelled,
-                  let image = PTImageDownsampler.decode(
-                      url: url, targetSize: CGSize(width: 512, height: 512), scale: 1
-                  ), !Task.isCancelled else { return nil as Data? }
-            return image.jpegData(compressionQuality: 0.8)
-        }
-        return await withTaskCancellationHandler {
-            await worker.value
-        } onCancel: {
-            worker.cancel()
-        }
-    }
+
 }
 
 @objcMembers
