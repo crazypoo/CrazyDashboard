@@ -18,6 +18,7 @@ public final class PTMusicCoordinator {
 
     private var cancellables = Set<AnyCancellable>()
     private var isBootstrapped = false
+    private var refreshTask: Task<Void, Never>?
 
     private init(
         authorizationManager: PTMusicAuthorizationManager,
@@ -42,31 +43,42 @@ public final class PTMusicCoordinator {
     public func bootstrap(
         requestAuthorizationIfNeeded: Bool = false
     ) async {
+        // A passive scene bootstrap must not suppress a later explicit
+        // authorization request. The authorization manager owns its own
+        // single-flight OS prompt.
         authorizationManager.refreshAuthorizationStatus()
-
-        if authorizationManager.authorizationStatus == .notDetermined,
-           requestAuthorizationIfNeeded {
+        if requestAuthorizationIfNeeded,
+           authorizationManager.authorizationStatus == .notDetermined {
             _ = await authorizationManager.requestAuthorization()
         }
-
-        if authorizationManager.isAuthorized {
-            await authorizationManager.refreshSubscription()
-            authorizationManager.startObservingSubscriptionUpdates()
-        }
-
-        playbackManager.refresh()
+        await refresh()
         isBootstrapped = true
     }
 
     public func refresh() async {
-        authorizationManager.refreshAuthorizationStatus()
-
-        if authorizationManager.isAuthorized {
-            await authorizationManager.refreshSubscription()
-            authorizationManager.startObservingSubscriptionUpdates()
+        if let task = refreshTask {
+            await task.value
+            // If authorization changed during the shared read, the OS is
+            // authoritative; refresh status before handing control back.
+            authorizationManager.refreshAuthorizationStatus()
+            return
         }
 
-        playbackManager.refresh()
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.refreshTask = nil }
+            self.authorizationManager.refreshAuthorizationStatus()
+            if self.authorizationManager.isAuthorized {
+                await self.authorizationManager.refreshSubscription()
+                self.authorizationManager.refreshAuthorizationStatus()
+                if self.authorizationManager.isAuthorized {
+                    self.authorizationManager.startObservingSubscriptionUpdates()
+                }
+            }
+            self.playbackManager.refresh()
+        }
+        refreshTask = task
+        await task.value
     }
 
     public func sceneWillEnterForeground() {
