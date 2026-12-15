@@ -34,8 +34,8 @@ public actor PTFeedbackStatusStore {
     func stageHistory(_ record: PTFeedbackLocalRecord, payloadHash: String) throws {
         guard try load()[record.feedbackID] == nil else { return }
         let url = journalURL(record.feedbackID)
-        if fileManager.fileExists(atPath: url.path) {
-            let old = try JSONDecoder().decode(PendingHistory.self, from: Data(contentsOf: url))
+        if let existing = try readIfPresent(at: url) {
+            let old = try JSONDecoder().decode(PendingHistory.self, from: existing)
             guard old.record.feedbackID == record.feedbackID, old.payloadHash == payloadHash else {
                 throw PTFeedbackError.storageFailure("Previous submission history requires reconciliation.")
             }
@@ -48,14 +48,14 @@ public actor PTFeedbackStatusStore {
 
     func reconcileHistory(feedbackID: UUID, payloadHash: String) throws {
         let url = journalURL(feedbackID)
-        guard fileManager.fileExists(atPath: url.path) else { return }
+        guard let pending = try readIfPresent(at: url) else { return }
         // If the status document already committed before process termination,
         // the journal is redundant even if removal failed the first time.
         if try load()[feedbackID] != nil {
             try fileManager.removeItem(at: url)
             return
         }
-        let staged = try JSONDecoder().decode(PendingHistory.self, from: Data(contentsOf: url))
+        let staged = try JSONDecoder().decode(PendingHistory.self, from: pending)
         guard staged.record.feedbackID == feedbackID, staged.payloadHash == payloadHash else {
             throw PTFeedbackError.storageFailure("Encrypted feedback history identity mismatch.")
         }
@@ -74,13 +74,11 @@ public actor PTFeedbackStatusStore {
 
     func discardStagedHistory(feedbackID: UUID) throws {
         let url = journalURL(feedbackID)
-        if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
+        try removeIfPresent(at: url)
     }
 
     func discardAllStagedHistory() throws {
-        if fileManager.fileExists(atPath: journalDirectory.path) {
-            try fileManager.removeItem(at: journalDirectory)
-        }
+        try removeIfPresent(at: journalDirectory)
     }
 
     func contains(feedbackID: UUID) throws -> Bool {
@@ -189,20 +187,20 @@ public actor PTFeedbackStatusStore {
     }
 
     func removeAllPersisted() throws {
+        // Invalidate cached state even if an intermediate deletion fails.
+        cache = nil
         try discardAllStagedHistory()
-        if fileManager.fileExists(atPath: fileURL.path) { try fileManager.removeItem(at: fileURL) }
+        try removeIfPresent(at: fileURL)
         cache = [:]
     }
 
     private func load() throws -> [UUID: PTFeedbackLocalRecord] {
         if let cache { return cache }
-        guard fileManager.fileExists(atPath: fileURL.path) else {
-            cache = [:]
-            return [:]
-        }
-
         do {
-            let data = try Data(contentsOf: fileURL)
+            guard let data = try readIfPresent(at: fileURL) else {
+                cache = [:]
+                return [:]
+            }
             let records = try JSONDecoder().decode([PTFeedbackLocalRecord].self, from: data)
             var values: [UUID: PTFeedbackLocalRecord] = [:]
             for record in records {
@@ -214,6 +212,23 @@ public actor PTFeedbackStatusStore {
             return values
         } catch {
             throw PTFeedbackError.storageFailure(error.localizedDescription)
+        }
+    }
+
+    // Only a genuine not-found result permits empty initialization or
+    // successful idempotent removal. Protection and permission failures
+    // must never turn an existing history into a new empty document.
+    private func readIfPresent(at url: URL) throws -> Data? {
+        do { return try Data(contentsOf: url) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return nil
+        }
+    }
+
+    private func removeIfPresent(at url: URL) throws {
+        do { try fileManager.removeItem(at: url) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return
         }
     }
 
