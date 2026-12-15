@@ -425,6 +425,9 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
            renderedLanguage == language, renderedMetric == metric { return }
         let signpost = PTPerformanceMonitor.shared.begin("TripListPrepare")
         defer { PTPerformanceMonitor.shared.end("TripListPrepare", identifier: signpost) }
+        let metrics = PTOrdinaryPerformanceMetrics.shared
+        let measurement = metrics.begin(.tripListPreparation)
+        defer { metrics.end(measurement) }
         renderedHistoryRevision = manager.tripHistoryRevision
         renderedLanguage = language
         renderedMetric = metric
