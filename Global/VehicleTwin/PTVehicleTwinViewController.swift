@@ -34,7 +34,7 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private var selectedMode: PTVehicleTwinDisplayMode = .automatic
     private var currentSnapshot = PTVehicleTwinSnapshot.empty
     private var replaySource: PTReplayVehicleStateSource?
-    private enum TraceSelection { case replay, inspect }
+    private enum TraceSelection: Equatable { case replay, inspect }
     private var traceSelection: TraceSelection = .replay
     private weak var tracePicker: UIDocumentPickerViewController?
     private var traceLoadTask: Task<Void, Never>?
@@ -58,9 +58,18 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         let view = PTBaseButton(type:.custom)
         view.setImage(UIImage(.square.andArrowDownFill).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { [weak self] _ in
-            self?.importTraceTapped()
-        })
+        view.menu = UIMenu(children: [
+            UIAction(title: PTTraceInspectionCopy.text("导入并回放", "匯入並回放", "Import and replay", "Importar y reproducir"),
+                     image: UIImage(systemName: "play.fill")) { [weak self] _ in
+                self?.chooseTrace(.replay)
+            },
+            UIAction(title: PTTraceInspectionCopy.text("离线查看摘要", "離線檢視摘要", "Inspect offline summary", "Ver resumen sin conexión"),
+                     image: UIImage(systemName: "list.bullet.rectangle")) { [weak self] _ in
+                self?.chooseTrace(.inspect)
+            }
+        ])
+        view.showsMenuAsPrimaryAction = true
+        view.accessibilityLabel = "CrazyTrace"
         return view
     }()
     
@@ -374,20 +383,9 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     // EN: Importing a trace only feeds the existing replay bridge; it never opens BLE or OBD.
     // ES: Importar una traza solo alimenta el puente de reproducción existente; nunca abre BLE ni OBD.
     // 中文：导入 Trace 只进入现有回放桥接器，不会打开 BLE 或 OBD。
-    @objc private func importTraceTapped() {
-        guard presentedViewController == nil, isPresentingTwin, traceLoadTask == nil else { return }
-        let alert = UIAlertController(title: "CrazyTrace", message: nil, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: PTTraceInspectionCopy.text("导入并回放", "匯入並回放", "Import and replay", "Importar y reproducir"), style: .default) { [weak self] _ in
-            self?.chooseTrace(.replay)
-        })
-        alert.addAction(UIAlertAction(title: PTTraceInspectionCopy.text("离线查看摘要", "離線檢視摘要", "Inspect offline summary", "Ver resumen sin conexión"), style: .default) { [weak self] _ in
-            self?.chooseTrace(.inspect)
-        })
-        alert.addAction(UIAlertAction(title: PTDashboardConfig.languageFunc(text: "button_cancel"), style: .cancel))
-        present(alert, animated: true)
-    }
-
     private func chooseTrace(_ selection: TraceSelection) {
+        guard isPresentingTwin, traceLoadTask == nil, presentedViewController == nil,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
         let traceType = UTType(filenameExtension: "crazytrace") ?? .package
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: selection == .replay ? [traceType, .data] : [traceType, .folder])
         picker.delegate = self
@@ -865,7 +863,7 @@ private final class PTTraceSummaryViewController: PTMotoBaseViewController, UITa
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         visible = true
-        if page == nil && !failed { load(offset: requestedOffset) }
+        if !failed && (page == nil || page?.offset != requestedOffset) { load(offset: requestedOffset) }
         else { updateState() }
     }
 
@@ -876,6 +874,7 @@ private final class PTTraceSummaryViewController: PTMotoBaseViewController, UITa
         loadTask?.cancel()
         loadTask = nil
         activity.stopAnimating()
+        activity.isHidden = true
     }
 
     deinit { loadTask?.cancel() }
