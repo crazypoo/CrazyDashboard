@@ -96,23 +96,17 @@ final class PTVehicleTwinDisplayPreferences {
     static let shared = PTVehicleTwinDisplayPreferences()
 
     private let defaults: UserDefaults
-    private let key = "pt_vehicle_twin_display_mode"
+    private let preference = PTLocalRawStringPreference<PTVehicleTwinDisplayMode>(
+        "pt_vehicle_twin_display_mode", defaultValue: .automatic
+    )
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
 
     var mode: PTVehicleTwinDisplayMode {
-        get {
-            guard let rawValue = defaults.string(forKey: key),
-                  let value = PTVehicleTwinDisplayMode(rawValue: rawValue) else {
-                return .automatic
-            }
-            return value
-        }
-        set {
-            defaults.set(newValue.rawValue, forKey: key)
-        }
+        get { preference.value(in: defaults) }
+        set { preference.set(newValue, in: defaults) }
     }
 }
 
