@@ -286,6 +286,7 @@ private extension PTRidePhotoAttachmentStore {
     }
 
     func recoverImports(_ entries: [PTRidePhotoAttachment], persistedIDs: Set<UUID>) {
+        var didRecover = false
         for entry in entries {
             guard PTLocalAttachmentStaging.hasJournal(id: entry.id, in: storageDirectory, kind: .ridePhoto),
                   entry.localFileName.hasPrefix(entry.id.uuidString + "-"),
@@ -303,7 +304,11 @@ private extension PTRidePhotoAttachmentStore {
             // Never evict existing photos during recovery. A full store leaves
             // the marked file intact for a later recovery attempt.
             attachments.append(entry)
+            didRecover = true
+        }
+        if didRecover {
             persist()
+            NotificationCenter.default.post(name: PTLocalAttachmentStaging.didRecover, object: self)
         }
     }
 
@@ -329,6 +334,7 @@ private extension PTRidePhotoAttachmentStore {
 // app-owned, unpublished staging filename is eligible for recovery. Final
 // attachment files and unknown legacy files are never removed by this pass.
 nonisolated enum PTLocalAttachmentStaging {
+    static let didRecover = Notification.Name("CrazyDashboard.LocalAttachmentDidRecover")
     enum Kind: String, Sendable {
         case ridePhoto = ".ridephoto"
         case garageDocument = ".garagedoc"
@@ -676,7 +682,14 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
             make.left.right.bottom.equalToSuperview()
             navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(attachmentsRecovered(_:)),
+            name: PTLocalAttachmentStaging.didRecover, object: nil)
         updateEmptyState()
+    }
+
+    @objc private func attachmentsRecovered(_ notification: Notification) {
+        guard notification.object as AnyObject? === store, pageVisible else { return }
+        renderAttachments()
     }
 
     override func viewWillAppear(_ animated: Bool) {
