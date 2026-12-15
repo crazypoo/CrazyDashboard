@@ -61,6 +61,8 @@ class PTMapView: UIView, MAMapViewDelegate {
     private let gradientMaskLayer = CAGradientLayer()
     
     private var peerAnnotations: [MCPeerID: PTPeerAnnotation] = [:]
+    private var peerAvatarImages: [MCPeerID: UIImage] = [:]
+    private lazy var defaultPeerAvatar = UIImage(named: "placeholder")?.pt_toMapCircleAvatar()
     
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -223,10 +225,14 @@ class PTMapView: UIView, MAMapViewDelegate {
             view?.annotation = peerAnno
             
             // 🌟 8. 判定赋值图片
-            if let customAvatar = peerAnno.avatarImage {
-                view?.image = customAvatar.pt_toMapCircleAvatar()
+            if let id = peerAnno.peerID, let cached = peerAvatarImages[id] {
+                view?.image = cached
+            } else if let customAvatar = peerAnno.avatarImage {
+                let image = customAvatar.pt_toMapCircleAvatar()
+                if let id = peerAnno.peerID { peerAvatarImages[id] = image }
+                view?.image = image
             } else {
-                view?.image = UIImage(named: "placeholder")?.pt_toMapCircleAvatar()
+                view?.image = defaultPeerAvatar
             }
             // 确保第一次渲染出来时，车头方向也是准的
             view?.transform = CGAffineTransform(rotationAngle: CGFloat(peerAnno.course * .pi / 180.0))
@@ -255,18 +261,14 @@ extension PTMapView {
               let peerID = userInfo["peerID"] as? MCPeerID,
               let avatarImage = userInfo["avatarImage"] as? UIImage else { return }
         
-        if let existingAnno = peerAnnotations[peerID] {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let existingAnno = self.peerAnnotations[peerID],
+                  existingAnno.avatarImage !== avatarImage else { return }
             existingAnno.avatarImage = avatarImage
-            
-            DispatchQueue.main.async {
-                let circularAvatar = avatarImage.pt_toMapCircleAvatar()
-                // 同时更新手机专业模式地图和 CarPlay 地图的视图！
-                if let mainView = self.mapView.view(for: existingAnno) {
-                    mainView.image = circularAvatar
-                }
-                if let carPlayView = self.carPlayMapView.view(for: existingAnno) {
-                    carPlayView.image = circularAvatar
-                }
+            let circularAvatar = avatarImage.pt_toMapCircleAvatar()
+            self.peerAvatarImages[peerID] = circularAvatar
+            for map in [self.mapView, self.carPlayMapView] {
+                map.view(for: existingAnno)?.image = circularAvatar
             }
         }
     }
@@ -278,17 +280,25 @@ extension PTMapView {
               let location = userInfo["location"] as? PTPeerLocation else { return }
         
         let coordinate = CLLocationCoordinate2D(latitude: location.lat, longitude: location.lon)
-        
+        guard CLLocationCoordinate2DIsValid(coordinate) else { return }
+        let validCourse = location.course.isFinite && location.course >= 0
+
         if let existingAnno = peerAnnotations[peerID] {
-            // 队友已存在，平滑更新坐标
-            existingAnno.coordinate = coordinate
+            if existingAnno.coordinate.latitude != coordinate.latitude ||
+               existingAnno.coordinate.longitude != coordinate.longitude {
+                existingAnno.coordinate = coordinate
+            }
+            guard validCourse, existingAnno.course != location.course else { return }
             existingAnno.course = location.course
-            
-            // 🚨 核心处理：遍历两块屏幕的地图，同时旋转它们的 UI 图标
-            [self.mapView, self.carPlayMapView].forEach { map in
-                if let annoView = map.view(for: existingAnno) {
-                    UIView.animate(withDuration: 0.3) {
-                        annoView.transform = CGAffineTransform(rotationAngle: CGFloat(location.course * .pi / 180.0))
+            let transform = CGAffineTransform(rotationAngle: CGFloat(location.course * .pi / 180.0))
+            for map in [self.mapView, self.carPlayMapView] {
+                guard let annoView = map.view(for: existingAnno) else { continue }
+                if UIAccessibility.isReduceMotionEnabled {
+                    annoView.transform = transform
+                } else {
+                    UIView.animate(withDuration: 0.3, delay: 0,
+                                   options: [.beginFromCurrentState, .allowUserInteraction]) {
+                        annoView.transform = transform
                     }
                 }
             }
@@ -297,7 +307,7 @@ extension PTMapView {
             let newAnno = PTPeerAnnotation()
             newAnno.peerID = peerID
             newAnno.coordinate = coordinate
-            newAnno.course = location.course
+            newAnno.course = validCourse ? location.course : 0
             newAnno.title = peerID.displayName
             
             peerAnnotations[peerID] = newAnno
@@ -317,6 +327,7 @@ extension PTMapView {
             self.mapView.removeAnnotation(existingAnno)
             self.carPlayMapView.removeAnnotation(existingAnno)
             peerAnnotations.removeValue(forKey: peerID)
+            peerAvatarImages.removeValue(forKey: peerID)
         }
     }
 }

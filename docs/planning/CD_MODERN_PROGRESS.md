@@ -184,3 +184,9 @@ Scope = code changes and static checks only. No Xcode build or UIKit XCTest has 
 - 085: WCSession latest-context reconciliation on activation/watch-state change, bounded retry after failed submission, exact-payload dedup and optional-language removal; wire keys and navigation/vehicle state projections unchanged. Device recovery tests pending.
 - 008/096: local OS signpost intervals around visible Twin presentation and trip list preparation; no payload/VIN/coordinates, no telemetry export. PToolsObservability graph unchanged; Instruments measurements pending.
 - 038: avoid force unwrap of FlagKit resources in the language selector; preserve flags and locale mapping, globe fallback only for missing resources. No replacement of FlagKit.
+
+## Continuation batch D
+
+- 029/075: ordinary AppUpdate request is single-flight across active scenes. Preserve native URLSession HTTP/timeout/manifest policy, no PTools network transport replacement; manager returns the same pending result rather than a false latest. Explicit presenter scope from batch C retained.
+- 078/079: music store coalesces identical active queries, honors fresh TTL only after permission/subscription preflight, forces explicit retries, clears unauthorized cache and protects against late permission replies; current CancellationError reaches a terminal state. Added request-count XCTest. No new Store or service.
+- 073: map peer display caches circular avatars per existing annotation identity, skips unchanged coordinate/course writes and animations, guards invalid display values and drops cached avatar on peer departure. Keep AMap, PTT messages and navigation lifecycle unchanged.

@@ -170,9 +170,12 @@ public final class PTMusicBrowseStore: ObservableObject {
     }
 
     public func requestAuthorizationAndRetry() {
+        let expectedKey = currentQueryKey
+        let expectedGeneration = generation
         Task { @MainActor [weak self] in
             guard let self else { return }
             _ = await authorization.requestAuthorization()
+            guard self.currentQueryKey == expectedKey, self.generation == expectedGeneration else { return }
             retryCurrentQuery()
         }
     }
@@ -214,16 +217,24 @@ public final class PTMusicBrowseStore: ObservableObject {
 
     private func begin(
         key: PTMusicQueryKey,
-        forceRefresh _: Bool,
+        forceRefresh: Bool,
         debounce: TimeInterval?
     ) {
+        authorization.refreshAuthorizationStatus()
+        let authorized = PTMusicAuthorizationCapability(status: authorization.authorizationStatus) == .authorized
+        if authorized, !forceRefresh, currentQueryKey == key,
+           requestTask != nil || debounceTask != nil { return }
+        if !authorized {
+            cache.removeAll()
+            cacheAccessOrder.removeAll()
+        }
         invalidateCurrentRequest()
         let localGeneration = nextGeneration()
         let localRequestID = UUID()
         currentQueryKey = key
         requestID = localRequestID
 
-        if let cached = cache[key] {
+        if authorized, let cached = cache[key] {
             touchCacheKey(key)
             let isFresh = now().timeIntervalSince(cached.loadedAt) <= cachePolicy.ttl(for: key)
             payload = cached.payload
@@ -277,7 +288,8 @@ public final class PTMusicBrowseStore: ObservableObject {
                     generation: localGeneration,
                     requestID: localRequestID,
                     offset: 0,
-                    append: false
+                    append: false,
+                    allowFreshCache: !forceRefresh
                 )
             }
         } else {
@@ -286,7 +298,8 @@ public final class PTMusicBrowseStore: ObservableObject {
                 generation: localGeneration,
                 requestID: localRequestID,
                 offset: 0,
-                append: false
+                append: false,
+                allowFreshCache: !forceRefresh
             )
         }
     }
@@ -296,7 +309,8 @@ public final class PTMusicBrowseStore: ObservableObject {
         generation: UInt64,
         requestID: UUID,
         offset: Int,
-        append: Bool
+        append: Bool,
+        allowFreshCache: Bool = false
     ) {
         let limit = pageSize(for: key)
         log(
@@ -331,6 +345,18 @@ public final class PTMusicBrowseStore: ObservableObject {
             do {
                 try await self.preflight(for: key)
                 try Task.checkCancellation()
+                guard self.isCurrent(key, generation, requestID) else { return }
+                if allowFreshCache, !append, let cached = self.cache[key],
+                   self.now().timeIntervalSince(cached.loadedAt) <= self.cachePolicy.ttl(for: key) {
+                    self.timeoutTask?.cancel()
+                    self.timeoutTask = nil
+                    self.requestTask = nil
+                    self.touchCacheKey(key)
+                    self.payload = cached.payload
+                    self.pageState = cached.pageState
+                    self.state = cached.payload.count == 0 ? .empty(key) : .content(key)
+                    return
+                }
 
                 let result = try await self.fetch(
                     key: key,
@@ -365,6 +391,16 @@ public final class PTMusicBrowseStore: ObservableObject {
                     elapsed: self.now().timeIntervalSince(startedAt)
                 )
             } catch is CancellationError {
+                if self.isCurrent(key, generation, requestID) {
+                    self.timeoutTask?.cancel()
+                    self.timeoutTask = nil
+                    self.requestTask = nil
+                    self.pageState = self.pageState.map {
+                        PTMusicPageState(offset: $0.offset, pageSize: $0.pageSize,
+                                         hasMore: $0.hasMore, isLoadingNextPage: false)
+                    }
+                    self.state = .failed(key, .serviceUnavailable)
+                }
                 self.log(
                     "cancelled",
                     key: key,
@@ -392,6 +428,19 @@ public final class PTMusicBrowseStore: ObservableObject {
                 self.timeoutTask = nil
                 self.requestTask = nil
                 let mappedError = PTMusicUIError.map(error)
+                switch mappedError {
+                case .authorizationRequired, .accessDenied, .accessRestricted:
+                    self.cache.removeAll()
+                    self.cacheAccessOrder.removeAll()
+                    self.payload = nil
+                    self.pageState = nil
+                case .libraryUnavailable:
+                    self.cache.removeValue(forKey: key)
+                    self.cacheAccessOrder.removeAll { $0 == key }
+                    self.payload = nil
+                    self.pageState = nil
+                default: break
+                }
                 if append {
                     self.pageState = self.pageState.map {
                         PTMusicPageState(

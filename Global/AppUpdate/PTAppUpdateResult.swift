@@ -5,7 +5,7 @@
 //  Created by 邓杰豪 on 17/9/2026.
 //
 
-enum PTAppUpdateResult {
+enum PTAppUpdateResult: Sendable {
 
     case latest
 

@@ -16,6 +16,7 @@ final class PTAppUpdateManager {
     private let requiredManifestMaxAge: TimeInterval = 24 * 60 * 60
 
     private var lastCheckDate: Date?
+    private var inFlight: Task<PTAppUpdateResult, Never>?
 
     private let manifestURL = URL(
         string:
@@ -28,14 +29,24 @@ final class PTAppUpdateManager {
         force: Bool = false
     ) async -> PTAppUpdateResult {
 
+        // A scene going inactive must not cause another active scene to receive
+        // a false .latest while the shared request is still running.
+        if let inFlight { return await inFlight.value }
         if !force,
            let lastCheckDate,
            Date().timeIntervalSince(lastCheckDate) < checkInterval {
             return .latest
         }
 
+        let task = Task { @MainActor in await self.fetchUpdateResult() }
+        inFlight = task
+        let result = await task.value
+        inFlight = nil
         lastCheckDate = Date()
+        return result
+    }
 
+    private func fetchUpdateResult() async -> PTAppUpdateResult {
         do {
 
             let manifest = try await requestManifest()

@@ -207,6 +207,28 @@ final class PTMusicBrowseStoreTests: XCTestCase {
         XCTAssertFalse(store.pageState?.isLoadingNextPage ?? true)
     }
 
+    func testRepeatedSearchSharesRequestAndFreshCacheUntilForced() async {
+        let catalog = PTTestMusicCatalogService()
+        let store = PTMusicBrowseStore(
+            libraryService: PTTestMusicLibraryService(),
+            catalogService: catalog,
+            authorization: PTTestMusicAuthorization(status: .authorized, hasCloudLibrary: true)
+        )
+        store.search(term: "xp400", category: .songs)
+        store.search(term: "xp400", category: .songs)
+        await wait(milliseconds: 500)
+        let first = await catalog.searchCallCount
+        XCTAssertEqual(first, 1)
+        store.search(term: "xp400", category: .songs)
+        await wait(milliseconds: 500)
+        let cached = await catalog.searchCallCount
+        XCTAssertEqual(cached, 1)
+        store.retryCurrentQuery()
+        await wait(milliseconds: 200)
+        let forced = await catalog.searchCallCount
+        XCTAssertEqual(forced, 2)
+    }
+
     private func wait(milliseconds: UInt64) async {
         try? await Task.sleep(nanoseconds: milliseconds * 1_000_000)
     }
