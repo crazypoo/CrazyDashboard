@@ -114,6 +114,23 @@ final class PTRideDNABuild80Tests: XCTestCase {
         XCTAssertEqual(decoded.engine.rpmHistogram.count, dna.engine.rpmHistogram.count)
     }
 
+    func testIntelligenceProjectionMatchesFullDNA() {
+        let reports = [
+            makeReport(start: Date(timeIntervalSince1970: 1), speedTrace: [0, 10, 40, 60],
+                       rpmTrace: [0, 8000], leanTrace: [0], gX: [], gY: [0, -0.4], gZ: [0, 1.5, 0]),
+            makeReport(start: Date(timeIntervalSince1970: 2), speedTrace: [],
+                       rpmTrace: [], leanTrace: [], gX: [], gY: [], gZ: [])
+        ]
+        for report in reports {
+            let full = PTRideDNABuilder.make(report: report)
+            let projection = PTRideDNABuilder.intelligenceProjection(report: report)
+            XCTAssertEqual(projection.sampleCount, full.sampleCount)
+            XCTAssertEqual(projection.reviewMarker, full.markers.filter {
+                $0.severity >= 0.7 && [.highRPM, .strongImpact, .roughRoad].contains($0.kind)
+            }.max { $0.severity < $1.severity })
+        }
+    }
+
     func testCompactSummaryMatchesFullAnalysisForUnevenAndEmptyTraces() {
         let reports = [
             makeReport(start: Date(timeIntervalSince1970: 1), speedTrace: [0, 10, 40, 60],

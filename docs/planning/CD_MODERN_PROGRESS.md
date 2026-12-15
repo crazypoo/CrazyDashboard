@@ -277,3 +277,7 @@ Code checkpoint `69b28f8c73369a245606f4e060d878cd6a7319f8`. Code commits this co
 | CD-MODERN-118 | PENDING |
 | CD-MODERN-119 | PENDING |
 | CD-MODERN-120 | PARTIAL |
+
+## Continuation batch N
+
+- 069/105: Vehicle Intelligence now uses a compact Ride DNA projection (same sample count and highest review marker) and caches it by vehicle/history revision, skips expired ride computation, bounds both caches to eight vehicles and queries indexed per-vehicle history before the 48-report limit. Live ABS evidence is scoped to the current vehicle; cached summary is rejected on ABS warning-state change or expiry. Nontelemetry changes invalidate summaries; one scheduled latest-state recompute replaces indefinitely cancelled trailing debounce under continuous input. Added DNA equivalence fixture. Remaining full-analysis main-actor cost and device profiling are not closed. No raw telemetry, notification eligibility, source/freshness resolver, recording or protocol changes.

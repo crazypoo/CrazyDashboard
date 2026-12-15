@@ -319,6 +319,23 @@ public nonisolated enum PTRideDNABuilder {
         )
     }
 
+    // Intelligence only consumes the sample count and highest review marker.
+    // Do not compute history comparisons, pace, motion or unused histograms.
+    static func intelligenceProjection(report: PTTripReport) -> PTRideDNAIntelligenceProjection {
+        let duration = rideDuration(for: report)
+        let samples = makeSamples(report: report, duration: duration)
+        let engine = makeEngine(report: report, samples: samples, duration: duration)
+        let road = makeRoad(report: report, samples: samples, duration: duration)
+        let markers = makeMarkers(report: report, samples: samples, duration: duration, engine: engine, road: road)
+            .sorted { $0.offsetSeconds < $1.offsetSeconds }
+        return PTRideDNAIntelligenceProjection(
+            reportID: report.id, vehicleID: report.vehicleID, sampleCount: samples.count,
+            reviewMarker: markers.filter {
+                $0.severity >= 0.7 && [.highRPM, .strongImpact, .roughRoad].contains($0.kind)
+            }.max { $0.severity < $1.severity }
+        )
+    }
+
     static func listSummary(report: PTTripReport) -> PTRideDNAListSummary {
         let duration = rideDuration(for: report)
         let samples = makeSamples(report: report, duration: duration)
@@ -713,6 +730,13 @@ public nonisolated enum PTRideDNABuilder {
 
 
 // A compact list projection, not a second analysis algorithm or a telemetry source.
+nonisolated struct PTRideDNAIntelligenceProjection: Equatable, Sendable {
+    let reportID: String
+    let vehicleID: UUID?
+    let sampleCount: Int
+    let reviewMarker: PTRideDNATimelineMarker?
+}
+
 nonisolated struct PTRideDNAListSummary: Equatable, Sendable {
     let averageMovingSpeedKmh: Double
     let impactCount: Int
