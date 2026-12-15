@@ -82,6 +82,8 @@ public final class PTGarageAttachmentStore {
     private let fileManager: FileManager
     private let storageDirectory: URL
     public private(set) var attachments: [PTGarageAttachment]
+    public private(set) var metadataReadable = true
+    private var stagingRecoveryTask: Task<Void, Never>?
 
     public init(
         userDefaults: UserDefaults = .standard,
@@ -96,7 +98,13 @@ public final class PTGarageAttachmentStore {
         self.attachments = []
         load()
         try? fileManager.createDirectory(at: self.storageDirectory, withIntermediateDirectories: true)
+        let directory = self.storageDirectory
+        stagingRecoveryTask = Task.detached(priority: .utility) {
+            Self.recoverExpiredStagingFiles(in: directory)
+        }
     }
+
+    @MainActor deinit { stagingRecoveryTask?.cancel() }
 
     public func attachments(for vehicleID: UUID) -> [PTGarageAttachment] {
         attachments
@@ -112,6 +120,7 @@ public final class PTGarageAttachmentStore {
         kind: PTGarageAttachmentKind = .document,
         typeIdentifier: String? = nil
     ) throws -> PTGarageAttachment {
+        guard metadataReadable else { throw PTGarageAttachmentError.storageUnavailable }
         guard !data.isEmpty else { throw PTGarageAttachmentError.emptyFile }
         guard data.count <= Self.maximumFileSize else {
             throw PTGarageAttachmentError.fileTooLarge(maximumBytes: Self.maximumFileSize)
@@ -151,6 +160,7 @@ public final class PTGarageAttachmentStore {
         _ data: Data, fileName: String, vehicleID: UUID,
         kind: PTGarageAttachmentKind = .document, typeIdentifier: String? = nil
     ) async throws -> PTGarageAttachment {
+        guard metadataReadable else { throw PTGarageAttachmentError.storageUnavailable }
         guard !data.isEmpty else { throw PTGarageAttachmentError.emptyFile }
         guard data.count <= Self.maximumFileSize else {
             throw PTGarageAttachmentError.fileTooLarge(maximumBytes: Self.maximumFileSize)
@@ -162,6 +172,7 @@ public final class PTGarageAttachmentStore {
         let directory = storageDirectory
         let manager = fileManager
         let url = directory.appendingPathComponent(localName)
+        let staging = directory.appendingPathComponent(".pending-\(id.uuidString).garagedoc")
         let record = PTGarageAttachment(
             id: id, vehicleID: vehicleID, fileName: name, localFileName: localName,
             kind: kind, typeIdentifier: typeIdentifier ?? UTType(filenameExtension: url.pathExtension)?.identifier ?? UTType.data.identifier,
@@ -170,14 +181,15 @@ public final class PTGarageAttachmentStore {
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
             try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try data.write(to: staging, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         do {
             try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
             try Task.checkCancellation()
+            try manager.moveItem(at: staging, to: url)
         } catch {
-            // Awaited worker has finished; remove only this request's unique file.
-            try? manager.removeItem(at: url)
+            // Awaited worker has finished; remove only this request's unique staging file.
+            try? manager.removeItem(at: staging)
             throw error
         }
         attachments.append(record)
@@ -195,6 +207,7 @@ public final class PTGarageAttachmentStore {
     }
 
     public func delete(_ attachment: PTGarageAttachment) throws {
+        guard metadataReadable else { throw PTGarageAttachmentError.storageUnavailable }
         guard let index = attachments.firstIndex(where: { $0.id == attachment.id && $0.vehicleID == attachment.vehicleID }),
               let url = localURL(for: attachments[index]) else {
             throw PTGarageAttachmentError.attachmentNotFound
@@ -209,26 +222,49 @@ public final class PTGarageAttachmentStore {
 
 private extension PTGarageAttachmentStore {
     func load() {
-        guard let data = userDefaults.data(forKey: Self.metadataKey),
+        guard let stored = userDefaults.object(forKey: Self.metadataKey) else { return }
+        guard let data = stored as? Data,
               let values = try? JSONDecoder().decode([PTGarageAttachment].self, from: data) else {
+            metadataReadable = false
             return
         }
-        attachments = values.filter {
-            guard let url = localURL(for: $0) else { return false }
-            return fileManager.fileExists(atPath: url.path)
-        }
+        attachments = values
     }
 
     func localURL(for attachment: PTGarageAttachment) -> URL? {
         let name = attachment.localFileName
         guard !name.contains("/"), !name.contains("\\"),
               name.lowercased().hasPrefix(attachment.id.uuidString.lowercased() + "-") else { return nil }
-        return storageDirectory.appendingPathComponent(name, isDirectory: false)
+        let root = storageDirectory.resolvingSymlinksInPath().standardizedFileURL
+        let url = root.appendingPathComponent(name, isDirectory: false)
+        guard url.resolvingSymlinksInPath().standardizedFileURL.deletingLastPathComponent().path == root.path,
+              (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) != true else { return nil }
+        return url
     }
 
     func persist() {
-        guard let data = try? JSONEncoder().encode(attachments) else { return }
+        guard metadataReadable, let data = try? JSONEncoder().encode(attachments) else { return }
         userDefaults.set(data, forKey: Self.metadataKey)
+    }
+
+    nonisolated static func recoverExpiredStagingFiles(in directory: URL) {
+        let manager = FileManager.default
+        let root = directory.resolvingSymlinksInPath().standardizedFileURL
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        guard let entries = manager.enumerator(at: root, includingPropertiesForKeys: keys,
+                                               options: [.skipsSubdirectoryDescendants, .skipsPackageDescendants]) else { return }
+        let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
+        for case let url as URL in entries {
+            guard !Task.isCancelled else { return }
+            let name = url.lastPathComponent
+            guard name.hasPrefix(".pending-"), name.hasSuffix(".garagedoc"),
+                  UUID(uuidString: String(name.dropFirst(9).dropLast(10))) != nil,
+                  url.deletingLastPathComponent().standardizedFileURL.path == root.path,
+                  let values = try? url.resourceValues(forKeys: Set(keys)),
+                  values.isRegularFile == true, values.isSymbolicLink == false,
+                  let modified = values.contentModificationDate, modified < cutoff else { continue }
+            try? manager.removeItem(at: url)
+        }
     }
 
     func ensureStorageDirectory() throws {
@@ -398,6 +434,10 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     @objc private func showAddMenu() {
         guard importTask == nil, presentedViewController == nil,
               viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
+        guard store.metadataReadable else {
+            showMessage(PTGarageAttachmentError.storageUnavailable.localizedDescription)
+            return
+        }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "garage_documents"),
             message: nil,
@@ -570,6 +610,9 @@ private extension PTGarageDocumentsViewController {
             rows = updated
             tableView.reloadData()
         }
+        emptyStateLabel.text = store.metadataReadable
+            ? PTDashboardConfig.languageFunc(text: "garage_document_empty")
+            : PTGarageAttachmentError.storageUnavailable.localizedDescription
         emptyStateLabel.isHidden = !rows.isEmpty
     }
 
