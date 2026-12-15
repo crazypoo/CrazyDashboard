@@ -303,6 +303,26 @@ Re-read the original CD-MODERN-001–120 Master Plan, including its frozen bound
 - Complete recursive Git tree comparison: 111 protected blobs identical to `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no BLE/OBD prefix diff; project/lockfiles/compatibility/entitlements/Info.plist unchanged. PTools unchanged.
 - No Xcode build, XCTest, simulator/device, Actions or performance execution per user instruction. Code status is source implementation, not runtime acceptance.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch Y — code business logic only
+
+Original uploaded CD-MODERN-001–120 Master Plan was re-read, including phases 02, 05, 06, 07, 10 and 11 and the immutable transport/target boundaries. User owns compilation, automated verification and device/performance acceptance.
+
+- 093/091/094: sanitized local status preview is staged in a protected status-store recovery journal before encrypted queue commit. Its UUID and ciphertext hash must match; after status commit the journal is removed. Duplicate UUIDs reuse existing ciphertext/status rather than overwriting. On restart local-history reads and upload reconcile the committed entry; incomplete or invalid entries are retained or discarded only according to committed/staged identity, isolated from unrelated valid rows. Confirmed CloudKit mismatches are persisted as blocked conflicts and excluded from later batches; missing server record in a CKError remains retryable. Feedback center reports queued/conflict/recovery counts. Existing status.json/queue .json/.bin and encryption/CloudKit formats remain readable; optional metadata field only. Journal stores the same title/160-character sanitized preview as the prior local history, no raw diagnostics or attachment plaintext. Legacy orphan envelopes with no journal cannot recreate the original preview; purge/permission/disk failure and crash/power-loss acceptance remain delegated, and explicit local purge is still available. This is roll-forward recovery, not a cross-file filesystem atomic transaction.
+- 020/064/070: history cloud publication takes NSFileCoordinator coordinated replacement, rereads actual current version after download and includes every available unresolved NSFileVersion. Unread/invalid versions abort publication, local merge commits before cloud, resolve only versions merged after successful write. Existing tombstones/revision checks and document layout retained. This is cooperative local coordination plus file-version merge, not a distributed atomic CAS. BlackBox asynchronous clear ordering remains open.
+- 059/092/105: garage page owns import task and generation; cancel on leaving owner, preserve picker/scanner presentation. Security scope acquired/released inside bounded read worker; async local file write with unique name and cancelled-worker cleanup. Scanner renders directly to temporary PDF per page, then bounded import and removal. Native VisionKit rendering stays on MainActor, PToolsDocuments/other media candidate not force-linked. Existing document metadata/storage and 20 MiB limit retained.
+- 044: visibility loss cancels active sweep/reset display links and decorative gauge animations, restores latest snapshot on resume (including unavailable-speed zero presentation); sweep completion cleared before callback. Preserve existing warning context and original raw telemetry, connection and sampling. Other dashboard work follows earlier owner gates.
+- 061/065/104/106: extract history codec/repository, pure speed summary helpers and export helper in existing source membership. Preserve public/test entry points, JSON schema v3, legacy arrays, NaN/INF and timestamp semantics. Check future schema before decoding report body; unsupported version is not corruption to overwrite. PTLiveTripStats is Sendable. Full report builder and wider model/date migration remain.
+- 017/020: new completed ride GPX filenames retain timestamp prefix and add stable report UUID; old filenames and existing sharing/read paths unchanged. Guard before/after async export, skip snapshot for deleted report, clean unique orphan export on detected deletion. Old shared filenames retained when another report references them or history not loaded. No change to GPX XML, raw collection or report fields. Active map SDK snapshot cancellation/legacy resource cleanup still open.
+
+## Cumulative implementation accounting (2026-12-15, continuation Y)
+
+- Code checkpoint `ae2f28ecb46d8721d0df537a4460eee0695812dd`. Eight code commits and 13 unique implementation paths before progress update: `bd4dc6d3449c235b2afaca5ca5d3ea41d3730f52`, `949411410195bf199767b868c4fd857d922a680c`, `d511ff74f9dcebaae7cca79cdb9a6d479e398274`, `ff316a93f58b161aaac4b298a218fe275646570b`, `9f8137cad78c107e02cc4d3e91fb4d529d5d72e3`, `807e685f8caa988a98cf7c0cec90bb07985ca306`, `3162179067421a2ece3dea8ac7e1e3c8d5117cee`, `ae2f28ecb46d8721d0df537a4460eee0695812dd`.
+- Code implemented 50/120 (41.67%); partial 44; retained 5; documented 2; pending 19. Code + retained + documented = 57/120 (47.50%). 044/093 advanced to implemented with runtime verification pending. 061/104/106 advanced to partial. 63 tasks still lack full implementation/decision/document closure, including original verification gates delegated to user.
+- Complete recursive Git tree comparison: 111 protected blobs identical to `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no BLE/OBD prefix diff; project/lockfiles/compatibility/entitlements/Info.plist unchanged. PTools repository unchanged.
+- No Xcode build, XCTest, simulator/device, Actions or performance execution. No measured improvement or runtime acceptance claimed.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -321,10 +341,10 @@ Re-read the original CD-MODERN-001–120 Master Plan, including its frozen bound
 | CD-MODERN-014 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-015 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-016 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-017 | PARTIAL — bounded pending thumbnail queue, stable report ID, file version checks before/after GPX parse, visible-only reload and cell cancellation; SDK handoff and same-filename collisions remain |
+| CD-MODERN-017 | PARTIAL — new completed ride GPX names include report UUID, legacy shared filename deletion guarded, pre/post export report checks; active SDK snapshot cancellation remains |
 | CD-MODERN-018 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-019 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-020 | PARTIAL — local history merges before commit; cloud read/merge before overwrite and corrupt input backup; simultaneous cross-device file conflicts remain |
+| CD-MODERN-020 | PARTIAL — coordinated cloud read/merge/write includes unresolved versions and preserves unread versions; legacy shared assets protected; asynchronous BlackBox clear boundary and cross-device convergence verification remain |
 | CD-MODERN-021 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-022 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-023 | CODE IMPLEMENTED — verification pending |
@@ -348,7 +368,7 @@ Re-read the original CD-MODERN-001–120 Master Plan, including its frozen bound
 | CD-MODERN-041 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-042 | CODE IMPLEMENTED — immutable dashboard display values and shared per-field presentation comparison; verification delegated |
 | CD-MODERN-043 | PARTIAL — dashboard motion display groups deduplicated without delaying warning callbacks |
-| CD-MODERN-044 | PARTIAL — phone/CarPlay owner plus scene visibility gate, latest snapshot restoration and hidden media timer/Ghost suspension; existing in-progress gauge animation cancellation remains |
+| CD-MODERN-044 | CODE IMPLEMENTED — page and scene visibility, stop active sweep/reset/display-link and ordinary gauge layer animations, restore latest resolver values without replaying sweep; verification delegated |
 | CD-MODERN-045 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-046 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-047 | CODE IMPLEMENTED — verification pending |
@@ -363,18 +383,18 @@ Re-read the original CD-MODERN-001–120 Master Plan, including its frozen bound
 | CD-MODERN-056 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-057 | PARTIAL — existing history stable-ID diff and visible-cell lifecycle improved; other lists remain |
 | CD-MODERN-058 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-059 | PARTIAL — bounded local document import and per-page scan rendering; PTools picker/other media audit pending |
+| CD-MODERN-059 | PARTIAL — page-owned cancellable bounded document import, off-main local file write, direct temporary PDF scan rendering and cleanup; PToolsDocuments candidate/other media and physical interruption recovery remain |
 | CD-MODERN-060 | PENDING |
-| CD-MODERN-061 | PENDING |
+| CD-MODERN-061 | PARTIAL — separate history codec/repository, pure average/minimum presentation statistics, completed-route export helper; full report builder separation remains |
 | CD-MODERN-062 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-063 | CODE IMPLEMENTED — immediate local mutation writes and latest-slot single-flight cloud publication; verification delegated |
 | CD-MODERN-064 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-065 | PARTIAL |
+| CD-MODERN-065 | PARTIAL — legacy array/v3 schema, NaN/INF/tombstones preserved; future schema guarded before full decode; fixture round-trip delegated |
 | CD-MODERN-066 | CODE IMPLEMENTED — PTools typed storage keys used with legacy native Bool representation for ordinary local flags; existing wrapper and all persisted keys/defaults retained; verification delegated |
 | CD-MODERN-067 | PENDING |
 | CD-MODERN-068 | PARTIAL — journal ownership, checkpoint ordering and stale recovery callback strengthened; offline export/retention pending |
 | CD-MODERN-069 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-070 | PARTIAL — staged feedback recovery and history corruption preservation added; fault injection delegated |
+| CD-MODERN-070 | PARTIAL — coordinated file-version conflict merge and feedback journal recovery; fault verification delegated |
 | CD-MODERN-071 | CODE IMPLEMENTED — in-memory throttle state and nearby in-flight admission before provider task creation; verification delegated |
 | CD-MODERN-072 | PARTIAL — weather submission separated from provider task admission; broader presentation consumers remain |
 | CD-MODERN-073 | CODE IMPLEMENTED — independent phone/CarPlay annotations keyed by peer ID; no hidden map creation from peer updates; verification delegated |
@@ -395,10 +415,10 @@ Re-read the original CD-MODERN-001–120 Master Plan, including its frozen bound
 | CD-MODERN-088 | PENDING |
 | CD-MODERN-089 | PARTIAL |
 | CD-MODERN-090 | PENDING |
-| CD-MODERN-091 | PARTIAL — duplicate submission and status revision protection; UI consolidation remains |
-| CD-MODERN-092 | PARTIAL |
-| CD-MODERN-093 | PARTIAL — identical immutable CloudKit conflict records acknowledged; different ciphertext retained and batch continues; cross-store status/envelope crash reconciliation remains |
-| CD-MODERN-094 | PARTIAL — bounded error classification, consent checks after queue and status operations; full research privacy audit remains |
+| CD-MODERN-091 | PARTIAL — local journal/recovery and UI queue status consolidated; wider compose/history UI consolidation remains |
+| CD-MODERN-092 | PARTIAL — document lifecycle and bounded file IO improved; feedback attachment generic picker/transfer candidate remains |
+| CD-MODERN-093 | CODE IMPLEMENTED — staged sanitized local history journal matched to committed ciphertext, recovery before upload/list, UUID idempotency and stale acknowledgement, confirmed conflicts persisted and excluded from subsequent batches, failure isolation and purge barriers; verification delegated |
+| CD-MODERN-094 | PARTIAL — journal contains only existing sanitized local preview with protected storage, no raw diagnostics or attachment plaintext; purge disk failure and wider research audit remain |
 | CD-MODERN-095 | PARTIAL |
 | CD-MODERN-096 | PARTIAL |
 | CD-MODERN-097 | PARTIAL — typed local-only app flags with unchanged defaults and native Bool format; full PToolsConfiguration actor/product migration not adopted |
@@ -408,9 +428,9 @@ Re-read the original CD-MODERN-001–120 Master Plan, including its frozen bound
 | CD-MODERN-101 | PARTIAL — target Swift language/isolation settings recorded; compiler diagnostics pending |
 | CD-MODERN-102 | PARTIAL — settings presenter and typed UI routes MainActor-scoped; broader audit remains |
 | CD-MODERN-103 | PARTIAL — visibility-owned media cancellation and cell thumbnail generations strengthened; other owner audit pending |
-| CD-MODERN-104 | PENDING |
-| CD-MODERN-105 | PARTIAL — cloud history merge/decoding off-main, latest-slot publication; broader media and intelligence IO remains |
-| CD-MODERN-106 | PENDING |
+| CD-MODERN-104 | PARTIAL — PTLiveTripStats Sendable, history repository pure values, existing capture/export boundaries preserved; wider UI/actor audit remains |
+| CD-MODERN-105 | PARTIAL — coordinated history IO and cancellable bounded document read/write; VisionKit page render still MainActor and broader resource audit remains |
+| CD-MODERN-106 | PARTIAL — repository validates supported schema before decode and preserves existing JSON/date/float contracts; PToolsModel/Date candidate and fixture coverage remain |
 | CD-MODERN-107 | PARTIAL — existing SnapKit top constraints follow measured PTools nav geometry, not full PToolsConstraintLayout adoption |
 | CD-MODERN-108 | PENDING |
 | CD-MODERN-109 | DOCUMENTED — candidate and existing upstream API comparison |
