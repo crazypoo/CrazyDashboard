@@ -100,11 +100,11 @@ public final class PTGarageAttachmentStore {
         try? fileManager.createDirectory(at: self.storageDirectory, withIntermediateDirectories: true)
         let directory = self.storageDirectory
         stagingRecoveryTask = Task.detached(priority: .utility) {
-            Self.recoverExpiredStagingFiles(in: directory)
+            PTLocalAttachmentStaging.recoverExpired(in: directory, kind: .garageDocument)
         }
     }
 
-    @MainActor deinit { stagingRecoveryTask?.cancel() }
+    deinit { stagingRecoveryTask?.cancel() }
 
     public func attachments(for vehicleID: UUID) -> [PTGarageAttachment] {
         attachments
@@ -172,7 +172,7 @@ public final class PTGarageAttachmentStore {
         let directory = storageDirectory
         let manager = fileManager
         let url = directory.appendingPathComponent(localName)
-        let staging = directory.appendingPathComponent(".pending-\(id.uuidString).garagedoc")
+        let staging = PTLocalAttachmentStaging.url(in: directory, id: id, kind: .garageDocument)
         let record = PTGarageAttachment(
             id: id, vehicleID: vehicleID, fileName: name, localFileName: localName,
             kind: kind, typeIdentifier: typeIdentifier ?? UTType(filenameExtension: url.pathExtension)?.identifier ?? UTType.data.identifier,
@@ -247,26 +247,6 @@ private extension PTGarageAttachmentStore {
         userDefaults.set(data, forKey: Self.metadataKey)
     }
 
-    nonisolated static func recoverExpiredStagingFiles(in directory: URL) {
-        let manager = FileManager.default
-        let root = directory.resolvingSymlinksInPath().standardizedFileURL
-        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
-        guard let entries = manager.enumerator(at: root, includingPropertiesForKeys: keys,
-                                               options: [.skipsSubdirectoryDescendants, .skipsPackageDescendants]) else { return }
-        let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
-        for case let url as URL in entries {
-            guard !Task.isCancelled else { return }
-            let name = url.lastPathComponent
-            guard name.hasPrefix(".pending-"), name.hasSuffix(".garagedoc"),
-                  UUID(uuidString: String(name.dropFirst(9).dropLast(10))) != nil,
-                  url.deletingLastPathComponent().standardizedFileURL.path == root.path,
-                  let values = try? url.resourceValues(forKeys: Set(keys)),
-                  values.isRegularFile == true, values.isSymbolicLink == false,
-                  let modified = values.contentModificationDate, modified < cutoff else { continue }
-            try? manager.removeItem(at: url)
-        }
-    }
-
     func ensureStorageDirectory() throws {
         do {
             try fileManager.createDirectory(at: storageDirectory, withIntermediateDirectories: true)
@@ -300,11 +280,15 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     private var rows: [PTGarageAttachment] = []
     private var importTask: Task<Void, Never>?
     private var importGeneration: UInt64 = 0
+    private var acceptingPickerResults = false
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         // Presenting the document picker or scanner is not leaving this owner.
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            acceptingPickerResults = false
             cancelImport()
         }
     }
@@ -354,15 +338,25 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
             make.left.right.bottom.equalToSuperview()
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
+            navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
         }
         refreshRows()
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        refreshRows(force: true)
+        acceptingPickerResults = true
+        refreshRows()
         setCustomRightButtons(buttons: [addButton], buttonSpacing: CGFloat.GlobalItemSpacing)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+              lastNavigationTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = inset
+        navigationTopConstraint?.update(inset: inset)
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -482,7 +476,7 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
 
     func documentPicker(_ controller: UIDocumentPickerViewController,
                         didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else { return }
+        guard acceptingPickerResults, let url = urls.first else { return }
         beginImport(url: url, fileName: url.lastPathComponent, kind: .document,
                     typeIdentifier: UTType(filenameExtension: url.pathExtension)?.identifier,
                     removeTemporaryFile: false)
@@ -490,6 +484,10 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
 
     private func beginImport(url: URL, fileName: String, kind: PTGarageAttachmentKind,
                              typeIdentifier: String?, removeTemporaryFile: Bool) {
+        guard acceptingPickerResults else {
+            if removeTemporaryFile { try? FileManager.default.removeItem(at: url) }
+            return
+        }
         cancelImport()
         let generation = importGeneration
         let maximumBytes = PTGarageAttachmentStore.maximumFileSize
@@ -527,7 +525,7 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
 
     func documentCameraViewController(_ controller: VNDocumentCameraViewController,
                                       didFinishWith scan: VNDocumentCameraScan) {
-        guard scan.pageCount > 0 else { dismiss(animated: true); return }
+        guard acceptingPickerResults, scan.pageCount > 0 else { dismiss(animated: true); return }
         let temporaryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("GarageScan-\(UUID().uuidString).pdf")
         do {
@@ -550,7 +548,7 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
                 }
             }
             dismiss(animated: true) { [weak self] in
-                guard let self, self.viewIfLoaded?.window != nil else {
+                guard let self, self.acceptingPickerResults, self.viewIfLoaded?.window != nil else {
                     try? FileManager.default.removeItem(at: temporaryURL)
                     return
                 }
