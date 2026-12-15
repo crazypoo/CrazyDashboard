@@ -3,16 +3,17 @@ name: Sync TestFlight Version
 on:
   workflow_dispatch:
 
-  schedule:
-    - cron: "7,22,37,52 * * * *"
+  # Automatic ASC API access paused; uncomment to resume.
+  # schedule:
+  #   - cron: "7,22,37,52 * * * *"
 
-  push:
-    branches:
-      - main
-    paths:
-      - "Config/TestFlight/policy.json"
-      - "Scripts/TestFlightVersionSync/sync.mjs"
-      - ".github/workflows/sync-testflight-version.yml"
+  # push:
+  #   branches:
+  #     - main
+  #   paths:
+  #     - "Config/TestFlight/policy.json"
+  #     - "Scripts/TestFlightVersionSync/sync.mjs"
+  #     - ".github/workflows/sync-testflight-version.yml"
 
 permissions:
   contents: read
