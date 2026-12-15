@@ -526,8 +526,8 @@ public class PTTripManager: NSObject {
 
     // MARK: - 持久化存储逻辑
     private enum HistoryLoadResult: Sendable {
-        case loaded(PTTripHistorySnapshot)
-        case empty
+        case loaded(PTTripHistorySnapshot, localError: String?, cloudError: String?)
+        case empty(cloudError: String?)
         case corrupt(String)
         case failed(String)
     }
@@ -621,6 +621,7 @@ public class PTTripManager: NSObject {
             var remoteSnapshot: PTTripHistorySnapshot?
             var localError: String?
             var corruptLocalData: Data?
+            var cloudError: String?
 
             do {
                 let data = try await PTDataPersistenceActor.shared.readData(
@@ -645,26 +646,29 @@ public class PTTripManager: NSObject {
             }
 
             if let corruptLocalData {
-                _ = try? await PTDataPersistenceActor.shared.preserveCorruptData(
-                    corruptLocalData,
-                    fileName: fileName
-                )
+                do {
+                    _ = try await PTDataPersistenceActor.shared.preserveCorruptData(corruptLocalData, fileName: fileName)
+                } catch {
+                    return HistoryLoadResult.failed(error.localizedDescription)
+                }
             }
 
-            if let data = try? await PTDataPersistenceActor.shared.readCloudData(
-                fileName: fileName,
-                downloadTimeout: 8
-            ) {
-                remoteSnapshot = try? Self.decodeHistory(data)
+            do {
+                let data = try await PTDataPersistenceActor.shared.readCloudData(fileName: fileName, downloadTimeout: 8)
+                remoteSnapshot = try Self.decodeHistory(data)
+            } catch PTDataPersistenceError.fileNotFound {
+                remoteSnapshot = nil
+            } catch {
+                cloudError = error.localizedDescription
             }
 
             guard let merged = Self.mergeHistory(local: localSnapshot, remote: remoteSnapshot) else {
                 if let localError {
                     return HistoryLoadResult.corrupt(localError)
                 }
-                return HistoryLoadResult.empty
+                return HistoryLoadResult.empty(cloudError: cloudError)
             }
-            return HistoryLoadResult.loaded(merged)
+            return HistoryLoadResult.loaded(merged, localError: localError, cloudError: cloudError)
         }
 
         historyLoadTask = Task { [weak self] in
@@ -677,7 +681,9 @@ public class PTTripManager: NSObject {
 
     private func applyHistoryLoadResult(_ result: HistoryLoadResult) {
         switch result {
-        case .loaded(let snapshot):
+        case .loaded(let snapshot, let localError, let cloudError):
+            lastHistoryLocalError = localError
+            lastHistoryCloudError = cloudError
             var mergedDeletedTripIDs = snapshot.deletedTripIDs
             for (id, date) in historyDeletedTripIDs where date > (mergedDeletedTripIDs[id] ?? .distantPast) {
                 mergedDeletedTripIDs[id] = date
@@ -700,7 +706,7 @@ public class PTTripManager: NSObject {
                 tripHistory = mergedTrips
                     .filter(isTripVisible(_:))
                     .sorted { $0.startTime > $1.startTime }
-                lastPersistenceError = nil
+                lastPersistenceError = localError ?? cloudError
                 historyHasLoaded = true
                 resetPendingHistoryMutations()
                 saveHistory()
@@ -710,10 +716,14 @@ public class PTTripManager: NSObject {
                     .filter(isTripVisible(_:))
                     .sorted { $0.startTime > $1.startTime }
                 historyHasLoaded = true
-                lastPersistenceError = nil
+                lastPersistenceError = localError ?? cloudError
+                // Commit the reconciled document locally, including a remote-only
+                // restore, and compare cloud again before publishing.
+                saveHistory()
                 PTNSLogConsole("✅ [行程记录] 成功加载 \(tripHistory.count) 条历史记录")
             }
-        case .empty:
+        case .empty(let cloudError):
+            lastHistoryCloudError = cloudError
             historyHasLoaded = true
             let hadPendingMutation = historyMutationPendingBeforeLoad
             resetPendingHistoryMutations()
@@ -722,15 +732,17 @@ public class PTTripManager: NSObject {
                 // only once the initial local/cloud read has finished.
                 saveHistory()
             } else {
-                lastPersistenceError = nil
+                lastPersistenceError = cloudError
             }
             PTNSLogConsole("ℹ️ [行程记录] 本地与云端无已读取历史，保留当前内存记录")
         case .corrupt(let message):
             historyHasLoaded = true
+            lastHistoryLocalError = message
             lastPersistenceError = "历史数据损坏：\(message)"
             PTNSLogConsole("❌ [行程记录] 历史数据解析失败，已保留原文件: \(message)")
         case .failed(let message):
             historyHasLoaded = true
+            lastHistoryLocalError = message
             lastPersistenceError = message
             PTNSLogConsole("❌ [行程记录] 历史数据加载失败: \(message)")
         }
@@ -766,6 +778,7 @@ public class PTTripManager: NSObject {
     /// 中文：在后台任务编码并保存快照，由 actor 串行写入并拒绝过期快照。
     nonisolated private static func encodeHistory(_ snapshot: PTTripHistorySnapshot) throws -> Data {
         let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
         encoder.nonConformingFloatEncodingStrategy = .convertToString(
             positiveInfinity: "INF", negativeInfinity: "-INF", nan: "NaN"
         )
@@ -781,63 +794,53 @@ public class PTTripManager: NSObject {
         let revision = historyWriteRevision
         let snapshot = PTTripHistorySnapshot(trips: tripHistory, deletedTripIDs: historyDeletedTripIDs,
                                              clearedAt: historyClearedAt, modifiedAt: Date())
-        let count = snapshot.trips.count
         let fileName = historyFileName
         let isInitialLoad = !historyHasLoaded
 
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .utility) { [weak self] in
             do {
-                let result: PTDataPersistenceWriteResult
-                if isInitialLoad {
-                    // Never replace the previous local/cloud history with the
-                    // incomplete in-memory array during asynchronous restoration.
-                    result = try await PTDataPersistenceActor.shared.mergeAndWriteLocalData(
-                        fileName: fileName, revision: revision
-                    ) { previousData in
-                        let previous = try previousData.map { try Self.decodeHistory($0) }
-                        let merged = Self.mergeHistory(local: previous, remote: snapshot) ?? snapshot
-                        return try Self.encodeHistory(merged)
-                    }
-                } else {
-                    let data = try Self.encodeHistory(snapshot)
-                    result = try await PTDataPersistenceActor.shared.writeData(
-                        data, fileName: fileName, revision: revision, syncToICloud: true
-                    )
+                // Every user mutation commits locally immediately. Merge the
+                // on-disk version first so unseen records and tombstones survive.
+                let localResult = try await PTDataPersistenceActor.shared.mergeAndWriteLocalData(
+                    fileName: fileName, revision: revision, preserveCorruptInput: !isInitialLoad
+                ) { previousData in
+                    let previous = try previousData.map { try Self.decodeHistory($0) }
+                    let merged = Self.mergeHistory(local: snapshot, remote: previous) ?? snapshot
+                    return try Self.encodeHistory(merged)
                 }
-
+                guard !localResult.didSkipStaleWrite else { return }
                 await MainActor.run { [weak self] in
-                    guard let self, self.historyWriteRevision == revision,
-                          !result.didSkipStaleWrite else { return }
+                    guard let self, self.historyWriteRevision == revision else { return }
                     self.lastHistoryLocalError = nil
-                    self.lastHistoryCloudError = result.cloudErrorDescription
-                    if let cloudErrorDescription = result.cloudErrorDescription {
-                        self.lastPersistenceError = cloudErrorDescription
-                        PTNSLogConsole("⚠️ [行程记录] 本地已保存，但 iCloud 同步失败: \(cloudErrorDescription)")
-                    } else if !result.didSkipStaleWrite {
-                        self.lastPersistenceError = nil
-                        PTNSLogConsole("💾 [行程记录] 已原子保存，当前历史总数: \(count)")
-                    }
+                    self.lastPersistenceError = self.lastHistoryCloudError
                 }
-                if result.cloudErrorDescription != nil, result.didWriteLocal, !result.didSkipStaleWrite {
-                    // A bounded retry reads the committed local revision instead of
-                    // re-encoding or overwriting the local history.
-                    do {
-                        try await Task.sleep(for: .seconds(2))
-                        let isCurrent = await MainActor.run { [weak self] in self?.historyWriteRevision == revision }
-                        guard isCurrent else { return }
-                        let retry = try await PTDataPersistenceActor.shared.retryCloudWrite(fileName: fileName, revision: revision)
-                        await MainActor.run { [weak self] in
-                            guard let self, self.historyWriteRevision == revision, !retry.didSkipStaleWrite else { return }
-                            self.lastHistoryCloudError = retry.cloudErrorDescription
-                            self.lastPersistenceError = retry.cloudErrorDescription
-                        }
-                    } catch {
-                        await MainActor.run { [weak self] in
-                            guard let self, self.historyWriteRevision == revision else { return }
-                            self.lastHistoryCloudError = error.localizedDescription
-                            self.lastPersistenceError = error.localizedDescription
+                guard !isInitialLoad else { return }
+                for attempt in 0...1 {
+                    if attempt > 0 { try await Task.sleep(for: .seconds(2)) }
+                    let isCurrent = await MainActor.run { [weak self] in self?.historyWriteRevision == revision }
+                    guard isCurrent else { return }
+                    let reconciled = try await PTDataPersistenceActor.shared.reconcileCloudRevision(
+                        fileName: fileName, revision: revision
+                    ) { local, remote in
+                        let current = try Self.decodeHistory(local)
+                        guard let remote else { return local }
+                        let cloud = try Self.decodeHistory(remote)
+                        return try Self.encodeHistory(Self.mergeHistory(local: current, remote: cloud) ?? current)
+                    }
+                    guard !reconciled.result.didSkipStaleWrite else { return }
+                    let merged = try reconciled.mergedData.map { try Self.decodeHistory($0) }
+                    await MainActor.run { [weak self] in
+                        guard let self, self.historyWriteRevision == revision else { return }
+                        self.lastHistoryCloudError = reconciled.result.cloudErrorDescription
+                        self.lastPersistenceError = reconciled.result.cloudErrorDescription
+                        if let merged {
+                            self.historyDeletedTripIDs = merged.deletedTripIDs
+                            self.historyClearedAt = merged.clearedAt
+                            self.tripHistory = merged.trips
+                            NotificationCenter.default.post(name: MotorcycleTripHistoryLoaded, object: self)
                         }
                     }
+                    if reconciled.result.cloudErrorDescription == nil { break }
                 }
             } catch {
                 await MainActor.run { [weak self] in

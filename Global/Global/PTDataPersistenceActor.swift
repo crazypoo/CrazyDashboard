@@ -192,6 +192,7 @@ public actor PTDataPersistenceActor {
     // while the app's initial local/cloud history load is still in progress.
     public func mergeAndWriteLocalData(fileName: String,
                                        revision: Int64,
+                                       preserveCorruptInput: Bool = false,
                                        merge: @Sendable (Data?) throws -> Data) throws -> PTDataPersistenceWriteResult {
         let name = try validatedFileName(fileName)
         let url = localDirectoryURL.appendingPathComponent(name, isDirectory: false)
@@ -208,9 +209,61 @@ public actor PTDataPersistenceActor {
         } else {
             existing = nil
         }
-        // A decoding/merge failure propagates without replacing the original.
-        let data = try merge(existing)
+        // Only an explicit caller may recover malformed local input, and
+        // only after preserving the original bytes successfully.
+        let data: Data
+        do {
+            data = try merge(existing)
+        } catch is DecodingError where preserveCorruptInput && existing != nil {
+            _ = try preserveCorruptData(existing!, fileName: name)
+            data = try merge(nil)
+        }
         return try writeData(data, fileName: name, revision: revision, syncToICloud: false)
+    }
+
+    // History-specific reconciliation: download/read remote before replacing
+    // it, merge with the still-current committed local revision, then publish.
+    // The transform runs in the same actor turn as the local/cloud writes.
+    // Other clients (GPX, Widget, etc.) retain their existing write policy.
+    public func reconcileCloudRevision(
+        fileName: String, revision: Int64,
+        merge: @Sendable (Data, Data?) throws -> Data
+    ) async throws -> (result: PTDataPersistenceWriteResult, mergedData: Data?) {
+        let name = try validatedFileName(fileName)
+        let localURL = localDirectoryURL.appendingPathComponent(name, isDirectory: false)
+        func stale() -> PTDataPersistenceWriteResult {
+            .init(fileName: name, localURL: localURL, didWriteLocal: false,
+                  didWriteCloud: false, didSkipStaleWrite: true)
+        }
+        guard committedRevisionByFileName[name] == revision else { return (stale(), nil) }
+        let generation = localMutationGeneration[name, default: 0]
+        let remote: Data?
+        do {
+            remote = try await readCloudData(fileName: name)
+        } catch PTDataPersistenceError.fileNotFound {
+            remote = nil
+        } catch {
+            guard committedRevisionByFileName[name] == revision,
+                  localMutationGeneration[name, default: 0] == generation else { return (stale(), nil) }
+            // An unavailable or unreadable remote is not an empty document.
+            return (.init(fileName: name, localURL: localURL, didWriteLocal: true,
+                          didWriteCloud: false, cloudErrorDescription: error.localizedDescription), nil)
+        }
+        try Task.checkCancellation()
+        guard committedRevisionByFileName[name] == revision,
+              localMutationGeneration[name, default: 0] == generation else { return (stale(), nil) }
+        let local = try Data(contentsOf: localURL)
+        let combined: Data
+        do {
+            combined = try merge(local, remote)
+        } catch {
+            return (.init(fileName: name, localURL: localURL, didWriteLocal: true,
+                          didWriteCloud: false, cloudErrorDescription: error.localizedDescription), nil)
+        }
+        if combined != local {
+            _ = try writeData(combined, fileName: name, revision: revision, syncToICloud: false)
+        }
+        return (writeCloudCopy(combined, fileName: name, localURL: localURL), combined)
     }
 
     // Retry the already committed local revision only. Never rewrite local data
