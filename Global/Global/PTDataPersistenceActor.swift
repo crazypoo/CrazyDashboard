@@ -374,6 +374,23 @@ public actor PTDataPersistenceActor {
         }
     }
 
+    // Read and conditionally delete a local-only file in one actor turn.
+    // A replacement cannot slip between the predicate and the actual delete.
+    @discardableResult
+    public func deleteLocalDataIfMatching(
+        fileName: String, matches: @Sendable (Data) throws -> Bool
+    ) throws -> Bool {
+        let name = try validatedFileName(fileName)
+        let url = localDirectoryURL.appendingPathComponent(name, isDirectory: false)
+        guard fileManager.fileExists(atPath: url.path) else { return false }
+        try Task.checkCancellation()
+        let data: Data
+        do { data = try Data(contentsOf: url) }
+        catch { throw PTDataPersistenceError.localReadFailed(error.localizedDescription) }
+        guard try matches(data) else { return false }
+        return try delete(fileName: name, deleteFromICloud: false).didDeleteLocal
+    }
+
     public func delete(fileName: String,
                        deleteFromICloud: Bool = true) throws -> PTDataPersistenceDeleteResult {
         let validFileName = try validatedFileName(fileName)

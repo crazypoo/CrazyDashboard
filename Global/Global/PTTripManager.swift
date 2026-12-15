@@ -473,6 +473,7 @@ public class PTTripManager: NSObject {
     private var blackBoxRecoveryTask: Task<Void, Never>?
 
     private var historyWriteRevision: Int64 = 0
+    private var historyClearGeneration: UInt64 = 0
     private var historyLoadTask: Task<Void, Never>?
     private var historyHasLoaded = false
     private var historyMutationPendingBeforeLoad = false
@@ -852,6 +853,7 @@ public class PTTripManager: NSObject {
     /// 提供给外部：清空所有历史记录 (可绑定到 UI 上的"清空记录"按钮)
     public func clearAllTrips() {
         markHistoryMutation()
+        historyClearGeneration &+= 1
         historyClearedAt = Date()
         if !historyHasLoaded {
             historyWasClearedBeforeLoad = true
@@ -1017,7 +1019,7 @@ public class PTTripManager: NSObject {
             let checkpointTask = blackBoxCheckpointTask
             Task {
                 _ = await checkpointTask?.value
-                try? await PTRideBlackBoxStore.shared.clearJournal()
+                try? await PTRideBlackBoxStore.shared.clearJournal(forRideStartTime: start, through: endTime)
             }
             PTLocationUsageCoordinator.shared.release(.ride)
             activeTripVehicleID = nil
@@ -1133,17 +1135,19 @@ public class PTTripManager: NSObject {
             )
         }
         let checkpointTask = blackBoxCheckpointTask
-        Task {
+        let clearGeneration = historyClearGeneration
+        Task { [weak self] in
             let clips = await blackBoxBuildTask.value
             do {
                 _ = await checkpointTask?.value
-                if !clips.isEmpty {
+                if !clips.isEmpty, self?.historyClearGeneration == clearGeneration {
                     _ = try await PTRideBlackBoxStore.shared.append(clips)
-                    await MainActor.run {
+                    await MainActor.run { [weak self] in
+                        guard self?.historyClearGeneration == clearGeneration else { return }
                         NotificationCenter.default.post(name: PTRideBlackBoxUpdated, object: clips)
                     }
                 }
-                try await PTRideBlackBoxStore.shared.clearJournal()
+                try await PTRideBlackBoxStore.shared.clearJournal(forRideStartTime: start, through: endTime)
             } catch {
                 PTNSLogConsole("❌ [Moto Black Box] 本地事件片段保存失败: \(error.localizedDescription)")
             }
@@ -1207,7 +1211,11 @@ public class PTTripManager: NSObject {
         lastBlackBoxCheckpointAt = now
         let points = Array(routeArray.suffix(PTRideBlackBoxStore.maximumJournalPointCount))
         let events = Array(manualBlackBoxEvents.suffix(PTRideBlackBoxStore.maximumJournalEventCount))
+        let previousCheckpoint = blackBoxCheckpointTask
         let checkpointTask = Task.detached(priority: .utility) {
+            // Preserve the existing sample cadence; serialize disk ownership
+            // so completion of the last checkpoint also waits for earlier ones.
+            _ = await previousCheckpoint?.value
             do {
                 try await PTRideBlackBoxStore.shared.checkpoint(
                     rideStartTime: rideStartTime,
@@ -1245,7 +1253,7 @@ public class PTTripManager: NSObject {
                         NotificationCenter.default.post(name: PTRideBlackBoxUpdated, object: clips)
                     }
                 }
-                try await PTRideBlackBoxStore.shared.clearJournal()
+                try await PTRideBlackBoxStore.shared.clearJournal(forRideStartTime: journal.rideStartTime, through: journal.checkpointAt)
                 PTNSLogConsole("✅ [Moto Black Box] 已恢复中断行程检查点，片段数: \(clips.count)")
             } catch {
                 PTNSLogConsole("⚠️ [Moto Black Box] 中断行程检查点恢复失败: \(error.localizedDescription)")

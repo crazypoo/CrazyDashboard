@@ -358,6 +358,8 @@ public actor PTRideBlackBoxStore {
     private var loadID: UUID?
     private var clearGeneration: UInt64 = 0
     private var writeRevision: Int64 = 0
+    private var currentJournalOwner: Date?
+    private var closedJournalOwners: [Date] = []
 
     public init(
         fileName: String = "PTRideBlackBox.json",
@@ -447,6 +449,8 @@ public actor PTRideBlackBoxStore {
         manualEvents: [PTRideBlackBoxEvent],
         checkpointAt: Date = Date()
     ) async throws {
+        guard !closedJournalOwners.contains(rideStartTime) else { return }
+        currentJournalOwner = rideStartTime
         let journal = PTRideBlackBoxJournal(
             schemaVersion: 1,
             rideStartTime: rideStartTime,
@@ -486,6 +490,30 @@ public actor PTRideBlackBoxStore {
             fileName: Self.journalFileName,
             deleteFromICloud: false
         )
+    }
+
+    // Finalizing a ride or recovering its old journal must not delete a
+    // checkpoint belonging to another ride. The persisted format stays v1.
+    public func clearJournal(forRideStartTime startTime: Date, through cutoff: Date) async throws {
+        if !closedJournalOwners.contains(startTime) {
+            closedJournalOwners.append(startTime)
+            if closedJournalOwners.count > 64 {
+                closedJournalOwners.removeFirst(closedJournalOwners.count - 64)
+            }
+        }
+        if let currentJournalOwner, currentJournalOwner != startTime {
+            return
+        }
+        let didDelete = try await persistence.deleteLocalDataIfMatching(fileName: Self.journalFileName) { data in
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let journal = try decoder.decode(PTRideBlackBoxJournal.self, from: data)
+            // Legacy journal timestamps were encoded with second precision.
+            let formatter = ISO8601DateFormatter()
+            return formatter.string(from: journal.rideStartTime) == formatter.string(from: startTime)
+                && journal.checkpointAt <= cutoff
+        }
+        if didDelete, currentJournalOwner == startTime { currentJournalOwner = nil }
     }
 
     @discardableResult
