@@ -10,6 +10,7 @@
 import Foundation
 import CoreBluetooth
 import PooTools
+internal import _LocationEssentials
 
 public nonisolated enum PTInstrumentDomainSnapshot: Sendable {
     case xp400BLE(PTCrazyDashboardXP400BLEMetrics)

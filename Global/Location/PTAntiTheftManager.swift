@@ -10,6 +10,7 @@
 import CoreLocation
 import Foundation
 import PooTools
+import UserNotifications
 
 // EN: Explicit states make the UI and notification actions distinguish waiting, armed and unverifiable conditions.
 // ES: Los estados explícitos permiten distinguir espera, armado y verificación imposible en la interfaz y las notificaciones.
