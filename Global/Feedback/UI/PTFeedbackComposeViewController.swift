@@ -389,8 +389,8 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     }
 
     private func refreshAttachmentUI() {
-        contentView.isUserInteractionEnabled = !isSubmitting && !didSubmit
-        attachmentButton.isEnabled = !isSubmitting && !didSubmit && !isLoadingAttachments
+        contentView.isUserInteractionEnabled = didResolveInitialDraft && !isSubmitting && !didSubmit
+        attachmentButton.isEnabled = didResolveInitialDraft && !isSubmitting && !didSubmit && !isLoadingAttachments
         submitButton.isEnabled = didResolveInitialDraft && !isSubmitting && !didSubmit && !isLoadingAttachments
         let count = attachmentDrafts.count
         let buttonTitle = count == 0
