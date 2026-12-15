@@ -492,6 +492,9 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         let store = self.store
         let vehicleID = self.vehicleID
         importTask = Task { @MainActor [weak self] in
+            let metrics = PTOrdinaryPerformanceMetrics.shared
+            let measurement = metrics.begin(.garageImport)
+            defer { metrics.end(measurement) }
             defer {
                 if removeTemporaryFile { try? FileManager.default.removeItem(at: url) }
                 if self?.importGeneration == generation { self?.importTask = nil }
