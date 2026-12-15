@@ -47,6 +47,7 @@ final class PTFeedbackPushManager {
             return
         }
         let task = Task { @MainActor in
+            await PTFeedbackBootstrap.configureFromInfoPlist()
             _ = await PTFeedbackNotificationCoordinator.shared.refresh(trigger: .foreground)
             await PTCommunityPushCoordinator.shared.refreshOnForeground()
             await PTFeedbackAttachmentManager.shared.flushPendingUploads()
