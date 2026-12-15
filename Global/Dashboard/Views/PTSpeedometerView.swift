@@ -254,6 +254,12 @@ public class PTSpeedometerView: UIView {
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         guard window == nil else { return }
+        suspendPresentationAnimations()
+    }
+
+    // Only the presentation owner calls this on visibility loss. No
+    // telemetry or connection state is changed.
+    func suspendPresentationAnimations() {
         // CADisplayLink owns its target; detach must break that retention.
         let completion = sweepCompletion
         sweepDisplayLink?.invalidate()
@@ -263,6 +269,8 @@ public class PTSpeedometerView: UIView {
         resetDisplayLink?.invalidate()
         resetDisplayLink = nil
         stopRedlineFlashing()
+        needleView.layer.removeAllAnimations()
+        progressLayer.removeAllAnimations()
         completion?()
     }
 
@@ -579,9 +587,10 @@ public class PTSpeedometerView: UIView {
             // 确保指针彻底归零
             _internalUpdateSpeed(0, animated: false)
             
-            // 执行结束回调
-            sweepCompletion?()
+            // Clear before invoking: a callback may start a new sweep.
+            let completion = sweepCompletion
             sweepCompletion = nil
+            completion?()
             return
         }
         

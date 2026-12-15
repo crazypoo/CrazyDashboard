@@ -197,6 +197,12 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         guard ordinaryPresentationActive != active else { return }
         ordinaryPresentationActive = active
         if !active {
+            speedometer.suspendPresentationAnimations()
+            // Complete short decorative animations at their model values;
+            // safety overlay and warning delivery are not affected.
+            for view in [compassRoller, leanAngleGauge, gForceView, bumpMeter, pitchGauge] as [UIView] {
+                Self.removePresentationAnimations(in: view.layer)
+            }
             musicNowPlaying.setOrdinaryPresentationActive(false)
             ghostLiveStore.suspendPresentation()
             ghostStatusLabel.isHidden = true
@@ -216,10 +222,22 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
             compassRoller.updateHeading(latestLocationPresentation.course)
             speedometer.updateEnvironment(altitude: latestLocationPresentation.altitude, pressureKpa: nil)
         }
-        applyUnifiedTelemetry(PTVehicleTelemetryProjections.dashboard(from: latestTelemetrySnapshot))
+        // A cancelled sweep may have left a virtual value even when the
+        // latest resolver snapshot has no available speed. Restore explicitly.
+        if latestTelemetrySnapshot.speedKmh == nil {
+            lastUnifiedSpeedKmh = nil
+            speedometer.resetForDisconnectedState()
+        }
+        applyUnifiedTelemetry(PTVehicleTelemetryProjections.dashboard(from: latestTelemetrySnapshot),
+                              animateSpeed: false)
         renderDashboardContext(dashboardContextEngine.snapshot)
         renderDashboardTheme(dashboardThemeEngine.tokens)
         ghostLiveStore.start()
+    }
+
+    private static func removePresentationAnimations(in layer: CALayer) {
+        layer.removeAllAnimations()
+        layer.sublayers?.forEach { removePresentationAnimations(in: $0) }
     }
 
     override func layoutSubviews() {
@@ -288,13 +306,13 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         if snapshot.location != nil { updateLiveGhost(timestamp: snapshot.updatedAt) }
     }
 
-    private func applyUnifiedTelemetry(_ projection: PTDashboardProjection) {
+    private func applyUnifiedTelemetry(_ projection: PTDashboardProjection, animateSpeed: Bool? = nil) {
         let display = DashboardDisplaySnapshot(projection)
         if let speed = display.speedKmh {
             lastUnifiedSpeedKmh = speed
             speedometer.updateSpeed(
                 CGFloat(PTDashboardConfig.shared.appShowMileage(speed)),
-                animated: display.animatedSpeed
+                animated: animateSpeed ?? display.animatedSpeed
             )
         } else if lastUnifiedSpeedKmh != nil {
             // EN: Remove an expired speed instead of leaving the last source on screen.
