@@ -24,6 +24,11 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
     private var ghostSession: PTRideGhostSession?
     private var player: PTRideReplayPlayer?
     private var loadTask: Task<Void, Never>?
+    private var loadGeneration: UInt64 = 0
+    private var pageVisible = false
+    private var currentEventIndex: Int?
+    private let eventPageSize = 100
+    private var displayedEventCount = 0
     private var routeOverlay: MAPolyline?
     private var ghostRouteOverlay: MAPolyline?
     private var eventAnnotations: [MAPointAnnotation] = []
@@ -86,13 +91,25 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         configureLabels()
         configureControls()
         configureLayout()
-        loadReplay()
     }
 
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        player?.pause()
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        pageVisible = true
+        if session == nil, loadTask == nil { loadReplay() }
     }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        pageVisible = false
+        player?.pause()
+        loadGeneration &+= 1
+        loadTask?.cancel()
+        loadTask = nil
+        activityIndicator.stopAnimating()
+    }
+
+    deinit { loadTask?.cancel() }
 
     private func configureLabels() {
         summaryLabel.textColor = .lightGray
@@ -319,33 +336,45 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
     }
 
     private func loadReplay() {
+        guard pageVisible else { return }
         activityIndicator.startAnimating()
         stateLabel.text = PTDashboardConfig.languageFunc(text: "ride_replay_loading")
         loadTask?.cancel()
+        loadGeneration &+= 1
+        let generation = loadGeneration
+        let report = self.report
+        let comparison = comparisonReport
         loadTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+            defer {
+                if self?.loadGeneration == generation { self?.loadTask = nil }
+            }
             do {
-                let session = try await self.loadSession(for: self.report)
+                let session = try await Self.loadSession(for: report)
                 var ghostSession: PTRideGhostSession?
-                if let comparisonReport = self.comparisonReport {
+                if let comparison {
                     do {
-                        let historicalSession = try await self.loadSession(for: comparisonReport)
-                        ghostSession = PTRideGhostSession(
-                            currentRoute: PTRideGhostRouteNormalizer.make(session: session),
-                            historicalRoute: PTRideGhostRouteNormalizer.make(session: historicalSession)
-                        )
+                        let historical = try await Self.loadSession(for: comparison)
+                        try Task.checkCancellation()
+                        let worker = Task.detached(priority: .utility) { () -> PTRideGhostSession? in
+                            guard !Task.isCancelled else { return nil }
+                            let current = PTRideGhostRouteNormalizer.make(session: session)
+                            guard !Task.isCancelled else { return nil }
+                            let previous = PTRideGhostRouteNormalizer.make(session: historical)
+                            guard !Task.isCancelled else { return nil }
+                            return PTRideGhostSession(currentRoute: current, historicalRoute: previous)
+                        }
+                        ghostSession = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
                     } catch {
-                        // EN: A missing historical file never blocks the current ride replay.
-                        // ES: Un archivo histórico ausente nunca bloquea la reproducción actual.
-                        // 中文：历史文件缺失时仍然允许当前骑行回放继续工作。
-                        ghostSession = nil
+                        try Task.checkCancellation()
+                        // Missing comparison never blocks the current replay.
                     }
                 }
                 try Task.checkCancellation()
+                guard let self, self.pageVisible, self.loadGeneration == generation else { return }
                 self.apply(session: session, ghostSession: ghostSession)
-            } catch is CancellationError {
-                return
             } catch {
+                guard !Task.isCancelled, let self, self.pageVisible,
+                      self.loadGeneration == generation else { return }
                 self.activityIndicator.stopAnimating()
                 self.stateLabel.text = self.localizedErrorMessage(error)
                 self.eventsTableView.backgroundView = self.emptyEventsView()
@@ -353,19 +382,23 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         }
     }
 
-    private func loadSession(for report: PTTripReport) async throws -> PTRideReplaySession {
+    private static func loadSession(for report: PTTripReport) async throws -> PTRideReplaySession {
         guard let gpxFileName = report.gpxFileName else {
             throw PTRideReplayError.missingTrack
         }
         let data = try await PTDataPersistenceActor.shared.readData(
-            fileName: gpxFileName,
-            restoreFromICloud: true
+            fileName: gpxFileName, restoreFromICloud: true
         )
         try Task.checkCancellation()
-        let points = try await Task.detached(priority: .utility) {
-            try PTGPXParser.parseTrack(data: data)
-        }.value
-        return try PTRideReplayBuilder.makeSession(report: report, trackPoints: points)
+        let worker = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
+            let points = try PTGPXParser.parseTrack(data: data)
+            try Task.checkCancellation()
+            let result = try PTRideReplayBuilder.makeSession(report: report, trackPoints: points)
+            try Task.checkCancellation()
+            return result
+        }
+        return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
     }
 
     // EN: Localize replay failures while preserving unknown persistence errors for diagnostics.
@@ -387,7 +420,7 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         self.ghostSession = ghostSession
         let player = PTRideReplayPlayer(session: session)
         player.onUpdate = { [weak self, weak player] sample, elapsed, progress in
-            guard let self, let player else { return }
+            guard let self, let player, self.pageVisible, self.player === player else { return }
             self.render(sample: sample, elapsed: elapsed, progress: progress, isPlaying: player.isPlaying)
         }
         self.player = player
@@ -397,6 +430,9 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         ghostButton.accessibilityLabel = PTRideGhostCopy.text(isGhostVisible ? .disable : .enable)
         ghostStatusLabel.text = ghostStatusText(for: ghostSession?.availability ?? .noHistoricalRoute)
         ghostStatusLabel.textColor = ghostSession?.availability == .ready ? .systemGreen : .systemOrange
+        currentEventID = nil
+        currentEventIndex = nil
+        displayedEventCount = min(eventPageSize, session.events.count)
         eventsTableView.reloadData()
         eventsTableView.backgroundView = session.events.isEmpty ? emptyEventsView() : nil
         activityIndicator.stopAnimating()
@@ -500,10 +536,26 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         renderGhost(at: elapsed)
 
         guard let session else { return }
-        let activeEventID = session.events.last(where: { $0.timestamp <= sample.timestamp })?.id
-        if activeEventID != currentEventID {
-            currentEventID = activeEventID
-            eventsTableView.reloadData()
+        // Events are sorted by timestamp in PTRideReplaySession.init.
+        // Upper bound preserves last(where:) including equal timestamps.
+        var lower = 0
+        var upper = session.events.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if session.events[middle].timestamp <= sample.timestamp { lower = middle + 1 }
+            else { upper = middle }
+        }
+        let activeIndex = lower > 0 ? lower - 1 : nil
+        if activeIndex != currentEventIndex {
+            let previous = currentEventIndex
+            currentEventIndex = activeIndex
+            currentEventID = activeIndex.map { session.events[$0].id }
+            for path in eventsTableView.indexPathsForVisibleRows ?? []
+                where path.row == previous || path.row == activeIndex {
+                guard path.row < displayedEventCount,
+                      let cell = eventsTableView.cellForRow(at: path) else { continue }
+                updateEventHighlight(cell, selected: path.row == activeIndex)
+            }
         }
         let samplePoint = MAMapPointForCoordinate(sample.coordinate)
         if hasConfiguredMap, !MAMapRectContainsPoint(mapView.visibleMapRect, samplePoint) {
@@ -661,29 +713,57 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
     // MARK: - UITableViewDataSource
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        session?.events.count ?? 0
+        displayedEventCount
     }
 
     func tableView(_ tableView: UITableView,
                    cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let cell = UITableViewCell(style: .subtitle, reuseIdentifier: nil)
-        guard let event = session?.events[indexPath.row] else { return cell }
+        let cell = tableView.dequeueReusableCell(withIdentifier: "ReplayEvent")
+            ?? UITableViewCell(style: .subtitle, reuseIdentifier: "ReplayEvent")
+        guard let events = session?.events, events.indices.contains(indexPath.row) else {
+            cell.textLabel?.text = nil
+            cell.detailTextLabel?.text = nil
+            cell.accessoryType = .none
+            return cell
+        }
+        let event = events[indexPath.row]
         cell.backgroundColor = UIColor(white: 0.08, alpha: 1)
         cell.textLabel?.text = title(for: event)
-        cell.textLabel?.textColor = event.id == currentEventID
-            ? PTDashboardConfig.shared.appMainColor
-            : .white
+        updateEventHighlight(cell, selected: indexPath.row == currentEventIndex)
         cell.textLabel?.font = UIFont.systemFont(ofSize: 14, weight: .semibold)
         cell.detailTextLabel?.text = "\(formatDate(event.timestamp)) · \(String(format: "%.4f, %.4f", event.latitude, event.longitude))"
         cell.detailTextLabel?.textColor = .lightGray
-        cell.accessoryType = event.id == currentEventID ? .checkmark : .none
         return cell
+    }
+
+    private func updateEventHighlight(_ cell: UITableViewCell, selected: Bool) {
+        cell.textLabel?.textColor = selected ? PTDashboardConfig.shared.appMainColor : .white
+        cell.accessoryType = selected ? .checkmark : .none
+    }
+
+    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell,
+                   forRowAt indexPath: IndexPath) {
+        guard pageVisible, tableView === eventsTableView,
+              let session, displayedEventCount < session.events.count,
+              indexPath.row >= displayedEventCount - 10 else { return }
+        let generation = loadGeneration
+        // Defer table mutation out of the current layout callback.
+        Task { @MainActor [weak self] in
+            guard let self, self.pageVisible, self.loadGeneration == generation,
+                  indexPath.row >= self.displayedEventCount - 10,
+                  self.displayedEventCount < session.events.count else { return }
+            let old = self.displayedEventCount
+            let next = min(old + self.eventPageSize, session.events.count)
+            self.displayedEventCount = next
+            self.eventsTableView.insertRows(at: (old..<next).map { IndexPath(row: $0, section: 0) }, with: .none)
+        }
     }
 
     func tableView(_ tableView: UITableView,
                    didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard let session, let player else { return }
+        guard pageVisible, let session, let player,
+              session.events.indices.contains(indexPath.row) else { return }
         let event = session.events[indexPath.row]
         let elapsed = event.timestamp.timeIntervalSince(session.startTime)
         let progress = session.progress(for: elapsed)
