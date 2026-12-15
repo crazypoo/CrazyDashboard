@@ -31,6 +31,22 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
     private let diagnosticRowsStack = UIStackView()
     private let partsRowsStack = UIStackView()
 
+    private struct RowPresentation: Equatable {
+        let id: UUID?
+        let title: String
+        let detail: String
+        let notes: String?
+        let deleteTitle: String
+    }
+    private struct PresentedRow {
+        let value: RowPresentation
+        let view: UIView
+    }
+    private var presentedVehicleID: UUID?
+    private var maintenanceRows: [PresentedRow] = []
+    private var diagnosticRows: [PresentedRow] = []
+    private var partsRows: [PresentedRow] = []
+
     private let switchVehicleButton: UIButton
     private let addVehicleButton: UIButton
     private let deleteVehicleButton: UIButton
@@ -277,6 +293,9 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
             vehicleVINLabel.text = nil
             vehicleMileageLabel.text = nil
             maintenanceStatusLabel.text = nil
+            vehicleFuelProfileLabel.text = nil
+            tireSuspensionSummaryLabel.text = nil
+            refuelSummaryLabel.text = nil
             refreshRows()
             return
         }
@@ -458,31 +477,76 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
     }
 
     private func refreshRows() {
-        removeRows(from: maintenanceRowsStack)
-        removeRows(from: diagnosticRowsStack)
-        removeRows(from: partsRowsStack)
+        let vehicle = store.currentVehicle
+        if presentedVehicleID != vehicle?.id {
+            removeRows(from: maintenanceRowsStack)
+            removeRows(from: diagnosticRowsStack)
+            removeRows(from: partsRowsStack)
+            maintenanceRows.removeAll()
+            diagnosticRows.removeAll()
+            partsRows.removeAll()
+            presentedVehicleID = vehicle?.id
+        }
+        guard let vehicle else { return }
+        let vehicleID = vehicle.id
+        let maintenance = vehicle.maintenanceRecords.map { maintenancePresentation($0, vehicle: vehicle) }
+        let diagnostics = vehicle.diagnosticReports.map(diagnosticPresentation)
+        let parts = vehicle.parts.map(partPresentation)
+        maintenanceRows = reconcileRows(maintenance, previous: maintenanceRows,
+                                        stack: maintenanceRowsStack, emptyKey: "garage_no_maintenance") { [weak self] id in
+            guard let self, self.store.currentVehicle?.id == vehicleID else { return }
+            _ = self.store.removeMaintenance(id: id, vehicleID: vehicleID)
+        }
+        diagnosticRows = reconcileRows(diagnostics, previous: diagnosticRows,
+                                       stack: diagnosticRowsStack, emptyKey: "garage_no_diagnostic") { [weak self] id in
+            guard let self, self.store.currentVehicle?.id == vehicleID else { return }
+            _ = self.store.removeDiagnosticReport(id: id, vehicleID: vehicleID)
+        }
+        partsRows = reconcileRows(parts, previous: partsRows,
+                                  stack: partsRowsStack, emptyKey: "garage_no_parts") { [weak self] id in
+            guard let self, self.store.currentVehicle?.id == vehicleID else { return }
+            _ = self.store.removePart(id: id, vehicleID: vehicleID)
+        }
+    }
 
-        guard let vehicle = store.currentVehicle else { return }
-
-        if vehicle.maintenanceRecords.isEmpty {
-            maintenanceRowsStack.addArrangedSubview(makeEmptyRow(key: "garage_no_maintenance"))
-        } else {
-            vehicle.maintenanceRecords.forEach {
-                maintenanceRowsStack.addArrangedSubview(makeMaintenanceRow($0, vehicle: vehicle))
+    private func reconcileRows(_ values: [RowPresentation], previous: [PresentedRow],
+                               stack: UIStackView, emptyKey: String,
+                               delete: @escaping (UUID) -> Void) -> [PresentedRow] {
+        let next = values.isEmpty
+            ? [RowPresentation(id: nil, title: localized(emptyKey), detail: "", notes: nil, deleteTitle: "")]
+            : values
+        guard previous.map(\.value) != next else { return previous }
+        // Bucket duplicate legacy IDs rather than trapping on malformed old data.
+        var reusable: [UUID?: [PresentedRow]] = [:]
+        for row in previous { reusable[row.value.id, default: []].append(row) }
+        var result: [PresentedRow] = []
+        for value in next {
+            if let index = reusable[value.id]?.firstIndex(where: { $0.value == value }),
+               let row = reusable[value.id]?.remove(at: index) {
+                result.append(row)
+                continue
             }
+            let view: UIView
+            if let id = value.id {
+                view = makeRecordRow(title: value.title, detail: value.detail, notes: value.notes,
+                                     deleteHandler: { delete(id) })
+            } else {
+                view = makeEmptyRow(key: emptyKey)
+            }
+            result.append(PresentedRow(value: value, view: view))
         }
-
-        if vehicle.diagnosticReports.isEmpty {
-            diagnosticRowsStack.addArrangedSubview(makeEmptyRow(key: "garage_no_diagnostic"))
-        } else {
-            vehicle.diagnosticReports.forEach { diagnosticRowsStack.addArrangedSubview(makeDiagnosticRow($0)) }
+        let retained = Set(result.map { ObjectIdentifier($0.view) })
+        for view in stack.arrangedSubviews where !retained.contains(ObjectIdentifier(view)) {
+            stack.removeArrangedSubview(view)
+            view.removeFromSuperview()
         }
-
-        if vehicle.parts.isEmpty {
-            partsRowsStack.addArrangedSubview(makeEmptyRow(key: "garage_no_parts"))
-        } else {
-            vehicle.parts.forEach { partsRowsStack.addArrangedSubview(makePartRow($0)) }
+        for (index, row) in result.enumerated() {
+            let current = stack.arrangedSubviews
+            if current.indices.contains(index), current[index] === row.view { continue }
+            if current.contains(where: { $0 === row.view }) { stack.removeArrangedSubview(row.view) }
+            stack.insertArrangedSubview(row.view, at: index)
         }
+        return result
     }
 
     private func removeRows(from stack: UIStackView) {
@@ -501,10 +565,10 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
         return label
     }
 
-    private func makeMaintenanceRow(
+    private func maintenancePresentation(
         _ record: PTGarageMaintenanceRecord,
         vehicle: PTMotorcycleProfile
-    ) -> UIView {
+    ) -> RowPresentation {
         let detail = [
             "\(localized("garage_mileage")): \(formattedMileage(record.mileageKm))",
             formattedDate(record.completedAt),
@@ -522,14 +586,8 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
             detailWithCost += " · \(localized("garage_parts")): \(associatedParts.joined(separator: ", "))"
         }
         let notes = record.notes.isEmpty ? nil : record.notes
-        return makeRecordRow(
-            title: record.title,
-            detail: detailWithCost,
-            notes: notes,
-            deleteHandler: { [weak self] in
-                self?.store.removeMaintenance(id: record.id)
-            }
-        )
+        return RowPresentation(id: record.id, title: record.title, detail: detailWithCost,
+                               notes: notes, deleteTitle: localized("garage_delete"))
     }
 
     private func syncStatusDescription(
@@ -553,7 +611,7 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
         return localized("garage_sync_waiting")
     }
 
-    private func makeDiagnosticRow(_ report: PTGarageDiagnosticReport) -> UIView {
+    private func diagnosticPresentation(_ report: PTGarageDiagnosticReport) -> RowPresentation {
         var details = [formattedDate(report.capturedAt)]
         if !report.protocolName.isEmpty { details.append(report.protocolName) }
         if !report.ecuVersion.isEmpty { details.append("ECU: \(report.ecuVersion)") }
@@ -574,28 +632,18 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
             report.adapterName.isEmpty ? nil : report.adapterName,
             report.failureReasons?.isEmpty == false ? "⚠️ \(report.failureReasons!.joined(separator: "; "))" : nil
         ].compactMap { $0 }.joined(separator: "\n")
-        return makeRecordRow(
-            title: localized("garage_obd_report"),
-            detail: details.joined(separator: " · "),
-            notes: notes.isEmpty ? nil : notes,
-            deleteHandler: { [weak self] in
-                self?.store.removeDiagnosticReport(id: report.id)
-            }
-        )
+        return RowPresentation(id: report.id, title: localized("garage_obd_report"),
+                               detail: details.joined(separator: " · "), notes: notes.isEmpty ? nil : notes,
+                               deleteTitle: localized("garage_delete"))
     }
 
-    private func makePartRow(_ record: PTGaragePartRecord) -> UIView {
+    private func partPresentation(_ record: PTGaragePartRecord) -> RowPresentation {
         var details = [formattedDate(record.installedAt)]
         if !record.partNumber.isEmpty { details.insert(record.partNumber, at: 0) }
         if let mileage = record.mileageKm { details.append("\(localized("garage_mileage")): \(formattedMileage(mileage))") }
-        return makeRecordRow(
-            title: record.name,
-            detail: details.joined(separator: " · "),
-            notes: record.notes.isEmpty ? nil : record.notes,
-            deleteHandler: { [weak self] in
-                self?.store.removePart(id: record.id)
-            }
-        )
+        return RowPresentation(id: record.id, title: record.name, detail: details.joined(separator: " · "),
+                               notes: record.notes.isEmpty ? nil : record.notes,
+                               deleteTitle: localized("garage_delete"))
     }
 
     private func makeRecordRow(
