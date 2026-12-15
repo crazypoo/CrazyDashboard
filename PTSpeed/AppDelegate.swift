@@ -27,6 +27,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     private var ordinaryNotificationTask: Task<Void, Never>?
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let metrics = PTOrdinaryPerformanceMetrics.shared
+        let token = metrics.begin(.startup)
+        defer { metrics.end(token) }
         configureLaunchDiagnostics()
         restoreApplicationLanguage()
         configureMapSDK()
