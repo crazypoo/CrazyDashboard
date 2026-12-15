@@ -20,6 +20,9 @@ private final class PTTripHistoryRowBox: NSObject {
 }
 
 class PTDataCollectedViewController: PTMotoBaseViewController {
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
+
 
     lazy var appLogo:UIImageView = {
         let view = UIImageView()
@@ -317,6 +320,18 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         return true
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let measured = PTNavigationBarManager.shared.measuredNavigationTopInset(
+                  in: view, navigationController: navigationController
+              ) else { return }
+        let inset = measured
+        guard lastNavigationTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = inset
+        navigationTopConstraint?.update(inset: inset)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
 
@@ -341,7 +356,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         view.addSubviews([detailCollection])
         detailCollection.snp.makeConstraints { make in
             make.left.right.bottom.equalToSuperview()
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
+            navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
         }
         listSet()
     }

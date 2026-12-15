@@ -11,6 +11,9 @@ import PToolsConnectivity
 
 @MainActor
 final class PTFeedbackCenterViewController: PTMotoBaseViewController {
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
+
     private var refreshTask: Task<Void, Never>?
     private var connectivityTask: Task<Void, Never>?
     private var refreshGeneration: UInt64 = 0
@@ -78,6 +81,18 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         return view
     }()
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let measured = PTNavigationBarManager.shared.measuredNavigationTopInset(
+                  in: view, navigationController: navigationController
+              ) else { return }
+        let inset = measured + 24
+        guard lastNavigationTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = inset
+        navigationTopConstraint?.update(inset: inset)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         pt_Title = PTFeedbackPresentation.text("feedback_center_title", fallback: "用户反馈")
@@ -88,7 +103,7 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
             .forEach(stack.addArrangedSubview)
         view.addSubviews([explanationLabel, stack, queueLabel, networkLabel])
         explanationLabel.snp.makeConstraints { make in
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total + 24)
+            navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total + 24).constraint
             make.left.right.equalToSuperview().inset(24)
         }
         stack.snp.makeConstraints { make in

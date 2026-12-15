@@ -33,6 +33,9 @@ struct PTDashboardConfigurationExpectation {
 }
 
 class PTMotoSettingViewController: PTMotoBaseViewController {
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
+
 
     // EN: Keep only the latest configuration request while waiting for a Data3 echo.
     // ES: Conserva solo la última solicitud mientras esperamos el eco Data3.
@@ -345,6 +348,18 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         super.viewDidAppear(animated)
     }
     
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let measured = PTNavigationBarManager.shared.measuredNavigationTopInset(
+                  in: view, navigationController: navigationController
+              ) else { return }
+        let inset = measured
+        guard lastNavigationTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = inset
+        navigationTopConstraint?.update(inset: inset)
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
@@ -395,7 +410,7 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         settingsScrollView.contentInsetAdjustmentBehavior = .never
         view.addSubview(settingsScrollView)
         settingsScrollView.snp.makeConstraints { make in
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
+            navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
             make.left.right.equalToSuperview()
             make.bottom.equalToSuperview().inset(CGFloat.kTabbarHeight_Total)
         }
