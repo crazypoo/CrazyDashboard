@@ -18,6 +18,7 @@ nonisolated public struct PTFeedbackConfiguration: Sendable, Equatable {
     // Preserve the historical default for an unset preference.
     public static func isSubmissionEnabled(defaults: UserDefaults = .standard) -> Bool {
         PTLocalAppFlags.feedbackSubmission.isEnabled(in: defaults)
+            && !PTLocalAppFlags.feedbackPendingPurge.isEnabled(in: defaults)
     }
 
     public let cloudKit: PTCloudKitConfiguration
