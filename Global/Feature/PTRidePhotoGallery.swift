@@ -73,6 +73,8 @@ public final class PTRidePhotoAttachmentStore {
     private let fileManager: FileManager
     private let storageDirectory: URL
     public private(set) var attachments: [PTRidePhotoAttachment]
+    private var metadataReadable = true
+    private var stagingRecoveryTask: Task<Void, Never>?
 
     public init(
         userDefaults: UserDefaults = .standard,
@@ -87,7 +89,13 @@ public final class PTRidePhotoAttachmentStore {
         self.attachments = []
         load()
         try? fileManager.createDirectory(at: self.storageDirectory, withIntermediateDirectories: true)
+        let directory = self.storageDirectory
+        stagingRecoveryTask = Task.detached(priority: .utility) {
+            Self.recoverExpiredStagingFiles(in: directory)
+        }
     }
+
+    @MainActor deinit { stagingRecoveryTask?.cancel() }
 
     public func attachments(for tripID: String) -> [PTRidePhotoAttachment] {
         attachments
@@ -101,6 +109,7 @@ public final class PTRidePhotoAttachmentStore {
         fileName: String,
         tripID: String
     ) throws -> PTRidePhotoAttachment {
+        guard metadataReadable else { throw PTRidePhotoError.storageUnavailable }
         guard !data.isEmpty else { throw PTRidePhotoError.emptyFile }
         guard data.count <= Self.maximumFileSize else {
             throw PTRidePhotoError.fileTooLarge(maximumBytes: Self.maximumFileSize)
@@ -136,6 +145,7 @@ public final class PTRidePhotoAttachmentStore {
     @discardableResult
     public func addSelectedJPEG(data: Data, fileName: String, tripID: String) async throws -> PTRidePhotoAttachment {
         try Task.checkCancellation()
+        guard metadataReadable else { throw PTRidePhotoError.storageUnavailable }
         guard !data.isEmpty else { throw PTRidePhotoError.emptyFile }
         guard data.count <= Self.maximumFileSize else {
             throw PTRidePhotoError.fileTooLarge(maximumBytes: Self.maximumFileSize)
@@ -146,21 +156,23 @@ public final class PTRidePhotoAttachmentStore {
         let localFileName = "\(id.uuidString)-\(cleanedName)"
         let directory = storageDirectory
         let url = directory.appendingPathComponent(localFileName)
+        let staging = directory.appendingPathComponent(".pending-\(id.uuidString).ridephoto")
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: url, options: .atomic)
+            try data.write(to: staging, options: .atomic)
         }
         do {
             try await withTaskCancellationHandler {
                 try await worker.value
             } onCancel: { worker.cancel() }
             try Task.checkCancellation()
+            // No suspension between final rename and publishing the metadata.
+            try fileManager.moveItem(at: staging, to: url)
         } catch {
-            // Wait for the worker before removing its uniquely named output.
-            // A cancellation never publishes attachment metadata.
+            // Wait for the worker before removing its uniquely named staging output.
             _ = try? await worker.value
-            try? fileManager.removeItem(at: url)
+            try? fileManager.removeItem(at: staging)
             throw error
         }
         let attachment = PTRidePhotoAttachment(id: id, tripID: tripID, fileName: cleanedName,
@@ -178,6 +190,7 @@ public final class PTRidePhotoAttachmentStore {
     }
 
     public func delete(_ attachment: PTRidePhotoAttachment) throws {
+        guard metadataReadable else { throw PTRidePhotoError.storageUnavailable }
         guard let index = attachments.firstIndex(where: { $0.id == attachment.id && $0.tripID == attachment.tripID }),
               let url = safeFileURL(for: attachments[index].localFileName) else {
             throw PTRidePhotoError.photoNotFound
@@ -201,18 +214,20 @@ private extension PTRidePhotoAttachmentStore {
     }
 
     func load() {
-        guard let data = userDefaults.data(forKey: Self.metadataKey),
+        guard let stored = userDefaults.object(forKey: Self.metadataKey) else { return }
+        guard let data = stored as? Data,
               let values = try? JSONDecoder().decode([PTRidePhotoAttachment].self, from: data) else {
+            // Do not overwrite unreadable legacy metadata with an empty list.
+            metadataReadable = false
             return
         }
-        attachments = values.filter {
-            guard let url = safeFileURL(for: $0.localFileName) else { return false }
-            return fileManager.fileExists(atPath: url.path)
-        }
+        // Preserve records even if their file is temporarily inaccessible.
+        // fileURL(for:) checks availability at the point of use.
+        attachments = values
     }
 
     func persist() {
-        guard let data = try? JSONEncoder().encode(attachments) else { return }
+        guard metadataReadable, let data = try? JSONEncoder().encode(attachments) else { return }
         userDefaults.set(data, forKey: Self.metadataKey)
     }
 
@@ -220,13 +235,41 @@ private extension PTRidePhotoAttachmentStore {
         guard attachments.count > Self.maximumRecordCount else { return }
         let sorted = attachments.sorted { $0.createdAt < $1.createdAt }
         let removeCount = attachments.count - Self.maximumRecordCount
+        var removed: Set<UUID> = []
         for attachment in sorted.prefix(removeCount) {
-            if let url = safeFileURL(for: attachment.localFileName) {
-                try? fileManager.removeItem(at: url)
+            guard let url = safeFileURL(for: attachment.localFileName) else { continue }
+            do {
+                try fileManager.removeItem(at: url)
+                removed.insert(attachment.id)
+            } catch {
+                // Retain metadata if deletion fails or the file is inaccessible.
+                // Never silently lose the only reference to a saved photo.
+                continue
             }
         }
-        let ids = Set(sorted.prefix(removeCount).map(\.id))
-        attachments.removeAll { ids.contains($0.id) }
+        attachments.removeAll { removed.contains($0.id) }
+    }
+
+    // Only delete our own uncommitted staging files, never final photos or
+    // unknown files. A grace period avoids interfering with another owner.
+    nonisolated static func recoverExpiredStagingFiles(in directory: URL) {
+        let manager = FileManager.default
+        let root = directory.resolvingSymlinksInPath().standardizedFileURL
+        let keys: [URLResourceKey] = [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]
+        guard let entries = manager.enumerator(at: root, includingPropertiesForKeys: keys,
+                                               options: [.skipsSubdirectoryDescendants, .skipsPackageDescendants]) else { return }
+        let cutoff = Date().addingTimeInterval(-24 * 60 * 60)
+        for case let url as URL in entries {
+            guard !Task.isCancelled else { return }
+            let name = url.lastPathComponent
+            guard name.hasPrefix(".pending-"), name.hasSuffix(".ridephoto"),
+                  UUID(uuidString: String(name.dropFirst(9).dropLast(10))) != nil,
+                  url.deletingLastPathComponent().standardizedFileURL.path == root.path,
+                  let values = try? url.resourceValues(forKeys: Set(keys)),
+                  values.isRegularFile == true, values.isSymbolicLink == false,
+                  let modified = values.contentModificationDate, modified < cutoff else { continue }
+            try? manager.removeItem(at: url)
+        }
     }
 
     func ensureStorageDirectory() throws {
