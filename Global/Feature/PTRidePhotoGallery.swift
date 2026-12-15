@@ -321,6 +321,79 @@ nonisolated enum PTLocalAttachmentStaging {
     }
 }
 
+// Shared ordinary-media decode admission. Never release a physical slot
+// until ImageIO returns, even when its UI owner has already cancelled.
+// No vehicle producer, provider callback-scoped URL or original recording
+// work enters this queue.
+@MainActor
+final class PTOrdinaryBitmapExecutor {
+    static let shared = PTOrdinaryBitmapExecutor()
+
+    private struct Job {
+        let id: UUID
+        let decode: @Sendable () -> CGImage?
+    }
+
+    private let maximumActive = 2
+    private let maximumPending = 64
+    private var pending: [Job] = []
+    private var waiters: [UUID: CheckedContinuation<CGImage?, Never>] = [:]
+    private var active: [UUID: Task<Void, Never>] = [:]
+
+    private init() {}
+
+    func bitmap(at url: URL, targetSize: CGSize) async -> CGImage? {
+        await decode {
+            PTImageDownsampler.decode(url: url, targetSize: targetSize, scale: 1)?.cgImage
+        }
+    }
+
+    func decode(_ operation: @escaping @Sendable () -> CGImage?) async -> CGImage? {
+        guard !Task.isCancelled else { return nil }
+        let id = UUID()
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<CGImage?, Never>) in
+                guard !Task.isCancelled, pending.count < maximumPending else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                waiters[id] = continuation
+                pending.append(Job(id: id, decode: operation))
+                drain()
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancel(id) }
+        }
+        return Task.isCancelled ? nil : result
+    }
+
+    private func drain() {
+        while active.count < maximumActive, !pending.isEmpty {
+            let job = pending.removeFirst()
+            guard waiters[job.id] != nil else { continue }
+            let id = job.id
+            let decode = job.decode
+            active[id] = Task.detached(priority: .utility) { [weak self] in
+                let result = Task.isCancelled ? nil : decode()
+                await self?.finish(id, bitmap: Task.isCancelled ? nil : result)
+            }
+        }
+    }
+
+    private func cancel(_ id: UUID) {
+        pending.removeAll { $0.id == id }
+        active[id]?.cancel()
+        waiters.removeValue(forKey: id)?.resume(returning: nil)
+        drain()
+    }
+
+    private func finish(_ id: UUID, bitmap: CGImage?) {
+        active.removeValue(forKey: id)
+        waiters.removeValue(forKey: id)?.resume(returning: bitmap)
+        drain()
+    }
+}
+
 // EN: Downsample selected images before writing them to avoid preserving multi-megapixel originals.
 // ES: Reduce las imágenes seleccionadas antes de guardarlas para no conservar originales enormes.
 // 中文：写入前先缩小照片，避免保存过大的多像素原图。
@@ -608,13 +681,9 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
             defer {
                 if self?.thumbnailTasks[key]?.0 == token { self?.thumbnailTasks.removeValue(forKey: key) }
             }
-            let worker = Task.detached(priority: .utility) {
-                guard !Task.isCancelled else { return nil as CGImage? }
-                return PTImageDownsampler.decode(url: url, targetSize: CGSize(width: 112, height: 112), scale: 1)?.cgImage
-            }
-            let bitmap = await withTaskCancellationHandler {
-                await worker.value
-            } onCancel: { worker.cancel() }
+            let bitmap = await PTOrdinaryBitmapExecutor.shared.bitmap(
+                at: url, targetSize: CGSize(width: 112, height: 112)
+            )
             guard !Task.isCancelled, let self, self.pageVisible,
                   self.thumbnailTasks[key]?.0 == token, let cell,
                   cell.accessibilityIdentifier == attachment.id.uuidString,
@@ -827,11 +896,9 @@ private final class PTRidePhotoPreviewViewController: PTMotoBaseViewController {
         imageTask?.cancel()
         let url = fileURL
         imageTask = Task { @MainActor [weak self] in
-            let worker = Task.detached(priority: .utility) {
-                guard !Task.isCancelled else { return nil as CGImage? }
-                return PTImageDownsampler.decode(url: url, targetSize: CGSize(width: 2048, height: 2048), scale: 1)?.cgImage
-            }
-            let bitmap = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            let bitmap = await PTOrdinaryBitmapExecutor.shared.bitmap(
+                at: url, targetSize: CGSize(width: 2048, height: 2048)
+            )
             guard !Task.isCancelled, let self, let bitmap else { return }
             self.imageView.image = UIImage(cgImage: bitmap)
         }
