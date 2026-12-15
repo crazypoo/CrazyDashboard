@@ -26,14 +26,25 @@ final class ViewController: UIViewController {
         return view
     }()
         
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        dashBoard.setOwnerPresentationVisible(true)
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        dashBoard.setOwnerPresentationVisible(true)
         prepareForCarPlayDisplay()
         
         NotificationCenter.default.post(name: PTCarVCShowedNotification, object: nil)
         
     }
     
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        dashBoard.setOwnerPresentationVisible(false)
+    }
+
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
     }

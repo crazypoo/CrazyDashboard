@@ -105,6 +105,7 @@ public class PTNowPlayingView: UIView {
     private var lyricsGeneration: UInt64 = 0
     private var loadedLyricsOnlinePreference: Bool?
     private var isObservingPlayback = false
+    private var ordinaryPresentationActive = false
     // EN: Artwork is refreshed only when the represented track changes.
     // ES: La portada solo se actualiza cuando cambia la pista representada.
     // 中文：只有当前展示的歌曲发生变化时才重新加载封面。
@@ -365,6 +366,20 @@ public class PTNowPlayingView: UIView {
         }
     }
 
+    func setOrdinaryPresentationActive(_ active: Bool) {
+        guard ordinaryPresentationActive != active else { return }
+        ordinaryPresentationActive = active
+        if active, window != nil {
+            updateNowPlayingInfo()
+            playbackStateDidChange()
+        } else {
+            stopTimer()
+            invalidateLyricsRequest()
+        }
+        // Keep playback observers for decorative theme artwork; do not stop
+        // MusicKit playback or shared theme extraction on visibility changes.
+    }
+
     private func activatePlaybackObservers() {
         guard !isObservingPlayback else { return }
         isObservingPlayback = true
@@ -483,7 +498,8 @@ public class PTNowPlayingView: UIView {
             fetchArtwork(for: item, trackIdentifier: snapshot.id)
         }
         updateProgress()
-        if trackChanged || lyricsState == .idle || loadedLyricsOnlinePreference != PTLyricsSettings.onlineLookupEnabled {
+        if ordinaryPresentationActive,
+           trackChanged || lyricsState == .idle || loadedLyricsOnlinePreference != PTLyricsSettings.onlineLookupEnabled {
             loadLyrics(for: snapshot)
         }
     }
@@ -543,7 +559,7 @@ public class PTNowPlayingView: UIView {
     }
 
     private func loadLyrics(for snapshot: PTNowPlayingTrackSnapshot) {
-        guard window != nil, currentTrackSnapshot == snapshot else { return }
+        guard ordinaryPresentationActive, window != nil, currentTrackSnapshot == snapshot else { return }
         invalidateLyricsRequest()
         let generation = lyricsGeneration
         currentLyricsDocument = nil
@@ -720,8 +736,7 @@ public class PTNowPlayingView: UIView {
     // MARK: - 进度条与时间计算核心逻辑
         
     private func startTimer() {
-        guard window != nil else { return }
-        stopTimer() // 防止重复创建
+        guard ordinaryPresentationActive, window != nil, progressTimer == nil else { return }
         // 每 0.5 秒刷新一次进度条，保证流畅度
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.updateProgress()
@@ -736,11 +751,11 @@ public class PTNowPlayingView: UIView {
     }
     
     @objc private func updateProgress() {
-        guard let item = musicPlayer.nowPlayingItem else { return }
-                
+        guard ordinaryPresentationActive, let item = musicPlayer.nowPlayingItem else { return }
+
         let duration = item.playbackDuration
         let currentPlaybackTime = musicPlayer.currentPlaybackTime
-        guard duration > 0 else { return }
+        guard duration.isFinite, duration > 0, currentPlaybackTime.isFinite else { return }
         
         let progress = CGFloat(currentPlaybackTime / duration)
         let remainingTime = duration - currentPlaybackTime
@@ -754,7 +769,8 @@ public class PTNowPlayingView: UIView {
     // MARK: - 辅助方法：将秒数格式化为 分:秒
     private func formatTime(_ timeInSeconds: TimeInterval) -> String {
         // 防止出现负数或非数字的异常情况
-        guard !timeInSeconds.isNaN && timeInSeconds >= 0 else { return "00:00" }
+        guard timeInSeconds.isFinite, timeInSeconds >= 0,
+              timeInSeconds < Double(Int.max) else { return "00:00" }
         
         let totalSeconds = Int(timeInSeconds)
         let minutes = totalSeconds / 60
