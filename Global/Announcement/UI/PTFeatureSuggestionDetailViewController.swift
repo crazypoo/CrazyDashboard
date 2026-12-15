@@ -112,7 +112,10 @@ final class PTFeatureSuggestionDetailViewController: PTMotoBaseViewController {
         NotificationCenter.default.removeObserver(self)
     }
 
-    @objc private func retryRead() { loadVoteState() }
+    @objc private func retryRead() {
+        voteError = false
+        loadVoteState()
+    }
 
     @objc private func cacheChanged() {
         guard visible, voteTask == nil else { return }
@@ -190,7 +193,7 @@ final class PTFeatureSuggestionDetailViewController: PTMotoBaseViewController {
             self.voteTask = nil
             self.voted = confirmed
             self.readError = confirmed == nil
-            self.voteError = failed && confirmed != desired
+            self.voteError = confirmed != desired || (failed && confirmed == nil)
             if let latest = cached.first(where: { $0.suggestionID == id }) { self.suggestion = latest }
             guard self.visible else { return }
             self.refreshView()
