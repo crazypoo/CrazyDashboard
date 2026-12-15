@@ -19,6 +19,30 @@ public enum PTWeatherIntensity {
 class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基类
     
     private var emitterLayer: CAEmitterLayer?
+    private enum EmissionEdge { case top, right }
+    private var emissionEdge: EmissionEdge = .top
+    private var lastEmitterBounds: CGRect?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateEmitterGeometry()
+    }
+
+    private func updateEmitterGeometry() {
+        guard let emitter = emitterLayer, lastEmitterBounds != bounds else { return }
+        lastEmitterBounds = bounds
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        switch emissionEdge {
+        case .top:
+            emitter.emitterPosition = CGPoint(x: bounds.midX, y: bounds.minY - 50)
+            emitter.emitterSize = CGSize(width: bounds.width + 100, height: 1)
+        case .right:
+            emitter.emitterPosition = CGPoint(x: bounds.maxX + 100, y: bounds.midY)
+            emitter.emitterSize = CGSize(width: 1, height: bounds.height)
+        }
+        CATransaction.commit()
+    }
     
     // 确保这个视图本身完全穿透触摸
     public override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -87,6 +111,7 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
     public func stopWeather() {
         emitterLayer?.removeFromSuperlayer()
         emitterLayer = nil
+        lastEmitterBounds = nil
     }
     
     /// 播放下雨动画 (支持强度调整)
@@ -131,7 +156,9 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
         
         emitter.emitterCells = [rainCell]
         layer.addSublayer(emitter)
+        self.emissionEdge = .top
         self.emitterLayer = emitter
+        updateEmitterGeometry()
     }
     
     /// 播放下雪动画 (支持强度调整)
@@ -176,7 +203,9 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
         
         emitter.emitterCells = [snowCell]
         layer.addSublayer(emitter)
+        self.emissionEdge = .top
         self.emitterLayer = emitter
+        updateEmitterGeometry()
     }
     
     /// 播放雨夹雪动画 (双重粒子发射器)
@@ -210,7 +239,9 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
         
         emitter.emitterCells = [rainCell, snowCell]
         layer.addSublayer(emitter)
+        self.emissionEdge = .top
         self.emitterLayer = emitter
+        updateEmitterGeometry()
     }
     
     fileprivate func fogBase(color:UIColor) {
@@ -248,7 +279,9 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
         emitter.emitterCells = [fogCell]
         
         layer.insertSublayer(emitter, at: 0)
+        self.emissionEdge = .right
         self.emitterLayer = emitter
+        updateEmitterGeometry()
 
     }
     
@@ -273,22 +306,22 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
     private func createRainDropImage() -> UIImage? {
         let size = CGSize(width: 4, height: 30)
         UIGraphicsBeginImageContextWithOptions(size, false, 0)
+        defer { UIGraphicsEndImageContext() }
         guard let context = UIGraphicsGetCurrentContext() else { return nil }
         context.setFillColor(UIColor.white.withAlphaComponent(0.6).cgColor)
         context.fill(CGRect(origin: .zero, size: size))
         let image = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
         return image
     }
     
     private func createSnowFlakeImage() -> UIImage? {
         let size = CGSize(width: 20, height: 20)
         UIGraphicsBeginImageContextWithOptions(size, false, 0)
+        defer { UIGraphicsEndImageContext() }
         guard let context = UIGraphicsGetCurrentContext() else { return nil }
         context.setFillColor(UIColor.white.withAlphaComponent(0.8).cgColor)
         context.fillEllipse(in: CGRect(origin: .zero, size: size))
         let image = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
         return image
     }
     
@@ -296,6 +329,7 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
     private func createFogImage(color: UIColor) -> UIImage? {
         let size = CGSize(width: 150, height: 150)
         UIGraphicsBeginImageContextWithOptions(size, false, 0)
+        defer { UIGraphicsEndImageContext() }
         guard let context = UIGraphicsGetCurrentContext() else { return nil }
         
         // 绘制多层同心圆，逐渐降低透明度，模拟云雾的高斯模糊边缘
@@ -310,7 +344,6 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
         }
         
         let image = UIGraphicsGetImageFromCurrentImageContext()
-        UIGraphicsEndImageContext()
         return image
     }
 }
