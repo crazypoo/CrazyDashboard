@@ -327,6 +327,8 @@ public class PTTripManager: NSObject {
 
     var isHistoryLoading: Bool { !historyHasLoaded }
     public private(set) var lastPersistenceError: String?
+    public private(set) var lastHistoryLocalError: String?
+    public private(set) var lastHistoryCloudError: String?
 
     // EN: The latest read-only engine timing metadata aligns OBD runtime with the active trip.
     // ES: Los metadatos de tiempo del motor de solo lectura alinean el tiempo OBD con el viaje activo.
@@ -734,6 +736,8 @@ public class PTTripManager: NSObject {
                 await MainActor.run { [weak self] in
                     guard let self, self.historyWriteRevision == revision,
                           !result.didSkipStaleWrite else { return }
+                    self.lastHistoryLocalError = nil
+                    self.lastHistoryCloudError = result.cloudErrorDescription
                     if let cloudErrorDescription = result.cloudErrorDescription {
                         self.lastPersistenceError = cloudErrorDescription
                         PTNSLogConsole("⚠️ [行程记录] 本地已保存，但 iCloud 同步失败: \(cloudErrorDescription)")
@@ -742,9 +746,31 @@ public class PTTripManager: NSObject {
                         PTNSLogConsole("💾 [行程记录] 已原子保存，当前历史总数: \(count)")
                     }
                 }
+                if result.cloudErrorDescription != nil, result.didWriteLocal, !result.didSkipStaleWrite {
+                    // A bounded retry reads the committed local revision instead of
+                    // re-encoding or overwriting the local history.
+                    do {
+                        try await Task.sleep(for: .seconds(2))
+                        let isCurrent = await MainActor.run { [weak self] in self?.historyWriteRevision == revision }
+                        guard isCurrent else { return }
+                        let retry = try await PTDataPersistenceActor.shared.retryCloudWrite(fileName: fileName, revision: revision)
+                        await MainActor.run { [weak self] in
+                            guard let self, self.historyWriteRevision == revision, !retry.didSkipStaleWrite else { return }
+                            self.lastHistoryCloudError = retry.cloudErrorDescription
+                            self.lastPersistenceError = retry.cloudErrorDescription
+                        }
+                    } catch {
+                        await MainActor.run { [weak self] in
+                            guard let self, self.historyWriteRevision == revision else { return }
+                            self.lastHistoryCloudError = error.localizedDescription
+                            self.lastPersistenceError = error.localizedDescription
+                        }
+                    }
+                }
             } catch {
                 await MainActor.run { [weak self] in
                     guard let self, self.historyWriteRevision == revision else { return }
+                    self.lastHistoryLocalError = error.localizedDescription
                     self.lastPersistenceError = error.localizedDescription
                     PTNSLogConsole("❌ [行程记录] 数据编码或本地保存失败: \(error.localizedDescription)")
                 }

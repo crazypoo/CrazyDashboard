@@ -100,6 +100,8 @@ public actor PTDataPersistenceActor {
     private let localDirectoryURL: URL
     private let cloudDirectoryOverride: URL?
     private var latestRevisionByFileName: [String: Int64] = [:]
+    private var localMutationGeneration: [String: UInt64] = [:]
+    private var committedRevisionByFileName: [String: Int64] = [:]
 
     /// EN: Production uses Documents and the configured ubiquity container; tests may inject directories.
     /// ES: En producción se usan Documents y el contenedor ubiquo configurado; las pruebas pueden inyectar directorios.
@@ -162,6 +164,8 @@ public actor PTDataPersistenceActor {
         do {
             try ensureDirectoryExists(at: localDirectoryURL)
             try replaceAtomically(data: data, at: localURL, directory: localDirectoryURL)
+            localMutationGeneration[validFileName, default: 0] &+= 1
+            committedRevisionByFileName[validFileName] = revision
             if let revision {
                 latestRevisionByFileName[validFileName] = revision
             }
@@ -180,6 +184,28 @@ public actor PTDataPersistenceActor {
             )
         }
 
+        return writeCloudCopy(data, fileName: validFileName, localURL: localURL)
+    }
+
+    // Retry the already committed local revision only. Never rewrite local data
+    // or upload an obsolete snapshot after a newer local mutation or deletion.
+    public func retryCloudWrite(fileName: String, revision: Int64) throws -> PTDataPersistenceWriteResult {
+        let name = try validatedFileName(fileName)
+        let localURL = localDirectoryURL.appendingPathComponent(name, isDirectory: false)
+        guard committedRevisionByFileName[name] == revision,
+              fileManager.fileExists(atPath: localURL.path) else {
+            return PTDataPersistenceWriteResult(fileName: name, localURL: localURL,
+                                                didWriteLocal: false, didWriteCloud: false,
+                                                didSkipStaleWrite: true)
+        }
+        try Task.checkCancellation()
+        let data: Data
+        do { data = try Data(contentsOf: localURL) }
+        catch { throw PTDataPersistenceError.localReadFailed(error.localizedDescription) }
+        return writeCloudCopy(data, fileName: name, localURL: localURL)
+    }
+
+    private func writeCloudCopy(_ data: Data, fileName validFileName: String, localURL: URL) -> PTDataPersistenceWriteResult {
         do {
             guard let cloudDirectoryURL = try cloudDirectoryURL(createIfNeeded: true) else {
                 throw PTDataPersistenceError.iCloudUnavailable
@@ -237,13 +263,25 @@ public actor PTDataPersistenceActor {
             throw PTDataPersistenceError.fileNotFound(validFileName)
         }
 
+        let generation = localMutationGeneration[validFileName, default: 0]
         try await waitUntilCloudFileIsDownloaded(at: cloudURL,
                                                  fileName: validFileName,
                                                  timeout: downloadTimeout)
+        try Task.checkCancellation()
+        // Actor reentrancy: another writer/deleter can finish while iCloud is downloading.
+        if localMutationGeneration[validFileName, default: 0] != generation {
+            guard fileManager.fileExists(atPath: localURL.path) else {
+                throw PTDataPersistenceError.fileNotFound(validFileName)
+            }
+            do { return try Data(contentsOf: localURL) }
+            catch { throw PTDataPersistenceError.localReadFailed(error.localizedDescription) }
+        }
         do {
             let data = try Data(contentsOf: cloudURL)
             try ensureDirectoryExists(at: localDirectoryURL)
             try replaceAtomically(data: data, at: localURL, directory: localDirectoryURL)
+            localMutationGeneration[validFileName, default: 0] &+= 1
+            committedRevisionByFileName.removeValue(forKey: validFileName)
             return data
         } catch let error as PTDataPersistenceError {
             throw error
@@ -325,6 +363,9 @@ public actor PTDataPersistenceActor {
             }
         }
 
+        localMutationGeneration[validFileName, default: 0] &+= 1
+        committedRevisionByFileName.removeValue(forKey: validFileName)
+        // Invalidate retry of a deleted revision without lowering the write high-water mark.
         guard deleteFromICloud else {
             return PTDataPersistenceDeleteResult(fileName: validFileName,
                                                  didDeleteLocal: didDeleteLocal,

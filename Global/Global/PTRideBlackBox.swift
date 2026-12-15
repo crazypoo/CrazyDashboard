@@ -354,6 +354,9 @@ public actor PTRideBlackBoxStore {
     private let persistence: PTDataPersistenceActor
     private var clips: [PTRideBlackBoxClip] = []
     private var didLoad = false
+    private var loadTask: Task<[PTRideBlackBoxClip], Error>?
+    private var loadID: UUID?
+    private var clearGeneration: UInt64 = 0
     private var writeRevision: Int64 = 0
 
     public init(
@@ -375,6 +378,7 @@ public actor PTRideBlackBoxStore {
     // ES: La recuperación conserva los datos dañados antes de reemplazarlos por un documento vacío válido.
     // 中文：恢复时先保留损坏文件，再用有效空文档替换，避免数据静默丢失。
     public func loadRecoveringCorruption() async throws -> PTRideBlackBoxLoadResult {
+        let generation = clearGeneration
         do {
             try await loadIfNeeded()
             return PTRideBlackBoxLoadResult(
@@ -382,17 +386,12 @@ public actor PTRideBlackBoxStore {
                 state: clips.isEmpty ? .empty : .loaded
             )
         } catch {
-            guard let data = try? await persistence.readData(
-                fileName: fileName,
-                restoreFromICloud: false
-            ) else {
-                throw error
-            }
-
-            let backupURL = try? await persistence.preserveCorruptData(
-                data,
-                fileName: fileName
-            )
+            guard error is DecodingError, generation == clearGeneration, !didLoad else { throw error }
+            let data = try await persistence.readData(fileName: fileName, restoreFromICloud: false)
+            guard generation == clearGeneration, !didLoad else { throw PTDataPersistenceError.cancelled }
+            // Do not replace data unless its backup actually succeeded.
+            let backupURL = try await persistence.preserveCorruptData(data, fileName: fileName)
+            guard generation == clearGeneration, !didLoad else { throw PTDataPersistenceError.cancelled }
             clips = []
             didLoad = true
             try await persist()
@@ -411,8 +410,11 @@ public actor PTRideBlackBoxStore {
             return clips
         }
 
+        let generation = clearGeneration
         try await loadIfNeeded()
-        var byID = Dictionary(uniqueKeysWithValues: clips.map { ($0.id, $0) })
+        guard generation == clearGeneration else { return clips }
+        var byID: [UUID: PTRideBlackBoxClip] = [:]
+        for clip in clips where byID[clip.id] == nil { byID[clip.id] = clip }
         for clip in newClips {
             byID[clip.id] = clip
         }
@@ -425,13 +427,15 @@ public actor PTRideBlackBoxStore {
     }
 
     public func deleteAll() async throws {
+        clearGeneration &+= 1
+        loadTask?.cancel()
+        loadTask = nil
+        loadID = nil
         clips.removeAll()
         didLoad = true
-        writeRevision &+= 1
-        _ = try await persistence.delete(
-            fileName: fileName,
-            deleteFromICloud: false
-        )
+        // A valid empty document advances the same write revision as append.
+        // An older queued append cannot recreate deleted clips after the clear.
+        try await persist()
     }
 
     // EN: The journal is a bounded local checkpoint for an active ride, not a second ride database.
@@ -486,49 +490,71 @@ public actor PTRideBlackBoxStore {
 
     @discardableResult
     public func deleteClips(forRideStartTime startTime: Date) async throws -> Int {
+        let generation = clearGeneration
         try await loadIfNeeded()
+        guard generation == clearGeneration else { return 0 }
         let originalCount = clips.count
         clips.removeAll { $0.event.rideStartTime == startTime }
-        guard clips.count != originalCount else { return 0 }
+        let removed = originalCount - clips.count
+        guard removed > 0 else { return 0 }
         try await persist()
-        return originalCount - clips.count
+        return removed
     }
 
     private func loadIfNeeded() async throws {
         guard !didLoad else { return }
-        didLoad = true
-
+        let task: Task<[PTRideBlackBoxClip], Error>
+        let id: UUID
+        let generation = clearGeneration
+        if let current = loadTask, let currentID = loadID {
+            task = current
+            id = currentID
+        } else {
+            id = UUID()
+            let persistence = self.persistence
+            let fileName = self.fileName
+            let capacity = maximumClipCount
+            task = Task.detached(priority: .utility) {
+                do {
+                    let data = try await persistence.readData(fileName: fileName, restoreFromICloud: false)
+                    try Task.checkCancellation()
+                    let decoder = JSONDecoder()
+                    decoder.nonConformingFloatDecodingStrategy = .convertFromString(
+                        positiveInfinity: "INF", negativeInfinity: "-INF", nan: "NaN"
+                    )
+                    let decoded: [PTRideBlackBoxClip]
+                    if let document = try? decoder.decode(PTRideBlackBoxDocument.self, from: data) {
+                        decoded = document.clips
+                    } else {
+                        decoded = try decoder.decode([PTRideBlackBoxClip].self, from: data)
+                    }
+                    let cutoff = Date().addingTimeInterval(-Self.retention)
+                    var seen = Set<UUID>()
+                    return Array(decoded.filter { $0.createdAt >= cutoff }
+                        .sorted { $0.createdAt > $1.createdAt }
+                        .filter { seen.insert($0.id).inserted }
+                        .prefix(capacity))
+                } catch let error as PTDataPersistenceError {
+                    if case .fileNotFound = error { return [] }
+                    throw error
+                }
+            }
+            loadID = id
+            loadTask = task
+        }
         do {
-            let data = try await persistence.readData(
-                fileName: fileName,
-                restoreFromICloud: false
-            )
-            let decoder = JSONDecoder()
-            decoder.nonConformingFloatDecodingStrategy = .convertFromString(
-                positiveInfinity: "INF",
-                negativeInfinity: "-INF",
-                nan: "NaN"
-            )
-            if let document = try? decoder.decode(PTRideBlackBoxDocument.self, from: data) {
-                clips = document.clips
-            } else {
-                clips = try decoder.decode([PTRideBlackBoxClip].self, from: data)
-            }
-            let cutoff = Date().addingTimeInterval(-Self.retention)
-            clips = clips
-                .filter { $0.createdAt >= cutoff }
-                .sorted { $0.createdAt > $1.createdAt }
-                .prefix(maximumClipCount)
-                .map { $0 }
-        } catch let error as PTDataPersistenceError {
-            if case .fileNotFound = error {
-                clips = []
-                return
-            }
-            didLoad = false
-            throw error
+            let loaded = try await task.value
+            guard generation == clearGeneration, !didLoad, loadID == id else { return }
+            clips = loaded
+            didLoad = true
+            loadID = nil
+            loadTask = nil
         } catch {
-            didLoad = false
+            guard generation == clearGeneration else { return }
+            if loadID == id {
+                loadID = nil
+                loadTask = nil
+            }
             throw error
         }
     }

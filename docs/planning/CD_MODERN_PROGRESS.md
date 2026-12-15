@@ -209,3 +209,8 @@ Code checkpoint: `72066e79cddec38d2967c17fe18e160feaf50058`. Continuation commit
 
 - 069/105: fixed quadratic RPM trace conversion in Ride DNA sample alignment; list cells request a compact pace/impact projection from a single background actor with a 128-entry revision-scoped LRU, weak ownership, cancellation and binding identity. Full analysis and original trace values remain unchanged. Added equivalence and cache-limit/revision XCTest. Health/road repository caching still open.
 - 062: vehicle-indexed history query and optional date interval filter added alongside stable ID index; consumers need further audit. No persistent schema changes.
+
+## Continuation batch F
+
+- 064/070: shared persistence now distinguishes committed local revision from cloud result; retry uploads only the current local revision, no local rewrite or stale retry after an unversioned write/delete. History exposes separate local/cloud errors and a single bounded retry. Cloud restore checks intervening local mutation after download suspension; it cannot replace a newer local file or resurrect a concurrently deleted file. Added deterministic cloud-failure/retry/stale/delete fixture. Full cross-device conflict and startup durability remain open.
+- 020/068: blackbox offline clip store now shares one cold-load task, checks clear generation, normalizes duplicate IDs, persists a valid empty revision on clear, requires successful backup before corruption replacement and snapshots delete count before awaiting I/O. Active journal, original event windows and raw sampling unchanged. Late report-finalization vs clear and process-death cases still need testing.

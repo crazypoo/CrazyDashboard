@@ -1728,6 +1728,33 @@ final class PTCoreTests: XCTestCase {
         XCTAssertEqual(restored, newest)
     }
 
+    func testCloudRetryUsesOnlyCurrentCommittedRevision() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PTCloudRetry-\(UUID().uuidString)", isDirectory: true)
+        let local = root.appendingPathComponent("local", isDirectory: true)
+        let cloud = root.appendingPathComponent("cloud", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data("not a directory".utf8).write(to: cloud)
+        let store = PTDataPersistenceActor(localDirectoryURL: local, cloudDirectoryURL: cloud)
+        let data = Data("current".utf8)
+        let initial = try await store.writeData(data, fileName: "status.json", revision: 10)
+        XCTAssertTrue(initial.didWriteLocal)
+        XCTAssertNotNil(initial.cloudErrorDescription)
+        try FileManager.default.removeItem(at: cloud)
+        let stale = try await store.retryCloudWrite(fileName: "status.json", revision: 9)
+        XCTAssertTrue(stale.didSkipStaleWrite)
+        let retry = try await store.retryCloudWrite(fileName: "status.json", revision: 10)
+        XCTAssertTrue(retry.didWriteCloud)
+        XCTAssertEqual(try Data(contentsOf: cloud.appendingPathComponent("status.json")), data)
+        _ = try await store.writeData(Data("unversioned".utf8), fileName: "status.json", syncToICloud: false)
+        let superseded = try await store.retryCloudWrite(fileName: "status.json", revision: 10)
+        XCTAssertTrue(superseded.didSkipStaleWrite)
+        _ = try await store.delete(fileName: "status.json")
+        let deleted = try await store.retryCloudWrite(fileName: "status.json", revision: 10)
+        XCTAssertTrue(deleted.didSkipStaleWrite)
+    }
+
     func testPersistenceActorRejectsUnsafeFileNames() async {
         let store = PTDataPersistenceActor(
             localDirectoryURL: FileManager.default.temporaryDirectory
