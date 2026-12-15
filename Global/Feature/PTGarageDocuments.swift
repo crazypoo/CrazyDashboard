@@ -286,7 +286,10 @@ private extension PTGarageAttachmentStore {
             attachments.append(entry)
             didRecover = true
         }
-        if didRecover { persist() }
+        if didRecover {
+            persist()
+            NotificationCenter.default.post(name: PTLocalAttachmentStaging.didRecover, object: self)
+        }
     }
 
     func ensureStorageDirectory() throws {
@@ -389,6 +392,13 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
             make.left.right.bottom.equalToSuperview()
             navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(attachmentsRecovered(_:)),
+            name: PTLocalAttachmentStaging.didRecover, object: nil)
+        refreshRows()
+    }
+
+    @objc private func attachmentsRecovered(_ notification: Notification) {
+        guard notification.object as AnyObject? === store, acceptingPickerResults else { return }
         refreshRows()
     }
 
