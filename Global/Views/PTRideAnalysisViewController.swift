@@ -24,6 +24,10 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
     private var dnaMarkerTimestamps: [Int: Date] = [:]
     private var ghostReports: [PTTripReport] = []
     private weak var routeImageView: UIImageView?
+    private var routeThumbnailTask: Task<Void, Never>?
+    private var routeThumbnailGeneration: UInt64 = 0
+    private var routeThumbnailLoaded = false
+    private var pageVisible = false
 
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
@@ -46,6 +50,21 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
         configureScrollView()
         showLoadingState()
         startAnalysis()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        pageVisible = true
+        if snapshot != nil { loadRouteThumbnail() }
+        else if analysisTask == nil { startAnalysis() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        pageVisible = false
+        routeThumbnailGeneration &+= 1
+        routeThumbnailTask?.cancel()
+        routeThumbnailTask = nil
     }
 
     // EN: Cancel pending analysis/export work only when this screen is actually removed from navigation.
@@ -102,14 +121,16 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
     private func startAnalysis() {
         let report = self.report
         let comparisonPool = self.comparisonPool
-        analysisTask = Task { [weak self] in
-            let result = await Task.detached(priority: .userInitiated) {
-                (
-                    PTRideAnalysisBuilder.make(report: report, comparisonPool: comparisonPool),
-                    PTRideDNABuilder.make(report: report, comparisonPool: comparisonPool)
-                )
-            }.value
-            guard !Task.isCancelled else { return }
+        analysisTask = Task { @MainActor [weak self] in
+            let worker = Task.detached(priority: .userInitiated) { () -> (PTRideAnalysisSnapshot, PTRideDNA)? in
+                guard !Task.isCancelled else { return nil }
+                let analysis = PTRideAnalysisBuilder.make(report: report, comparisonPool: comparisonPool)
+                guard !Task.isCancelled else { return nil }
+                let dna = PTRideDNABuilder.make(report: report, comparisonPool: comparisonPool)
+                return Task.isCancelled ? nil : (analysis, dna)
+            }
+            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+            guard !Task.isCancelled, let result else { return }
             self?.render(result.0, dna: result.1)
         }
     }
@@ -353,6 +374,7 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
         imageView.image = UIImage(systemName: "map")?.withTintColor(.lightGray, renderingMode: .alwaysOriginal)
         imageView.heightAnchor.constraint(equalToConstant: 150).isActive = true
         routeImageView = imageView
+        routeThumbnailLoaded = false
 
         let summary = makeBodyLabel(
             "\(distanceText(snapshot.distanceKm)) · \(durationText(snapshot.durationSeconds)) · \(speedText(snapshot.averageSpeedKmh))"
@@ -700,14 +722,31 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
     }
 
     private func loadRouteThumbnail() {
-        guard let gpxFileName = report.gpxFileName else { return }
+        guard pageVisible, !routeThumbnailLoaded, routeThumbnailTask == nil,
+              let gpxFileName = report.gpxFileName, let imageView = routeImageView else { return }
         let imageName = gpxFileName.replacingOccurrences(of: ".gpx", with: ".jpg")
-        PTiCloudFileManager.shared.fetchCloudFileIfNeeded(fileName: imageName) { [weak self] localURL in
-            guard let localURL else { return }
-            DispatchQueue.main.async {
-                guard let self, let imageView = self.routeImageView else { return }
-                imageView.image = UIImage(contentsOfFile: localURL.path) ?? imageView.image
+        routeThumbnailGeneration &+= 1
+        let generation = routeThumbnailGeneration
+        routeThumbnailTask = Task { @MainActor [weak self, weak imageView] in
+            defer {
+                if self?.routeThumbnailGeneration == generation { self?.routeThumbnailTask = nil }
             }
+            guard !Task.isCancelled,
+                  let url = try? await PTDataPersistenceActor.shared.ensureLocalFileURL(
+                    fileName: imageName, downloadTimeout: 8
+                  ), !Task.isCancelled else { return }
+            let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+            let version = try? url.resourceValues(forKeys: keys)
+            guard let bitmap = await PTOrdinaryBitmapExecutor.shared.bitmap(
+                at: url, targetSize: CGSize(width: 1024, height: 1024)
+            ), !Task.isCancelled, let self, self.pageVisible,
+                  self.routeThumbnailGeneration == generation, let imageView,
+                  self.routeImageView === imageView else { return }
+            let current = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: keys)
+            guard current?.fileSize == version?.fileSize,
+                  current?.contentModificationDate == version?.contentModificationDate else { return }
+            imageView.image = UIImage(cgImage: bitmap)
+            self.routeThumbnailLoaded = true
         }
     }
 
