@@ -380,6 +380,24 @@ Start checkpoint `24f6271a7349ebb37f4e98b5650afe0642122794`. Re-read uploaded CD
 - Exact GitHub compare from start checkpoint to code checkpoint lists only the three named non-frozen UI/media paths, four commits, no intervening commits; no changes to BLE/OBD, protected cross-directory transport, Xcode project, lockfiles, compatibility, entitlements or Info.plist in this batch. Prior full-tree freeze evidence is historical; this batch uses the scoped compare rather than repeating full recursive tree enumeration.
 - No Xcode build, XCTest, Actions invocation, device or performance run. No measured gains or runtime acceptance claimed. No PTools repository edits.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch AC — code business logic only
+
+Start checkpoint `3c8e70098797593688fea22db088d6f18d781f25`. Original CD-MODERN-001–120 plan remains authoritative. User owns all build/device/performance acceptance; no signing or distribution operations.
+
+- 078/080/057: found the personal-library search field invoked catalog search while visiblePayload rejected catalog keys. Added native MusicLibrarySearchRequest for song/album/artist/playlist through the existing library service protocol, with a default unavailable implementation for injected legacy providers; personal library uses a separate key including keyword, existing authorization/preflight/debounce/generation, bounded keyword cache and no unsupported offset-based search paging. Search results are limited to the current request limit, not a new full-result paging contract. Personal library and collection detail use stable item ID + duplicate occurrence (library also keys source), coherent displayed payload and diffable snapshots, cancel page-owned load/playback presentation tasks on disappearance, gate error presentation and permission completion. Existing native music state and indexed lyrics from prior batches retained; PToolsContentState is not linked. No new lyrics source or playback transport.
+- 054/103/104/105: artwork single-flight now owns cancellable per-consumer continuations, four active worker slots, 64 pending unique requests and 64 waiters per key. Active work retains its slot until actual completion even after cancellation; memory warning evicts cache and cancels waiters. Utility worker uses pinned PTools downsampling and returns an immutable CGImage, UIKit wrapper/cache remains MainActor. Encoded payload over 16 MiB rejected after load; this is not a streaming transfer limit. Synchronous custom-scheme reads cannot be physically interrupted. Requests above admission cap return nil and use existing placeholders.
+- 091/103: existing feedback Manager/Queue/StatusStore/Repository layering and privacy/encryption/upload unchanged. Local draft store arbitrates by newest opened composer; stale owner cannot save or start submission, in-flight draft ID not restored into a second owner, success clears only the matching submitted UUID, failed submission retains locally saved draft. Compose waits for ownership, serializes prior saves before reservation, latches successful submit, and uses existing owning-scene presentation. This is a single shared draft with newest-owner policy, not separate durable drafts per scene; a superseded composer must reopen and cannot persist its unsaved edits. No attachment plaintext persisted by the new path.
+- 092/104/105: prefer NSItemProvider file representation, process provider-owned temporary URL within callback and do not copy source. ImageIO orientation-aware thumbnail at 2048px, source regular-file/64 MiB gate, sRGB opaque black redraw and newly encoded JPEG without source metadata, existing quality attempts and 2 MiB output cap; object-only fallback keeps prior UIKit sanitizer. Callback is not explicitly scheduled by the app; provider physical cancellation and fallback main-thread decode remain. Three attachments maximum, existing consent/encryption/CloudKit unchanged.
+
+## Cumulative implementation accounting (2026-12-15, continuation AC)
+
+- Code checkpoint `4092b7abbf1685a121c2636c8cac2ca6dc4b5a93`. Eleven code commits, seven changed implementation files. Commits: `9c3cd088291a4e325c23f485d943360809b0688a`, `4c7379cf3ee8988f80d6cf4e8fe57acb5ea71e23`, `a8fc6712fd6593049fef396ecbe1318532d8b1df`, `d04e902ca3b9c4bd05ad30bc07f8f04abdfebb37`, `0f636bd0af912bf88919a92c045a9b0fb0d8f2b8`, `df11a9639d014fba2684976bc669ff8233acc2ad`, `80aede7e43a122c2405862c9a24a7b942e58a667`, `f292be8c56e4b574cf040a145ac8bf2b3efacfb7`, `752aebbeda0fcc5f033876bce28c40040123059e`, `15fe1304b2f3883b6ed21b5fc68bd5008d748372`, `4092b7abbf1685a121c2636c8cac2ca6dc4b5a93`.
+- Code implemented 55/120 (45.83%), partial 39, retained 7, documented 2, pending 17. Code + retained + documented = 64/120 (53.33%). 080 and 091 advanced to source implementation complete, not runtime acceptance; 078 already counted, other tasks remain partial. 56 tasks lack full code/decision/document closure including original acceptance gates.
+- Exact GitHub compare from start to code checkpoint: eleven commits and seven non-frozen Music and Feedback paths only; no BLE/OBD, protected communication, project, lockfiles, compatibility, entitlement or plist changes. No PTools repository edit. This scoped compare is not a new full recursive tree check.
+- No Xcode build, XCTest, Actions invocation, simulator/device or performance runs. No measured gains or runtime acceptance claimed.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -435,10 +453,10 @@ Start checkpoint `24f6271a7349ebb37f4e98b5650afe0642122794`. Re-read uploaded CD
 | CD-MODERN-051 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-052 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-053 | CODE IMPLEMENTED — SceneKit groups compare value/source/freshness/synthetic and retain wheel time integration; verification delegated |
-| CD-MODERN-054 | PARTIAL — versioned route thumbnails, cancellable waiter ownership, music artwork single-flight per URL/size with PTools downsampling, decoded bitmap cost and invalidation; remaining media/asset audit and pressure validation delegated |
+| CD-MODERN-054 | PARTIAL — music artwork has four active slots, 64 pending keys, 64 waiters/key, cancellation, cache eviction and PTools downsampling on utility workers; route thumbnails retain prior bounded versioned cache; other media/asset audit remains |
 | CD-MODERN-055 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-056 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-057 | PARTIAL — previous stable trip/feedback/music search lists and garage documents; health summary reuses stable metric cards and chart redraw is value/geometry gated; broader lists remain |
+| CD-MODERN-057 | PARTIAL — music library and collection detail now stable-ID diffable alongside earlier search, trip, feedback and garage documents; health cards reused; other list surfaces remain |
 | CD-MODERN-058 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-059 | PARTIAL — page-owned cancellable bounded document import, off-main local file write, direct temporary PDF scan rendering and cleanup; PToolsDocuments candidate/other media and physical interruption recovery remain |
 | CD-MODERN-060 | PENDING |
@@ -459,9 +477,9 @@ Start checkpoint `24f6271a7349ebb37f4e98b5650afe0642122794`. Re-read uploaded CD
 | CD-MODERN-075 | PARTIAL |
 | CD-MODERN-076 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-077 | PARTIAL |
-| CD-MODERN-078 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-078 | CODE IMPLEMENTED — personal library search uses native MusicLibrarySearchRequest, distinct key from catalog, existing permission/preflight/debounce/generation, bounded keyword cache and no unsupported search offset paging; verification delegated |
 | CD-MODERN-079 | CODE IMPLEMENTED — single-flight MusicKit permission request and live OS authorization recheck, explicit same-player pause compensation for outstanding play, previous generations/snapshot guards; verification delegated |
-| CD-MODERN-080 | PARTIAL — stable search list and page-owned cancellation, indexed lyric highlighting and accessibility; existing native shared state view retained, PToolsContentState product not linked |
+| CD-MODERN-080 | CODE IMPLEMENTED — native PTMusicStateView retained with existing loading/error/empty states, stable search/library/detail snapshots, lyric index and consent/generation gates, page-owned cancellation; PToolsContentState not linked and no redundant dependency added; verification delegated |
 | CD-MODERN-081 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-082 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-083 | RETAINED — pinned WidgetCore namespaced Codable store does not preserve legacy flat App Group schema; device verification pending |
@@ -472,8 +490,8 @@ Start checkpoint `24f6271a7349ebb37f4e98b5650afe0642122794`. Re-read uploaded CD
 | CD-MODERN-088 | RETAINED — pinned PTAudioSessionCoordinator has global category/configure/activate/deactivate but no owner/priority leases; actual ordinary MusicKit playback has no direct app AVAudioSession mutation, remaining native callers are navigation/fuel voice and PTT. No global session changes; hardware verification delegated |
 | CD-MODERN-089 | PARTIAL |
 | CD-MODERN-090 | PENDING |
-| CD-MODERN-091 | PARTIAL — compose locks form during submission, latches successful completion, serializes same-owner draft saves before clearing and defers success presentation to owning foreground scene; remaining attachment consolidation and cross-owner draft policy remain |
-| CD-MODERN-092 | PARTIAL — document lifecycle and bounded file IO improved; feedback attachment generic picker/transfer candidate remains |
+| CD-MODERN-091 | CODE IMPLEMENTED — existing Manager/Queue/StatusStore/Repository layering retained; shared local draft owner and submission ID reservation, no stale clear/new owner overwrite, compose controls and result lifecycle, attachment source sanitation centralized; provider-specific lifecycle tracked separately in 092; verification delegated |
+| CD-MODERN-092 | PARTIAL — existing bounded garage imports; feedback picker prefers provider-owned file callback, ImageIO 2048px/64 MiB source budget, new metadata-free JPEG with existing 2 MiB cap; object-only compatibility fallback retained; provider progress cancellation and PToolsDocuments/Transfer candidate remain |
 | CD-MODERN-093 | CODE IMPLEMENTED — staged sanitized local history journal matched to committed ciphertext, recovery before upload/list, UUID idempotency and stale acknowledgement, confirmed conflicts persisted and excluded from subsequent batches, failure isolation and purge barriers; verification delegated |
 | CD-MODERN-094 | PARTIAL — journal contains only existing sanitized local preview with protected storage, no raw diagnostics or attachment plaintext; purge disk failure and wider research audit remain |
 | CD-MODERN-095 | PARTIAL — ordinary Music Browse diagnostics moved from PTOBDLogger to PToolsLogging with no keyword/request UUID, prior fixed-category weather/history/BlackBox logs; broader ordinary log audit remains |
@@ -484,9 +502,9 @@ Start checkpoint `24f6271a7349ebb37f4e98b5650afe0642122794`. Re-read uploaded CD
 | CD-MODERN-100 | PENDING |
 | CD-MODERN-101 | PARTIAL — target Swift language/isolation settings recorded; compiler diagnostics pending |
 | CD-MODERN-102 | PARTIAL — settings presenter and typed UI routes MainActor-scoped; broader audit remains |
-| CD-MODERN-103 | PARTIAL — previous trace/snapshot/music cancellation and feedback owner-scoped pending success presentation and picker late-result guard; wider owner audit remains |
-| CD-MODERN-104 | PARTIAL — explicit nonisolated Sendable trip value types and immutable report capture; broader cross-actor audit remains |
-| CD-MODERN-105 | PARTIAL — previous bounded trace/document IO and cancellation; music artwork uses target pixel budget and shared in-flight load but bitmap decode remains on MainActor; broader media CPU/IO and pressure audit remain |
+| CD-MODERN-103 | PARTIAL — artwork per-waiter cancellation and active slot release, music library/detail page-owned requests, feedback draft owner/cancelled load and provider generation guard; wider owner audit remains |
+| CD-MODERN-104 | PARTIAL — artwork worker returns immutable CGImage rather than UIImage; feedback file callback returns Sendable draft; wider cross-actor audit remains |
+| CD-MODERN-105 | PARTIAL — artwork bounded utility workers and bitmap decode off MainActor, selected screenshot file uses bounded ImageIO in provider callback; object-only fallback remains MainActor; trace/document work from earlier batches retained; broader CPU/IO audit remains |
 | CD-MODERN-106 | PARTIAL — repository validates supported schema before decode and preserves existing JSON/date/float contracts; PToolsModel/Date candidate and fixture coverage remain |
 | CD-MODERN-107 | PARTIAL — existing SnapKit top constraints follow measured PTools nav geometry, not full PToolsConstraintLayout adoption |
 | CD-MODERN-108 | PENDING |
