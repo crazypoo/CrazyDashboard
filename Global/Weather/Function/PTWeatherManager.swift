@@ -123,7 +123,7 @@ final class PTWeatherManager {
                 let effectCode = "Apple_\(currentCondition.description)"
                 UserDefaults.standard.set(effectCode, forKey: kLastWeatherEffect)
                 
-                self.playCachedAnimation(effectCode: effectCode)
+                self.applyWeatherAnimation(for: currentCondition)
                 self.requestTask = nil
                 
             } catch {
@@ -202,6 +202,8 @@ final class PTWeatherManager {
     private func applyWeatherAnimation(for condition: WeatherCondition) {
         guard let scene = PTWindowSceneDelegate.sceneDelegate() as? SceneDelegate else { return }
         scene.weatherOverlay.updateWeatherEffect(for: condition)
+        lastEffectScene = scene
+        lastAppliedEffect = "Apple_\(condition.description)"
     }
     
     /// 和风天气代号的动画映射

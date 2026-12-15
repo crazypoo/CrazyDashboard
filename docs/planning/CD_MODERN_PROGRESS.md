@@ -1,6 +1,6 @@
 # CD-MODERN implementation checkpoint
 
-Base `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`. Scope: first code batch, not a build or field-verified release.
+Base `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`. Scope: implementation checkpoints, not a build or field-verified release.
 - 001–003 partial: baseline manifest and static gate added; full dependency graph and negative gate tests pending.
 - 011–014: duplicate cancellation ordering, generation, bounded artwork input and bounded retries implemented; added XCTest coverage for duplicate and disable/switch. Performance measurement pending.
 - 015–018: stable PTools PTRows identity, bound report snapshots, delete by ID and vehicle, GPX presentation guard, snapshot completion by report identity. Cancellation/pressure and UI regression pending.
@@ -24,3 +24,140 @@ Base `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`. Scope: first code batch, not a 
 - 071: weather request generation protects against stale Apple/QWeather results, cached effects deduplicated per scene, existing 30min/10km/5 retries and SDKs retained. WeatherKit/AMap real lifecycle pending.
 - 081/082/084: identical widget updates within 2 seconds suppressed; serialized latest-pending cloud writes; Watch and App Group immediate, connection/parking/language changes preserved; no new cloud scope. Added semantic comparison test.
 - Freeze script checks staged and unstaged separately.
+
+## Checkpoint accounting (2026-12-15)
+
+Scope = code changes and static checks only. No Xcode build or UIKit XCTest has been executed for this checkpoint.
+- Code implementation landed: 19/120 (not runtime acceptance).
+- Partial: 14/120.
+- Retained after source review: 1/120 (027: frozen BLE manager already uses weak delegates and deduplicates by identity; leave its inherited base-page subscription timing unchanged to protect BLE/OBD subclasses).
+- Pending: 86/120.
+- Full end-to-end acceptance: not completed.
+- Baseline PTools revision `bb0fdadbfe61a9daa467e9703c235b665685e908`; QWeather workspace 5.2.2; AMap Foundation 1.9.5, Navi 11.3.300, Location 2.12.2, Search 9.8.1. Compatibility package and lockfiles unchanged.
+- First three commits: `2787489d0a31fd412672b9f93e1b3bc8946ec24f`, `1f49955842d8ff2076ab0f405bfdcf7491965e0d`, `f0b553bd8e459c0706470b420578be1bd95e3995`.
+- Git tree comparison through third commit: 111 protected blobs match baseline; Global/BLE and Global/OBD zero diff; project configuration unchanged.
+- Isolated Linux checks: copied freeze gate exercised in temporary Git fixture (7 cases: clean, ordinary UI, unstaged BLE, staged BLE hidden by working tree, restored, untracked OBD, project change); extracted pure header buffer exercised with Swift 6.2.1 for 54 split boundaries, EOF, oversized request and trailing bytes. These are isolated tests, not Xcode XCTest or NWConnection integration tests.
+- Follow-up: preserve strongly typed live WeatherKit mapping; invalidate stale AppUpdate presentation at scene resign/disconnect. Feedback reconciliation and explicit Scene routing remain pending.
+
+| Task | Status |
+|---|---|
+| CD-MODERN-001 | PARTIAL |
+| CD-MODERN-002 | PARTIAL |
+| CD-MODERN-003 | PARTIAL |
+| CD-MODERN-004 | PENDING |
+| CD-MODERN-005 | PARTIAL |
+| CD-MODERN-006 | PENDING |
+| CD-MODERN-007 | PENDING |
+| CD-MODERN-008 | PENDING |
+| CD-MODERN-009 | PENDING |
+| CD-MODERN-010 | PARTIAL |
+| CD-MODERN-011 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-012 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-013 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-014 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-015 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-016 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-017 | PARTIAL |
+| CD-MODERN-018 | PARTIAL |
+| CD-MODERN-019 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-020 | PENDING |
+| CD-MODERN-021 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-022 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-023 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-024 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-025 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-026 | PARTIAL |
+| CD-MODERN-027 | RETAINED — frozen manager dedup verified statically; acceptance pending |
+| CD-MODERN-028 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-029 | PARTIAL |
+| CD-MODERN-030 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-031 | PENDING |
+| CD-MODERN-032 | PENDING |
+| CD-MODERN-033 | PENDING |
+| CD-MODERN-034 | PENDING |
+| CD-MODERN-035 | PENDING |
+| CD-MODERN-036 | PENDING |
+| CD-MODERN-037 | PENDING |
+| CD-MODERN-038 | PENDING |
+| CD-MODERN-039 | PENDING |
+| CD-MODERN-040 | PENDING |
+| CD-MODERN-041 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-042 | PENDING |
+| CD-MODERN-043 | PENDING |
+| CD-MODERN-044 | PENDING |
+| CD-MODERN-045 | PENDING |
+| CD-MODERN-046 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-047 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-048 | PENDING |
+| CD-MODERN-049 | PENDING |
+| CD-MODERN-050 | PENDING |
+| CD-MODERN-051 | PENDING |
+| CD-MODERN-052 | PENDING |
+| CD-MODERN-053 | PENDING |
+| CD-MODERN-054 | PARTIAL |
+| CD-MODERN-055 | PENDING |
+| CD-MODERN-056 | PENDING |
+| CD-MODERN-057 | PENDING |
+| CD-MODERN-058 | PENDING |
+| CD-MODERN-059 | PENDING |
+| CD-MODERN-060 | PENDING |
+| CD-MODERN-061 | PENDING |
+| CD-MODERN-062 | PENDING |
+| CD-MODERN-063 | PENDING |
+| CD-MODERN-064 | PENDING |
+| CD-MODERN-065 | PENDING |
+| CD-MODERN-066 | PENDING |
+| CD-MODERN-067 | PENDING |
+| CD-MODERN-068 | PENDING |
+| CD-MODERN-069 | PENDING |
+| CD-MODERN-070 | PENDING |
+| CD-MODERN-071 | PARTIAL |
+| CD-MODERN-072 | PENDING |
+| CD-MODERN-073 | PENDING |
+| CD-MODERN-074 | PENDING |
+| CD-MODERN-075 | PENDING |
+| CD-MODERN-076 | PENDING |
+| CD-MODERN-077 | PENDING |
+| CD-MODERN-078 | PENDING |
+| CD-MODERN-079 | PENDING |
+| CD-MODERN-080 | PENDING |
+| CD-MODERN-081 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-082 | PARTIAL |
+| CD-MODERN-083 | PENDING |
+| CD-MODERN-084 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-085 | PENDING |
+| CD-MODERN-086 | PENDING |
+| CD-MODERN-087 | PENDING |
+| CD-MODERN-088 | PENDING |
+| CD-MODERN-089 | PENDING |
+| CD-MODERN-090 | PENDING |
+| CD-MODERN-091 | PENDING |
+| CD-MODERN-092 | PENDING |
+| CD-MODERN-093 | PENDING |
+| CD-MODERN-094 | PENDING |
+| CD-MODERN-095 | PENDING |
+| CD-MODERN-096 | PENDING |
+| CD-MODERN-097 | PENDING |
+| CD-MODERN-098 | PENDING |
+| CD-MODERN-099 | PENDING |
+| CD-MODERN-100 | PENDING |
+| CD-MODERN-101 | PENDING |
+| CD-MODERN-102 | PENDING |
+| CD-MODERN-103 | PENDING |
+| CD-MODERN-104 | PENDING |
+| CD-MODERN-105 | PENDING |
+| CD-MODERN-106 | PENDING |
+| CD-MODERN-107 | PENDING |
+| CD-MODERN-108 | PENDING |
+| CD-MODERN-109 | PENDING |
+| CD-MODERN-110 | PENDING |
+| CD-MODERN-111 | PENDING |
+| CD-MODERN-112 | PENDING |
+| CD-MODERN-113 | PENDING |
+| CD-MODERN-114 | PENDING |
+| CD-MODERN-115 | PENDING |
+| CD-MODERN-116 | PARTIAL |
+| CD-MODERN-117 | PENDING |
+| CD-MODERN-118 | PENDING |
+| CD-MODERN-119 | PENDING |
+| CD-MODERN-120 | PARTIAL |

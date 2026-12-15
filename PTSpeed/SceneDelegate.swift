@@ -11,6 +11,7 @@ import CoreSpotlight
 
 @MainActor
 class SceneDelegate: PTWindowSceneDelegate {
+    private var foregroundPresentationGeneration: UInt64 = 0
     
     lazy var snifferOverlay: PTECUSnifferOverlay = {
         let view = PTECUSnifferOverlay(frame: AppWindows?.bounds ?? .zero)
@@ -109,6 +110,7 @@ class SceneDelegate: PTWindowSceneDelegate {
     }
 
     func sceneDidDisconnect(_ scene: UIScene) {
+        foregroundPresentationGeneration &+= 1
         PTPitWallManager.shared.setSceneActive(false, sceneID: scene.session.persistentIdentifier)
         // Called as the scene is being released by the system.
         // This occurs shortly after the scene enters the background, or when its session is discarded.
@@ -132,8 +134,13 @@ class SceneDelegate: PTWindowSceneDelegate {
         // 中文：仅在 iPhone 场景处于前台活跃状态时启动可选的 Pit Wall。
         PTPitWallManager.shared.setSceneActive(true, sceneID: scene.session.persistentIdentifier)
         
-        Task { @MainActor in
+        foregroundPresentationGeneration &+= 1
+        let generation = foregroundPresentationGeneration
+        Task { @MainActor [weak self, weak windowScene] in
             let result = await PTAppUpdateManager.shared.checkIfNeeded()
+            guard let self, let windowScene,
+                  self.foregroundPresentationGeneration == generation,
+                  windowScene.activationState == .foregroundActive else { return }
             PTAppUpdatePresenter.shared.present(result)
         }
         
@@ -145,6 +152,7 @@ class SceneDelegate: PTWindowSceneDelegate {
     }
 
     func sceneWillResignActive(_ scene: UIScene) {
+        foregroundPresentationGeneration &+= 1
         // Called when the scene will move from an active state to an inactive state.
         // This may occur due to temporary interruptions (ex. an incoming phone call).
         if let windowScene = scene as? UIWindowScene {

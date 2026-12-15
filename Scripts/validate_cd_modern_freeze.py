@@ -25,8 +25,11 @@ for args in [("diff", "--name-only", "-z", "--no-renames", base, "HEAD"),
         if frozen(path):
             failures.append("protected path changed: " + path)
 # Project membership and cross-directory command paths require explicit review.
-if git("diff", "--name-only", base, "--", "CrazyDashboard.xcodeproj/project.pbxproj").strip():
-    failures.append("project configuration changed; review protected target membership before updating baseline")
+for args in [("diff", "--name-only", base, "HEAD"),
+             ("diff", "--name-only", "--cached", "HEAD"),
+             ("diff", "--name-only")]:
+    if git(*args, "--", "CrazyDashboard.xcodeproj/project.pbxproj").strip():
+        failures.append("project configuration changed; review protected target membership before updating baseline")
 if failures:
     raise SystemExit("\n".join(sorted(set(failures))))
 print(f"PASS: {len(protected)} protected paths unchanged; project file unchanged")
