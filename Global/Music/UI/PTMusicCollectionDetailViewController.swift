@@ -40,6 +40,17 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
     private var generation: UInt64 = 0
     private var requestID: UUID?
     private var state: PTMusicLoadState = .idle
+    private var pageVisible = false
+    private var authorizationTask: Task<Void, Never>?
+    private var playbackTask: Task<Void, Never>?
+    private var playbackID: UUID?
+    private var displayedTracks: [Track] = []
+    private var displayedAlbums: [Album] = []
+    private var displayedRows: [String: Int] = [:]
+    private lazy var dataSource = UITableViewDiffableDataSource<Int, String>(tableView: tableView) { [weak self] table, indexPath, id in
+        guard let self, let row = self.displayedRows[id] else { return UITableViewCell() }
+        return self.makeCell(table, indexPath: indexPath, row: row)
+    }
 
     public init(
         content: Content,
@@ -71,6 +82,37 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
         loadTask?.cancel()
         timeoutTask?.cancel()
         artworkTask?.cancel()
+        authorizationTask?.cancel()
+        playbackTask?.cancel()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        pageVisible = true
+        configureHeader()
+        switch state {
+        case .idle, .loading: loadContent()
+        case .failed(_, .authorizationRequired), .failed(_, .accessDenied): loadContent()
+        default: render()
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        pageVisible = false
+        generation &+= 1
+        requestID = nil
+        loadTask?.cancel()
+        loadTask = nil
+        timeoutTask?.cancel()
+        timeoutTask = nil
+        artworkTask?.cancel()
+        artworkTask = nil
+        authorizationTask?.cancel()
+        authorizationTask = nil
+        playbackID = nil
+        playbackTask?.cancel()
+        playbackTask = nil
     }
 
     override func viewDidLoad() {
@@ -78,8 +120,6 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
         view.backgroundColor = .black
         setupHeader()
         setupTableView()
-        configureHeader()
-        loadContent()
     }
 
     private var source: PTMusicSource {
@@ -172,7 +212,6 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
         guard let header = view.viewWithTag(10_001) else { return }
 
         tableView.translatesAutoresizingMaskIntoConstraints = false
-        tableView.dataSource = self
         tableView.delegate = self
         tableView.register(PTMusicTrackCell.self, forCellReuseIdentifier: PTMusicTrackCell.reuseIdentifier)
         tableView.register(PTMusicCollectionCell.self, forCellReuseIdentifier: PTMusicCollectionCell.reuseIdentifier)
@@ -181,6 +220,10 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
             self?.performStateAction()
         }
         tableView.backgroundView = stateView
+        _ = dataSource
+        var initial = NSDiffableDataSourceSnapshot<Int, String>()
+        initial.appendSections([0])
+        dataSource.apply(initial, animatingDifferences: false)
         view.addSubview(tableView)
 
         NSLayoutConstraint.activate([
@@ -211,17 +254,20 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
             artwork = artist.artwork
         }
 
+        artworkTask?.cancel()
         artworkTask = Task { @MainActor [weak self] in
             let image = await PTMusicArtworkCache.shared.image(
                 for: artwork,
                 targetSize: CGSize(width: 240, height: 240)
             )
-            guard let self, !Task.isCancelled else { return }
+            guard let self, self.pageVisible, !Task.isCancelled else { return }
+            self.artworkTask = nil
             headerArtworkImageView.image = image ?? UIImage(systemName: "music.note")
         }
     }
 
     private func loadContent() {
+        guard pageVisible else { return }
         loadTask?.cancel()
         timeoutTask?.cancel()
         generation &+= 1
@@ -324,8 +370,8 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
     }
 
     private func render() {
-        guard isViewLoaded else { return }
-        tableView.reloadData()
+        guard isViewLoaded, pageVisible else { return }
+        applyRows()
         switch state {
         case .idle:
             stateView.render(message: nil, showsRetry: false, showsLoading: false)
@@ -365,8 +411,36 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
         }
     }
 
+    private func applyRows() {
+        guard displayedTracks != tracks || displayedAlbums != albums else { return }
+        let keys: [String]
+        switch content {
+        case .artist: keys = albums.map { "album:" + $0.id.rawValue }
+        case .album, .playlist: keys = tracks.map { "track:" + $0.id.rawValue }
+        }
+        let previous = Set(dataSource.snapshot().itemIdentifiers)
+        var occurrences: [String: Int] = [:]
+        var rows: [String: Int] = [:]
+        var ids: [String] = []
+        for (row, key) in keys.enumerated() {
+            let occurrence = occurrences[key, default: 0]
+            occurrences[key] = occurrence + 1
+            let id = key + "|" + String(occurrence)
+            rows[id] = row
+            ids.append(id)
+        }
+        displayedTracks = tracks
+        displayedAlbums = albums
+        displayedRows = rows
+        var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
+        snapshot.appendSections([0])
+        snapshot.appendItems(ids, toSection: 0)
+        snapshot.reconfigureItems(ids.filter { previous.contains($0) })
+        dataSource.apply(snapshot, animatingDifferences: false)
+    }
+
     private func isCurrent(_ generation: UInt64, _ requestID: UUID) -> Bool {
-        self.generation == generation && self.requestID == requestID
+        pageVisible && self.generation == generation && self.requestID == requestID
     }
 
     private func performStateAction() {
@@ -377,10 +451,14 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
 
         switch error {
         case .authorizationRequired:
-            Task { @MainActor [weak self] in
-                guard let self else { return }
+            guard authorizationTask == nil else { return }
+            let authorization = self.authorization
+            let expectedGeneration = generation
+            authorizationTask = Task { @MainActor [weak self] in
                 _ = await authorization.requestAuthorization()
-                loadContent()
+                guard !Task.isCancelled, let self, self.pageVisible, self.generation == expectedGeneration else { return }
+                self.authorizationTask = nil
+                self.loadContent()
             }
         case .accessDenied:
             openMusicSettings()
@@ -407,21 +485,30 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
     }
 
     @objc private func playAllTapped() {
-        guard let first = tracks.first else { return }
-        let allTracks = tracks
-        Task { @MainActor [weak self] in
+        guard pageVisible, case .content = state, let first = displayedTracks.first else { return }
+        playTracks(displayedTracks, startingAt: first)
+    }
+
+    private func playTracks(_ allTracks: [Track], startingAt track: Track) {
+        playbackTask?.cancel()
+        let id = UUID()
+        playbackID = id
+        playbackTask = Task { @MainActor [weak self] in
+            defer { if self?.playbackID == id { self?.playbackTask = nil; self?.playbackID = nil } }
             do {
-                try await PTMusicPlaybackManager.shared.play(tracks: allTracks, startingAt: first)
+                try await PTMusicPlaybackManager.shared.play(tracks: allTracks, startingAt: track)
             } catch is CancellationError {
                 return
-
             } catch {
-                self?.showError(error)
+                guard !Task.isCancelled, let self, self.playbackID == id else { return }
+                self.showError(error)
             }
         }
     }
 
     private func showError(_ error: Error) {
+        guard pageVisible, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              presentedViewController == nil else { return }
         let uiError = PTMusicUIError.map(error)
         let alert = UIAlertController(
             title: NSLocalizedString("Apple Music", comment: ""),
@@ -433,62 +520,44 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
     }
 }
 
-extension PTMusicCollectionDetailViewController: UITableViewDataSource, UITableViewDelegate {
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+extension PTMusicCollectionDetailViewController: UITableViewDelegate {
+    private func makeCell(_ tableView: UITableView, indexPath: IndexPath, row: Int) -> UITableViewCell {
         switch content {
         case .artist:
-            return albums.count
-        case .album, .playlist:
-            return tracks.count
-        }
-    }
-
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        switch content {
-        case .artist:
-            guard albums.indices.contains(indexPath.row),
+            guard displayedAlbums.indices.contains(row),
                   let cell = tableView.dequeueReusableCell(
                     withIdentifier: PTMusicCollectionCell.reuseIdentifier,
                     for: indexPath
                   ) as? PTMusicCollectionCell else { return UITableViewCell() }
-            let album = albums[indexPath.row]
+            let album = displayedAlbums[row]
             cell.configure(id: album.id.rawValue, title: album.title, subtitle: album.artistName, artwork: album.artwork)
             return cell
 
         case .album, .playlist:
-            guard tracks.indices.contains(indexPath.row),
+            guard displayedTracks.indices.contains(row),
                   let cell = tableView.dequeueReusableCell(
                     withIdentifier: PTMusicTrackCell.reuseIdentifier,
                     for: indexPath
                   ) as? PTMusicTrackCell else { return UITableViewCell() }
-            cell.configure(with: PTMusicTrack(track: tracks[indexPath.row], source: source))
+            cell.configure(with: PTMusicTrack(track: displayedTracks[row], source: source))
             return cell
         }
     }
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
+        guard pageVisible, case .content = state,
+              let id = dataSource.itemIdentifier(for: indexPath), let row = displayedRows[id] else { return }
         switch content {
         case .artist:
-            guard albums.indices.contains(indexPath.row) else { return }
+            guard displayedAlbums.indices.contains(row) else { return }
             navigationController?.pushViewController(
-                PTMusicCollectionDetailViewController(content: .album(albums[indexPath.row], source)),
+                PTMusicCollectionDetailViewController(content: .album(displayedAlbums[row], source)),
                 animated: true
             )
         case .album, .playlist:
-            guard tracks.indices.contains(indexPath.row) else { return }
-            let selectedTrack = tracks[indexPath.row]
-            let allTracks = tracks
-            Task { @MainActor [weak self] in
-                do {
-                    try await PTMusicPlaybackManager.shared.play(tracks: allTracks, startingAt: selectedTrack)
-                } catch is CancellationError {
-                    return
-
-                } catch {
-                    self?.showError(error)
-                }
-            }
+            guard displayedTracks.indices.contains(row) else { return }
+            playTracks(displayedTracks, startingAt: displayedTracks[row])
         }
     }
 }
