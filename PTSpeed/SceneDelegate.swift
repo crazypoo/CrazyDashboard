@@ -167,7 +167,10 @@ class SceneDelegate: PTWindowSceneDelegate {
         let generation = foregroundPresentationGeneration
         foregroundUpdateTask?.cancel()
         foregroundUpdateTask = Task { @MainActor [weak self, weak windowScene] in
+            let metrics = PTOrdinaryPerformanceMetrics.shared
+            let token = metrics.begin(.updateManifest)
             let result = await PTAppUpdateManager.shared.checkIfNeeded()
+            metrics.end(token)
             guard !Task.isCancelled, let self, let windowScene,
                   self.foregroundPresentationGeneration == generation,
                   windowScene.activationState == .foregroundActive else { return }
