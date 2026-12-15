@@ -217,8 +217,11 @@ nonisolated public enum PTCrazyTracePackageWriter {
             ],
             encoder: encoder
         )
+        var domainKeys = Set<String>()
+        var exportedDomains: [PTTraceDomain] = []
         for event in exportedDocument.events {
             try Task.checkCancellation()
+            if domainKeys.insert(event.domain.rawValue).inserted { exportedDomains.append(event.domain) }
             try streamWriter.append(event, to: "timeline.jsonl")
             if let streamName = streamName(for: event.domain) {
                 try streamWriter.append(event, to: streamName)
@@ -261,7 +264,7 @@ nonisolated public enum PTCrazyTracePackageWriter {
             device: device,
             iosVersion: iosVersion,
             vehicleID: exportedDocument.vehicleID,
-            domains: exportedDocument.events.map(\.domain),
+            domains: exportedDomains,
             startTime: exportedDocument.startedAt,
             endTime: exportedDocument.endedAt,
             privacyLevel: privacyLevel,
