@@ -242,6 +242,29 @@ Historical table superseded by the cumulative table below.
 - Complete recursive tree comparison: 111 protected blobs unchanged against `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; zero BLE/OBD diff; project, dependency pins, compatibility package, Info.plist and entitlements unchanged. Eight source/test paths changed in this batch before progress update.
 - No Xcode build, UIKit/CloudKit/Watch integration test, real vehicle run, or Instruments measurements. No PTools repository changes. Remaining tasks are not merely device acceptance; 74 still lack complete code/decision/document closure.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch V — code implementation only
+
+User requested prioritizing code business logic and performing verification independently. No new Xcode builds, XCTest, device/vehicle runs, GitHub Actions, or performance measurements were performed or claimed for V. Source implementation and retained decisions are not runtime acceptance.
+
+- 042/043: immutable DashboardDisplaySnapshot reads existing projection values only; shared last-rendered lean/G-force/bump/pitch comparisons cover both live motion and projection paths. Reattach invalidates presentation cache; G-force bounds and pitch language participate. Speedometer retains its existing startup/reset/expiration behavior. Warning and context processing not throttled. 042 code implemented; 043 broader presentation consolidation still partial.
+- 053: SceneKit updates split into wheel, motion, lamps, state and camera groups. Compare metric value/source/freshness/synthetic rather than capture timestamp; retain wheel time integration, source/freshness and theme behavior, reset on visibility/fallback/asset changes. Code implemented, user verification outstanding.
+- 079/103: playback operation generations reject old prepare-to-play continuation and stale state/error delivery; mode switch and pause invalidate older operation; subscription refresh and observation generations reject stale authorization results. Coalesce objectWillChange refreshes, publish distinct snapshots and guard finite duration/time. UI ignores cancellation. An SDK command already issued cannot be recalled; this does not claim cancellation of MusicKit itself. Code implementation marked complete for 079, general concurrency audit remains partial.
+- 080: existing online opt-in gates cached LRCLIB results; embedded lyrics precede online cache; cache key includes metadata, negative cache is bounded and expires, parser rejects nonfinite timestamps/offsets. LRC offset applies to entire document. Cancel stale lyric work on detach, reattach same track reloads, generation/current track/consent checked before UI delivery. Full lyrics check the existing parked-only rule before presenting and check online consent while displayed. PToolsContentState/search UI adoption remains open.
+- 039: launch stages extracted in original order: diagnostics, language, map SDK, keyboard/UI appearance/notification categories/alarm restoration, weather, existing service restoration, maintenance scheduling. Retain all preexisting vehicle/permission/recovery behavior. Optional maintenance still asynchronous; actual lazy-service split remains incomplete.
+- 020/068: local conditional read+delete executes atomically on persistence actor. BlackBox finalization and recovery use scoped journal owner/time; checkpoint tasks for a ride are sequenced, unchanged sample cadence. Clear generation prevents stale clip presentation and late recovery append when observed. Legacy v1 journal uses second precision; same-second edge cases, durable history clear/cloud reconciliation and offline export still require closure. No changes to raw recording rules or persisted journal schema.
+- 093/094: shared body/attachment consent generations and purge barriers. Both repositories recheck manager authorization after asynchronous CloudKit account lookup before starting save. Preserve existing local preference default, existing upload scope/encryption/container and acknowledge already accepted uploads; no claim of recalling an issued request. Durable two-file transaction, duplicate handling, process recovery and end-to-end privacy audit still open.
+- No new dependencies or changes to PTools, vehicle transport, raw telemetry schema, PTT wire/audio protocol or application configuration.
+
+## Cumulative implementation accounting (2026-12-15, continuation V)
+
+- Code checkpoint `b49b7194949e436add48679de601a38610625adf`; 9 code commits, 22 source paths changed before progress update.
+- Code implemented: 42/120 (35.00%); partial 42; retained 5; documented 2; pending 29. Code + retained + documented = 49/120 (40.83%), not runtime acceptance. 042/053/079 advanced to implemented; 039 advanced to partial. 71 tasks still lack complete code/decision/document closure, of which some are explicit verification gates rather than new business logic.
+- Source commits: `b0b38541aae1784981bc861c74432f22ccf94ca0`, `f569251fa25fabf2ea593e5732a2f523a7873687`, `6c6df685d0489633f060878f3093e19fbbfa9957`, `120a4841649af6ee003e1c0fa46663fb5bc6859e`, `414897a8506ad2bbab5c593863a6137a2eeeef0e`, `5dc9a5600bf3238099fc5bcc1a72e29ea639f038`, `e6cb7b8221b0e99c4f6ffbbced56729e95d3352e`, `eaa3f68f34703fc1e33240a77a0388d694b1c8a4`, `b49b7194949e436add48679de601a38610625adf`.
+- Static protected-tree audit: both recursive trees complete; 111/111 protected blobs unchanged against `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`. Zero BLE/OBD prefix diff; project.pbxproj, Package.resolved, Package.swift, Podfile/lock, compatibility directory, entitlements and Info.plist unchanged.
+- Pending code work includes history merge/clear and durable queue recovery, scene UI/navigation/settings, media cancellation and ordinary preference adapters, location/map and audio presentation, dependency/import/concurrency isolation. Build/runtime/measurement/field gates are explicitly delegated to the user, not counted as implemented or verified.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -263,7 +286,7 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-017 | PARTIAL |
 | CD-MODERN-018 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-019 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-020 | PARTIAL |
+| CD-MODERN-020 | PARTIAL — completed-ride journal cleanup is scoped; history clear and cross-device reconciliation still need closure |
 | CD-MODERN-021 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-022 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-023 | CODE IMPLEMENTED — verification pending |
@@ -282,11 +305,11 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-036 | PARTIAL |
 | CD-MODERN-037 | PENDING |
 | CD-MODERN-038 | PARTIAL |
-| CD-MODERN-039 | PENDING |
+| CD-MODERN-039 | PARTIAL — seven ordered startup stages extracted; optional-service lazy boundaries still pending |
 | CD-MODERN-040 | PARTIAL |
 | CD-MODERN-041 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-042 | PENDING |
-| CD-MODERN-043 | PARTIAL |
+| CD-MODERN-042 | CODE IMPLEMENTED — immutable dashboard display values and shared per-field presentation comparison; verification delegated |
+| CD-MODERN-043 | PARTIAL — dashboard motion display groups deduplicated without delaying warning callbacks |
 | CD-MODERN-044 | PARTIAL |
 | CD-MODERN-045 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-046 | CODE IMPLEMENTED — verification pending |
@@ -296,7 +319,7 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-050 | PENDING |
 | CD-MODERN-051 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-052 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-053 | PARTIAL |
+| CD-MODERN-053 | CODE IMPLEMENTED — SceneKit groups compare value/source/freshness/synthetic and retain wheel time integration; verification delegated |
 | CD-MODERN-054 | PARTIAL |
 | CD-MODERN-055 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-056 | CODE IMPLEMENTED — verification pending |
@@ -311,7 +334,7 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-065 | PARTIAL |
 | CD-MODERN-066 | PENDING |
 | CD-MODERN-067 | PENDING |
-| CD-MODERN-068 | PARTIAL |
+| CD-MODERN-068 | PARTIAL — journal ownership, checkpoint ordering and stale recovery callback strengthened; offline export/retention pending |
 | CD-MODERN-069 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-070 | PARTIAL |
 | CD-MODERN-071 | PARTIAL |
@@ -322,8 +345,8 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-076 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-077 | PARTIAL |
 | CD-MODERN-078 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-079 | PARTIAL |
-| CD-MODERN-080 | PARTIAL |
+| CD-MODERN-079 | CODE IMPLEMENTED — MusicKit authorization and playback generations, finite snapshot values, coalesced observer refresh; verification delegated |
+| CD-MODERN-080 | PARTIAL — lyric consent, metadata cache identity, cancellation and parked-only presentation; generic state/search UI adoption pending |
 | CD-MODERN-081 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-082 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-083 | RETAINED — pinned WidgetCore namespaced Codable store does not preserve legacy flat App Group schema; device verification pending |
@@ -336,8 +359,8 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-090 | PENDING |
 | CD-MODERN-091 | PARTIAL |
 | CD-MODERN-092 | PARTIAL |
-| CD-MODERN-093 | PARTIAL — broken ciphertext entries isolated and attachment flush wakeup/consent improved; duplicate/crash recovery pending |
-| CD-MODERN-094 | PARTIAL — feedback body and attachment upload entry checks share existing consent; full research/privacy audit pending |
+| CD-MODERN-093 | PARTIAL — consent epoch and attachment purge barrier added; duplicate/crash recovery still pending |
+| CD-MODERN-094 | PARTIAL — consent checked again before CloudKit save and attachment purge parity; full privacy audit pending |
 | CD-MODERN-095 | PARTIAL |
 | CD-MODERN-096 | PARTIAL |
 | CD-MODERN-097 | PENDING |
@@ -346,7 +369,7 @@ Historical table superseded by the cumulative table below.
 | CD-MODERN-100 | PENDING |
 | CD-MODERN-101 | PARTIAL — target Swift language/isolation settings recorded; compiler diagnostics pending |
 | CD-MODERN-102 | PARTIAL |
-| CD-MODERN-103 | PARTIAL |
+| CD-MODERN-103 | PARTIAL — MusicKit, lyric and feedback generations strengthened; global owner audit pending |
 | CD-MODERN-104 | PENDING |
 | CD-MODERN-105 | PARTIAL |
 | CD-MODERN-106 | PENDING |
