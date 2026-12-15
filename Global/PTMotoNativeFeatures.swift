@@ -209,8 +209,8 @@ public final class PTMotoCalendarManager: NSObject, EKEventEditViewDelegate {
 public final class PTMotoSpotlightIndexer: NSObject {
     public static let shared = PTMotoSpotlightIndexer()
 
-    private static let enabledKey = "pt_moto_spotlight_enabled"
-    private let index = CSSearchableIndex.default()
+    private static let enabledFlag = PTLocalAppFlags.spotlightIndexing
+    private lazy var index = CSSearchableIndex.default()
     // EN: Coalesce bursts of route updates and invalidate callbacks from an older indexing pass.
     // ES: Agrupa los cambios rápidos de ruta e invalida las devoluciones de una indexación anterior.
     // 中文：合并连续的路线更新，并使旧索引任务的回调失效。
@@ -227,7 +227,7 @@ public final class PTMotoSpotlightIndexer: NSObject {
 
     private override init() {
         super.init()
-        UserDefaults.standard.register(defaults: [Self.enabledKey: true])
+        UserDefaults.standard.register(defaults: [Self.enabledFlag.key.rawValue: Self.enabledFlag.defaultValue])
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(scheduleReindex),
@@ -255,10 +255,10 @@ public final class PTMotoSpotlightIndexer: NSObject {
     }
 
     public var isEnabled: Bool {
-        get { UserDefaults.standard.bool(forKey: Self.enabledKey) }
+        get { Self.enabledFlag.isEnabled() }
         set {
             guard newValue != isEnabled else { return }
-            UserDefaults.standard.set(newValue, forKey: Self.enabledKey)
+            Self.enabledFlag.set(newValue)
             if newValue {
                 if didBootstrap { reindexAll() } else { bootstrap() }
             } else {
@@ -271,7 +271,13 @@ public final class PTMotoSpotlightIndexer: NSObject {
     }
 
     public func bootstrap() {
-        guard isEnabled, !didBootstrap else { return }
+        guard !didBootstrap else { return }
+        guard isEnabled else {
+            // Recover an interrupted opt-out purge after process termination.
+            // Do not load roadbooks or build any searchable items while disabled.
+            deleteAll()
+            return
+        }
         didBootstrap = true
         reindexAll()
         bootstrapTask = Task { @MainActor [weak self] in
