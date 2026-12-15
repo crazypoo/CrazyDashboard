@@ -20,32 +20,25 @@ public final class PTPerformanceMonitor: NSObject, MXMetricManagerSubscriber {
     public static let shared = PTPerformanceMonitor()
 
     private let log = OSLog(subsystem: "com.cxl.xp400", category: "Performance")
-    private let stateLock = NSLock()
-    private var isRegistered = false
+    @MainActor private var isRegistered = false
 
     private override init() {
         super.init()
     }
 
+    // Registration is an app lifecycle operation. Serialize the state and
+    // the actual system call together, not just the Bool before the call.
+    @MainActor
     public func start() {
-        stateLock.lock()
-        guard !isRegistered else {
-            stateLock.unlock()
-            return
-        }
+        guard !isRegistered else { return }
         isRegistered = true
-        stateLock.unlock()
         MXMetricManager.shared.add(self)
     }
 
+    @MainActor
     public func stop() {
-        stateLock.lock()
-        guard isRegistered else {
-            stateLock.unlock()
-            return
-        }
+        guard isRegistered else { return }
         isRegistered = false
-        stateLock.unlock()
         MXMetricManager.shared.remove(self)
     }
 
@@ -79,7 +72,7 @@ final class PTOrdinaryPerformanceMetrics {
 
     enum Operation: String, CaseIterable {
         case startup, announcementList, updateManifest, garageImport, ridePhotoImport
-        case offlineReplayPreparation
+        case offlineReplayPreparation, tripListPreparation
     }
 
     struct Token {
