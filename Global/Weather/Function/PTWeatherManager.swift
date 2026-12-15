@@ -56,6 +56,15 @@ final class PTWeatherManager {
             case .apple(let condition): return "Apple_\(condition.description)"
             }
         }
+
+        // A localized cached description is a heuristic; the live typed
+        // condition must be allowed to replace it even when text matches.
+        var renderKey: String {
+            switch self {
+            case .cached: return "cached:" + key
+            case .apple: return "typed:" + key
+            }
+        }
     }
     private var latestDecoration: Decoration?
 
@@ -220,6 +229,7 @@ final class PTWeatherManager {
     // Presentation fan-out only. Weather requests, throttle, fallback and
     // persistence above remain independent of the number of visible scenes.
     private func playCachedAnimation(effectCode: String) {
+        guard effectCode.hasPrefix("Apple_") || effectCode.hasPrefix("QWeather_") else { return }
         if latestDecoration?.key != effectCode {
             latestDecoration = .cached(effectCode)
         }
@@ -246,7 +256,7 @@ final class PTWeatherManager {
         guard scene.session.role == .windowApplication, scene.activationState == .foregroundActive,
               let owner = scene.delegate as? SceneDelegate,
               let decoration = latestDecoration else { return }
-        owner.applyWeatherDecoration(key: decoration.key, in: scene) { overlay in
+        owner.applyWeatherDecoration(key: decoration.renderKey, in: scene) { overlay in
             switch decoration {
             case .apple(let condition):
                 overlay.updateWeatherEffect(for: condition)
