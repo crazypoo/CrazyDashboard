@@ -345,6 +345,9 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         let report = self.report
         let comparison = comparisonReport
         loadTask = Task { @MainActor [weak self] in
+            let metrics = PTOrdinaryPerformanceMetrics.shared
+            let measurement = metrics.begin(.offlineReplayPreparation)
+            defer { metrics.end(measurement) }
             defer {
                 if self?.loadGeneration == generation { self?.loadTask = nil }
             }
