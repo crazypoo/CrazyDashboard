@@ -191,11 +191,26 @@ Code checkpoint `18d90b683f69323baa6afe37ca6f17760daeed33`. Code commits this co
 - Git recursive tree comparison: all 111 protected blobs unchanged from `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`; no additions/deletions/changes in Global/BLE or Global/OBD; PTLocalIntercomManager unchanged; project.pbxproj, Package.swift/resolved, Podfile/lock, entitlements, Info.plist, PToolsCompatibility unchanged. 12 paths changed since `be1c7dd02419aaf8d54b9378b561b45d95b28051`, including this file; 56 paths relative to freeze baseline.
 - No Xcode or iOS runtime; real compilation, device/vehicle validation, CPU/GPU/memory metrics and full implementation closure remain outstanding. No dependency upgrades or PTools repository changes.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch S
+
+- 016: deletion callbacks now retain the original row's vehicle UUID as well as report ID; reject a stale row if that identity no longer matches before presenting confirmation, and recheck at confirmation. No mutation of storage schema or capture.
+- 018: latest GPX share generation invalidates on departure/new request; completion checks current visible navigation/tab owner, foreground scene, matching cell, report ID/vehicle/GPX, and consumes its generation before success or failure presentation. Existing iPad popover anchor and file retrieval retained; underlying iCloud download not forcibly cancelled.
+- 003: freeze gate now pins existing manifest blob and baseline, verifies prefix coverage/duplicate entries, rejects ignored additions and hidden index flags, and retains staged/unstaged/committed diff and project membership checks. Added eight synthetic Git fixture tests (all passed in Linux Python; committed script/test blob SHA matched tested files). Run `python3 Scripts/test_validate_cd_modern_freeze.py -v` and `python3 Scripts/validate_cd_modern_freeze.py` in a full checkout.
+
+## Cumulative implementation accounting (2026-12-15, continuation S)
+
+- Code checkpoint `f00cbb300c21a64e13fd0c1aa0fbac4f48b29dd3`; code commits `7b6421f088b0df9af3c7e56ca847b434d1d8e05a` and `f00cbb300c21a64e13fd0c1aa0fbac4f48b29dd3`.
+- Code implementation: 38/120 (31.67%), partial 40, retained 2, pending 40. 003/018 advanced from partial to code implemented; 016 strengthened, not counted again. Full acceptance not complete.
+- Verified complete recursive Git trees against freeze baseline `fa1eeda54ffbb5748cc1b9eb20817e6591b5d219`: 111 protected blobs unchanged; zero BLE/OBD tree differences; project configuration, lockfiles, package declarations, compatibility directory, Info.plist and entitlements unchanged. Three code/test paths changed in this batch.
+- Isolated Git test suite: 8/8 passed. No Xcode or iOS runtime here; GPX UI/share and deletion regression, full checkout freeze execution, performance profiling and vehicle tests remain pending. 017 still partial (snapshot IO cancellation/lifecycle not closed). No PTools repository edits.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
 | CD-MODERN-002 | PARTIAL |
-| CD-MODERN-003 | PARTIAL |
+| CD-MODERN-003 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-004 | PENDING |
 | CD-MODERN-005 | PARTIAL |
 | CD-MODERN-006 | PENDING |
@@ -210,7 +225,7 @@ Code checkpoint `18d90b683f69323baa6afe37ca6f17760daeed33`. Code commits this co
 | CD-MODERN-015 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-016 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-017 | PARTIAL |
-| CD-MODERN-018 | PARTIAL |
+| CD-MODERN-018 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-019 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-020 | PARTIAL |
 | CD-MODERN-021 | CODE IMPLEMENTED — verification pending |
