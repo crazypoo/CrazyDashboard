@@ -40,6 +40,10 @@ final class PTWeatherManager {
     private let maxRetryLimit: Int = 5
     private var requestGeneration: UInt64 = 0
     private var requestTask: Task<Void, Never>?
+    private var requestLocation: CLLocation?
+    private var cachedFetchTime: Date?
+    private var cachedFetchLocation: CLLocation?
+    private var hasLoadedThrottleState = false
     private weak var lastEffectScene: SceneDelegate?
     private var lastAppliedEffect: String?
 
@@ -68,7 +72,12 @@ final class PTWeatherManager {
     /// 无视时间和距离限制，立刻强制请求最新天气
     public func forceRefreshWeather(for location: CLLocation) {
         PTNSLogConsole("🔄 [天气服务] 用户触发强制刷新天气...")
-        // 1. 清空本地记录的时间，强制突破节流阀
+        requestGeneration &+= 1
+        requestTask?.cancel()
+        requestTask = nil
+        requestLocation = nil
+        loadThrottleStateIfNeeded()
+        cachedFetchTime = nil
         UserDefaults.standard.removeObject(forKey: kLastFetchTime)
         // 2. 清零重试次数
         self.retryCount = 0
@@ -79,13 +88,24 @@ final class PTWeatherManager {
     /// 获取指定坐标的当前实时天气
     /// - Parameter location: 传入一个 CLLocation 坐标 (包含经纬度)
     /// - Returns: 返回包含温度、天气状态等信息的 CurrentWeather 对象
+    private func loadThrottleStateIfNeeded() {
+        guard !hasLoadedThrottleState else { return }
+        hasLoadedThrottleState = true
+        cachedFetchTime = lastFetchTime
+        cachedFetchLocation = lastFetchLocation
+    }
+
     public func fetchCurrentWeather(for location: CLLocation) {
-        // 🚨 第一步：拦截逻辑 (带持久化缓存恢复)
-        if let lastTime = self.lastFetchTime, let lastLoc = self.lastFetchLocation {
+        guard CLLocationCoordinate2DIsValid(location.coordinate) else { return }
+        loadThrottleStateIfNeeded()
+        // Nearby updates join the in-flight lookup before creating a provider task.
+        if requestTask != nil, let requestLocation,
+           location.distance(from: requestLocation) < distanceThreshold { return }
+        if let lastTime = cachedFetchTime, let lastLoc = cachedFetchLocation {
             let timeElapsed = Date().timeIntervalSince(lastTime)
             let distanceMoved = location.distance(from: lastLoc)
             
-            if timeElapsed < timeThreshold && distanceMoved < distanceThreshold {
+            if timeElapsed >= 0 && timeElapsed < timeThreshold && distanceMoved < distanceThreshold {
                 
                 // 🌟 如果此时 App 是刚刚重启的，界面上可能没有特效，我们需要从本地读出来并恢复
                 if let cachedEffect = UserDefaults.standard.string(forKey: kLastWeatherEffect) {
@@ -99,7 +119,11 @@ final class PTWeatherManager {
         }
         
         // 🚨 第二步：更新记录，准备放行请求
-        UserDefaults.standard.set(Date(), forKey: kLastFetchTime)
+        let now = Date()
+        cachedFetchTime = now
+        cachedFetchLocation = location
+        requestLocation = location
+        UserDefaults.standard.set(now, forKey: kLastFetchTime)
         UserDefaults.standard.set(location.coordinate.latitude, forKey: kLastFetchLat)
         UserDefaults.standard.set(location.coordinate.longitude, forKey: kLastFetchLon)
         
@@ -136,6 +160,7 @@ final class PTWeatherManager {
                 
                 if self.retryCount < self.maxRetryLimit {
                     // 情况 A：主动清空记录的时间，让下一次定位回调能立刻突破拦截阀，实现快速重试
+                    self.cachedFetchTime = nil
                     UserDefaults.standard.removeObject(forKey: kLastFetchTime)
                     PTNSLogConsole("⚠️ [天气服务] 启动快速重试，准备进行第 \(self.retryCount + 1) 次尝试。")
                 } else {

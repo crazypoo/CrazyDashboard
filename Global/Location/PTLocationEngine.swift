@@ -266,11 +266,10 @@ public class PTLocationEngine: NSObject, AMapLocationManagerDelegate { // 🌟 �
     }
     
     func setTripData(location: CLLocation,roadName:String) {
-        // 天气状态统一在主 actor 上串行处理，避免定位回调与重试任务并发修改状态。
-        // El estado meteorológico se serializa en MainActor para evitar carreras entre ubicación y reintentos.
-        Task { @MainActor in
-            PTWeatherManager.shared.fetchCurrentWeather(for: location)
-        }
+        // The app target's MainActor-owned location callback submits ordinary
+        // weather lookup before provider task creation. All ride/navigation/alarm
+        // processing below retains its existing ordering and cadence.
+        PTWeatherManager.shared.fetchCurrentWeather(for: location)
         
         if currentMode == .antiTheft {
             return
