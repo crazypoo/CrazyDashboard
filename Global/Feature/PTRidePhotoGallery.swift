@@ -73,7 +73,7 @@ public final class PTRidePhotoAttachmentStore {
     private let fileManager: FileManager
     private let storageDirectory: URL
     public private(set) var attachments: [PTRidePhotoAttachment]
-    private var metadataReadable = true
+    public private(set) var metadataReadable = true
     private var stagingRecoveryTask: Task<Void, Never>?
 
     public init(
@@ -134,9 +134,7 @@ public final class PTRidePhotoAttachmentStore {
             localFileName: localFileName,
             byteCount: data.count
         )
-        attachments.append(attachment)
-        trimIfNeeded()
-        persist()
+        try commitNewAttachment(attachment)
         return attachment
     }
 
@@ -177,9 +175,7 @@ public final class PTRidePhotoAttachmentStore {
         }
         let attachment = PTRidePhotoAttachment(id: id, tripID: tripID, fileName: cleanedName,
                                                localFileName: localFileName, byteCount: data.count)
-        attachments.append(attachment)
-        trimIfNeeded()
-        persist()
+        try commitNewAttachment(attachment)
         return attachment
     }
 
@@ -231,23 +227,40 @@ private extension PTRidePhotoAttachmentStore {
         userDefaults.set(data, forKey: Self.metadataKey)
     }
 
-    func trimIfNeeded() {
-        guard attachments.count > Self.maximumRecordCount else { return }
-        let sorted = attachments.sorted { $0.createdAt < $1.createdAt }
-        let removeCount = attachments.count - Self.maximumRecordCount
-        var removed: Set<UUID> = []
-        for attachment in sorted.prefix(removeCount) {
-            guard let url = safeFileURL(for: attachment.localFileName) else { continue }
+    func commitNewAttachment(_ attachment: PTRidePhotoAttachment) throws {
+        // Retain the existing oldest-first count cap, but do not silently
+        // discard a record when the filesystem refuses to remove its file.
+        // If already at capacity, reject the new item on failure.
+        while attachments.count >= Self.maximumRecordCount {
+            guard let oldest = attachments.indices.min(by: {
+                attachments[$0].createdAt < attachments[$1].createdAt
+            }), let url = safeFileURL(for: attachments[oldest].localFileName) else {
+                discardUnpublished(attachment)
+                throw PTRidePhotoError.storageUnavailable
+            }
+            // A duplicate legacy reference must not delete another record's file.
+            guard !attachments.indices.contains(where: {
+                $0 != oldest && attachments[$0].localFileName == attachments[oldest].localFileName
+            }) else {
+                discardUnpublished(attachment)
+                throw PTRidePhotoError.storageUnavailable
+            }
             do {
                 try fileManager.removeItem(at: url)
-                removed.insert(attachment.id)
             } catch {
-                // Retain metadata if deletion fails or the file is inaccessible.
-                // Never silently lose the only reference to a saved photo.
-                continue
+                discardUnpublished(attachment)
+                throw PTRidePhotoError.storageUnavailable
             }
+            attachments.remove(at: oldest)
+            persist()
         }
-        attachments.removeAll { removed.contains($0.id) }
+        attachments.append(attachment)
+        persist()
+    }
+
+    func discardUnpublished(_ attachment: PTRidePhotoAttachment) {
+        guard let url = safeFileURL(for: attachment.localFileName) else { return }
+        try? fileManager.removeItem(at: url)
     }
 
     // Only delete our own uncommitted staging files, never final photos or
@@ -353,6 +366,7 @@ final class PTSelectedImageTransfer<Value: Sendable> {
     private var progress: Progress?
     private var continuation: CheckedContinuation<Value, Error>?
     private var cancelled = false
+    var isPending: Bool { continuation != nil && !cancelled }
 
     func load(start: (@escaping @Sendable (Result<Value, Error>) -> Void) -> Progress) async throws -> Value {
         try Task.checkCancellation()
@@ -635,6 +649,10 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
 
     @objc private func addPhotos() {
         guard pageVisible, importTask == nil, presentedViewController == nil else { return }
+        guard store.metadataReadable else {
+            showMessage(PTRidePhotoError.storageUnavailable.localizedDescription)
+            return
+        }
         var configuration = PHPickerConfiguration()
         configuration.filter = .images
         configuration.selectionLimit = 20
@@ -740,6 +758,9 @@ private extension PTRidePhotoGalleryViewController {
     // ES: Mantiene el estado vacío fuera del origen de datos para que las celdas representen solo archivos reales.
     // 中文：将空状态放在数据源之外，确保照片单元格只代表真实文件。
     func updateEmptyState() {
+        emptyStateLabel.text = store.metadataReadable
+            ? PTDashboardConfig.languageFunc(text: "ride_photo_empty")
+            : PTRidePhotoError.storageUnavailable.localizedDescription
         emptyStateLabel.isHidden = !displayed.isEmpty
     }
 }
