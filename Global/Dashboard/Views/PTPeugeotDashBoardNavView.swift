@@ -10,7 +10,9 @@ import AMapNaviKit
 import PooTools
 import SnapKit
 
+@MainActor
 class PTPeugeotDashBoardNavView: UIView {
+    private var navigationObservers: [NSObjectProtocol] = []
     
     var navSuccess:PTActionTask?
     var currentRoadName:String = ""
@@ -70,18 +72,19 @@ class PTPeugeotDashBoardNavView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
 
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleNavigationGuidance(_:)),
-            name: PTNavigationSessionCoordinator.guidanceDidUpdateNotification,
-            object: nil
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleNavigationStateChange(_:)),
-            name: PTNavigationSessionCoordinator.stateDidChangeNotification,
-            object: nil
-        )
+        let center = NotificationCenter.default
+        navigationObservers.append(center.addObserver(
+            forName: PTNavigationSessionCoordinator.guidanceDidUpdateNotification,
+            object: nil, queue: .main
+        ) { [weak self] notification in
+            MainActor.assumeIsolated { self?.handleNavigationGuidance(notification) }
+        })
+        navigationObservers.append(center.addObserver(
+            forName: PTNavigationSessionCoordinator.stateDidChangeNotification,
+            object: nil, queue: .main
+        ) { [weak self] notification in
+            MainActor.assumeIsolated { self?.handleNavigationStateChange(notification) }
+        })
         
         addSubviews([navIcon,limitedSpeedLabel,finalIcon,routeDistanceLabel,arrivedTimeLabel,segmentRemainDistanceLabel,routeNameLabel])
         navIcon.snp.makeConstraints { make in
@@ -131,8 +134,8 @@ class PTPeugeotDashBoardNavView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    deinit {
-        NotificationCenter.default.removeObserver(self)
+    @MainActor deinit {
+        navigationObservers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
     @objc private func handleNavigationGuidance(_ notification: Notification) {
