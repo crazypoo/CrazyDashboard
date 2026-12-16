@@ -137,12 +137,25 @@ public final class PTRidePhotoAttachmentStore {
             localFileName: localFileName,
             byteCount: data.count
         )
+        let staging = PTLocalAttachmentStaging.url(in: storageDirectory, id: id, kind: .ridePhoto)
+        var ownsStaging = false
+        var ownsJournal = false
+        var ownsFinal = false
+        defer { if ownsStaging { try? fileManager.removeItem(at: staging) } }
         do {
+            try data.write(to: staging, options: .withoutOverwriting)
+            ownsStaging = true
+            guard try !PTLocalAttachmentStaging.regularFileExists(at: fileURL, manager: fileManager) else {
+                throw PTRidePhotoError.storageUnavailable
+            }
             try PTLocalAttachmentStaging.writeJournal(attachment, id: id, in: storageDirectory, kind: .ridePhoto)
-            try data.write(to: fileURL, options: .atomic)
+            ownsJournal = true
+            try fileManager.moveItem(at: staging, to: fileURL)
+            ownsStaging = false
+            ownsFinal = true
             try commitNewAttachment(attachment)
         } catch {
-            discardUnpublished(attachment)
+            discardUnpublished(attachment, ownsJournal: ownsJournal, ownsFinal: ownsFinal)
             throw PTRidePhotoError.storageUnavailable
         }
         return attachment
@@ -170,23 +183,33 @@ public final class PTRidePhotoAttachmentStore {
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: staging, options: .atomic)
+            try data.write(to: staging, options: .withoutOverwriting)
         }
+        var ownsStaging = false
+        var ownsJournal = false
+        var ownsFinal = false
+        defer { if ownsStaging { try? fileManager.removeItem(at: staging) } }
         do {
             try await withTaskCancellationHandler {
                 try await worker.value
             } onCancel: { worker.cancel() }
+            ownsStaging = true
             try Task.checkCancellation()
+            guard try !PTLocalAttachmentStaging.regularFileExists(at: url, manager: fileManager) else {
+                throw PTRidePhotoError.storageUnavailable
+            }
             // The journal precedes the final rename; keep it until a later
             // startup sees the metadata persisted, not merely set in memory.
             try PTLocalAttachmentStaging.writeJournal(attachment, id: id, in: directory, kind: .ridePhoto)
+            ownsJournal = true
             try fileManager.moveItem(at: staging, to: url)
+            ownsStaging = false
+            ownsFinal = true
             try commitNewAttachment(attachment)
         } catch {
-            // Wait for the worker before removing its uniquely named staging output.
-            _ = try? await worker.value
-            try? fileManager.removeItem(at: staging)
-            discardUnpublished(attachment)
+            // Only remove files this request successfully created. An
+            // unsuccessful exclusive write may belong to another request.
+            discardUnpublished(attachment, ownsJournal: ownsJournal, ownsFinal: ownsFinal)
             throw error
         }
         return attachment
@@ -269,14 +292,12 @@ private extension PTRidePhotoAttachmentStore {
             guard let oldest = attachments.indices.min(by: {
                 attachments[$0].createdAt < attachments[$1].createdAt
             }), let url = safeFileURL(for: attachments[oldest]) else {
-                discardUnpublished(attachment)
                 throw PTRidePhotoError.storageUnavailable
             }
             // A duplicate legacy reference must not delete another record's file.
             guard !attachments.indices.contains(where: {
                 $0 != oldest && (attachments[$0].localFileName == attachments[oldest].localFileName || attachments[$0].id == attachments[oldest].id)
             }) else {
-                discardUnpublished(attachment)
                 throw PTRidePhotoError.storageUnavailable
             }
             do {
@@ -286,7 +307,6 @@ private extension PTRidePhotoAttachmentStore {
                 try PTLocalAttachmentStaging.removeJournal(id: attachments[oldest].id, in: storageDirectory, kind: .ridePhoto)
                 try fileManager.removeItem(at: url)
             } catch {
-                discardUnpublished(attachment)
                 throw PTRidePhotoError.storageUnavailable
             }
             attachments.remove(at: oldest)
@@ -296,10 +316,12 @@ private extension PTRidePhotoAttachmentStore {
         persist()
     }
 
-    func discardUnpublished(_ attachment: PTRidePhotoAttachment) {
-        // A failed/cancelled import must not later be resurrected by its journal.
-        try? PTLocalAttachmentStaging.removeJournal(id: attachment.id, in: storageDirectory, kind: .ridePhoto)
-        guard let url = safeFileURL(for: attachment) else { return }
+    func discardUnpublished(_ attachment: PTRidePhotoAttachment, ownsJournal: Bool, ownsFinal: Bool) {
+        if ownsJournal {
+            try? PTLocalAttachmentStaging.removeJournal(id: attachment.id, in: storageDirectory, kind: .ridePhoto)
+        }
+        guard ownsFinal, !attachments.contains(where: { $0.localFileName == attachment.localFileName }),
+              let url = safeFileURL(for: attachment) else { return }
         if (try? PTLocalAttachmentStaging.regularFileExists(at: url, manager: fileManager)) == true {
             try? fileManager.removeItem(at: url)
         }
@@ -371,8 +393,12 @@ nonisolated enum PTLocalAttachmentStaging {
     static func writeJournal<T: Encodable>(_ record: T, id: UUID, in directory: URL, kind: Kind) throws {
         let data = try JSONEncoder().encode(record)
         guard data.count <= 64 * 1024 else { throw CocoaError(.fileWriteOutOfSpace) }
-        try data.write(to: journalURL(in: directory, id: id, kind: kind),
-                       options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        // Publish a complete marker by exclusive rename, never overwrite
+        // an existing marker. An interrupted temporary write is not a marker.
+        let temporary = url(in: directory, id: UUID(), kind: kind)
+        try data.write(to: temporary, options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
+        defer { try? FileManager.default.removeItem(at: temporary) }
+        try FileManager.default.moveItem(at: temporary, to: journalURL(in: directory, id: id, kind: kind))
     }
 
     static func hasJournal(id: UUID, in directory: URL, kind: Kind) -> Bool {
