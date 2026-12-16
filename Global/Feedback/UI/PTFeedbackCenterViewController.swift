@@ -173,6 +173,13 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         networkLabel.isHidden = true
     }
 
+    @MainActor deinit {
+        refreshTask?.cancel()
+        connectivityTask?.cancel()
+        reconciliationObserver?.cancel()
+        NotificationCenter.default.removeObserver(self)
+    }
+
     @objc private func sceneActivated(_ notification: Notification) {
         guard pageVisible, let scene = notification.object as? UIScene,
               viewIfLoaded?.window?.windowScene === scene else { return }
@@ -184,13 +191,15 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         refreshGeneration &+= 1
         let generation = refreshGeneration
         refreshTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.refreshGeneration == generation { self?.refreshTask = nil }
+            }
             await PTFeedbackBootstrap.configureFromInfoPlist()
             guard !Task.isCancelled, self?.refreshGeneration == generation, self?.pageVisible == true else { return }
             let state = await PTFeedbackManager.shared.localMaintenanceState()
             guard !Task.isCancelled, self?.refreshGeneration == generation, self?.pageVisible == true else { return }
             self?.applyMaintenance(state)
             await self?.refreshState(generation: generation)
-            if self?.refreshGeneration == generation { self?.refreshTask = nil }
         }
     }
 
@@ -211,10 +220,12 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
     private func observeConnectivity() {
         guard connectivityTask == nil else { return }
         let monitor = PTConnectivityMonitor()
+        let owner = notificationOwnerGeneration
         connectivityTask = Task { @MainActor [weak self] in
             let stream = await monitor.snapshots()
             for await snapshot in stream {
-                guard !Task.isCancelled, let self else { break }
+                guard !Task.isCancelled, let self, self.pageVisible,
+                      self.notificationOwnerGeneration == owner else { break }
                 // NWPath is advisory only. Never block submission or cloud retry.
                 self.networkLabel.isHidden = snapshot.status != .unsatisfied
                 if snapshot.status == .unsatisfied {
@@ -226,6 +237,7 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
             }
             // Each page owns its own monitor rather than stopping the shared one.
             await monitor.stop()
+            if self?.notificationOwnerGeneration == owner { self?.connectivityTask = nil }
         }
     }
 
