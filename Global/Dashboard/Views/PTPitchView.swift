@@ -40,6 +40,10 @@ public class PTPitchView: UIView {
         angleLabel.textColor = .white
         angleLabel.font = .appfont(size: 14)
         angleLabel.textAlignment = .right
+        isAccessibilityElement = true
+        accessibilityTraits = .staticText
+        accessibilityLabel = titleLabel.text
+        accessibilityValue = angleLabel.text
         
         groundLine.backgroundColor = UIColor.white.withAlphaComponent(0.3)
         
@@ -98,7 +102,11 @@ public class PTPitchView: UIView {
             text = PTDashboardConfig.languageFunc(text: "pitch_normal")
             color = .systemGreen
         }
-        if angleLabel.text != text { angleLabel.text = text }
+        if angleLabel.text != text {
+            angleLabel.text = text
+            accessibilityValue = text
+        }
+        if accessibilityLabel != titleLabel.text { accessibilityLabel = titleLabel.text }
         if angleLabel.textColor != color { angleLabel.textColor = color }
         
         // 2. 执行绝美的物理动画
