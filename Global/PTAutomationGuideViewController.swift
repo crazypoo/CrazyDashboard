@@ -160,16 +160,44 @@ enum PTAutomationGuideCatalog {
 final class PTAutomationGuideViewController: PTMotoBaseViewController {
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
+    private var navigationTop: NSLayoutConstraint?
+    private var codeRows: [UIStackView] = []
+
+    private var ownsPresentation: Bool {
+        navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let navigationController,
+           let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+           let navigationTop {
+            let target = max(inset, view.safeAreaInsets.top) + 16
+            if abs(navigationTop.constant - target) > 0.5 { navigationTop.constant = target }
+        }
+        let vertical = traitCollection.preferredContentSizeCategory.isAccessibilityCategory || view.bounds.width < 340
+        for row in codeRows {
+            let axis: NSLayoutConstraint.Axis = vertical ? .vertical : .horizontal
+            if row.axis != axis {
+                row.axis = axis
+                row.alignment = vertical ? .fill : .center
+            }
+        }
+    }
 
     private lazy var systemSettingsButton: UIButton = {
         let button = UIButton(type: .system)
         button.setTitle(localized("automation_guide_system_settings"), for: .normal)
         button.setTitleColor(PTDashboardConfig.shared.appMainColor, for: .normal)
-        button.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        button.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        button.titleLabel?.numberOfLines = 0
         button.layer.cornerRadius = 8
         button.layer.borderWidth = 1
         button.layer.borderColor = PTDashboardConfig.shared.appMainColor.withAlphaComponent(0.5).cgColor
-        button.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         button.addActionHandlers { [weak self] _ in
             self?.openSystemSettings()
         }
@@ -197,10 +225,12 @@ final class PTAutomationGuideViewController: PTMotoBaseViewController {
         view.addSubview(scrollView)
         scrollView.addSubview(contentStack)
 
+        let top = scrollView.topAnchor.constraint(equalTo: view.topAnchor, constant: CGFloat.kNavBarHeight_Total + 16)
+        navigationTop = top
         NSLayoutConstraint.activate([
             scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
             scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
-            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+            top,
             scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
             contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
             contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
@@ -211,6 +241,7 @@ final class PTAutomationGuideViewController: PTMotoBaseViewController {
     }
 
     private func reloadContent() {
+        codeRows.removeAll()
         contentStack.arrangedSubviews.forEach {
             contentStack.removeArrangedSubview($0)
             $0.removeFromSuperview()
@@ -276,7 +307,9 @@ final class PTAutomationGuideViewController: PTMotoBaseViewController {
         let titleLabel = UILabel()
         titleLabel.text = title
         titleLabel.textColor = PTDashboardConfig.shared.appMainColor
-        titleLabel.font = .systemFont(ofSize: 19, weight: .bold)
+        titleLabel.font = UIFontMetrics(forTextStyle: .headline).scaledFont(for: .systemFont(ofSize: 19, weight: .bold))
+        titleLabel.numberOfLines = 0
+        titleLabel.accessibilityTraits.insert(.header)
         titleLabel.adjustsFontForContentSizeCategory = true
 
         stack.addArrangedSubview(titleLabel)
@@ -367,7 +400,7 @@ final class PTAutomationGuideViewController: PTMotoBaseViewController {
         let codeLabel = UILabel()
         codeLabel.text = example
         codeLabel.textColor = .systemGray2
-        codeLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        codeLabel.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedSystemFont(ofSize: 12, weight: .regular))
         codeLabel.numberOfLines = 0
         codeLabel.lineBreakMode = .byCharWrapping
         codeLabel.adjustsFontForContentSizeCategory = true
@@ -381,7 +414,9 @@ final class PTAutomationGuideViewController: PTMotoBaseViewController {
         buttonConfiguration.baseBackgroundColor = PTDashboardConfig.shared.appMainColor.withAlphaComponent(0.8)
         buttonConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 7, leading: 9, bottom: 7, trailing: 9)
         copyButton.configuration = buttonConfiguration
-        copyButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        copyButton.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
+        copyButton.titleLabel?.adjustsFontForContentSizeCategory = true
+        copyButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         copyButton.layer.cornerRadius = 7
         copyButton.setContentHuggingPriority(.required, for: .horizontal)
         copyButton.accessibilityIdentifier = "automationGuide.scheme.\(itemID).copy.\(index)"
@@ -391,6 +426,7 @@ final class PTAutomationGuideViewController: PTMotoBaseViewController {
 
         row.addArrangedSubview(codeLabel)
         row.addArrangedSubview(copyButton)
+        codeRows.append(row)
         return row
     }
 
@@ -429,7 +465,8 @@ final class PTAutomationGuideViewController: PTMotoBaseViewController {
         let titleLabel = UILabel()
         titleLabel.text = title
         titleLabel.textColor = PTDashboardConfig.shared.appMainColor
-        titleLabel.font = .systemFont(ofSize: 17, weight: .bold)
+        titleLabel.font = UIFontMetrics(forTextStyle: .headline).scaledFont(for: .systemFont(ofSize: 17, weight: .bold))
+        titleLabel.accessibilityTraits.insert(.header)
         titleLabel.numberOfLines = 0
         titleLabel.adjustsFontForContentSizeCategory = true
 
@@ -451,7 +488,7 @@ final class PTAutomationGuideViewController: PTMotoBaseViewController {
         let label = UILabel()
         label.text = text
         label.textColor = .white
-        label.font = .systemFont(ofSize: 14, weight: .regular)
+        label.font = .preferredFont(forTextStyle: .body)
         label.numberOfLines = 0
         label.adjustsFontForContentSizeCategory = true
         return label
@@ -460,11 +497,12 @@ final class PTAutomationGuideViewController: PTMotoBaseViewController {
     private func makeTagLabel(text: String) -> UILabel {
         let label = makeBodyLabel(text: text)
         label.textColor = .systemGray2
-        label.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
+        label.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedSystemFont(ofSize: 12, weight: .medium))
         return label
     }
 
     private func copyScheme(_ example: String) {
+        guard ownsPresentation else { return }
         UIPasteboard.general.string = example
         let feedback = localized("automation_guide_scheme_copied")
         UIAccessibility.post(notification: .announcement, argument: feedback)
@@ -472,7 +510,7 @@ final class PTAutomationGuideViewController: PTMotoBaseViewController {
     }
 
     private func openSystemSettings() {
-        guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
+        guard ownsPresentation, let url = URL(string: UIApplication.openSettingsURLString) else { return }
         UIApplication.shared.open(url)
     }
 

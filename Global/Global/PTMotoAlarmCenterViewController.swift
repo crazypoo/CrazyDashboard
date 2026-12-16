@@ -16,6 +16,25 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
     private let store = PTMotoAlarmCoordinator.shared
+    private var observer: NSObjectProtocol?
+    private var appearanceGeneration: UInt64 = 0
+    private var pageVisible = false
+    private var permissionRequestID: UUID?
+    private var pendingErrorKey: String?
+    private var navigationTop: NSLayoutConstraint?
+
+    private var ownsPresentation: Bool {
+        pageVisible && navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil
+    }
+
+    // Confirmed operations may finish under an alert dismissal or a system
+    // permission prompt. Only the initiating navigation owner may issue one.
+    private var ownsAction: Bool {
+        pageVisible && navigationController?.topViewController === self &&
+        viewIfLoaded?.window != nil
+    }
 
     var highlightedAlarmID: UUID?
 
@@ -33,18 +52,40 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         pt_Title = localized("alarm_center_title")
         view.backgroundColor = .black
         configureLayout()
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleAlarmChange),
-            name: PTMotoAlarmCoordinator.didChangeNotification,
-            object: nil
-        )
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        pageVisible = true
+        appearanceGeneration &+= 1
+        let generation = appearanceGeneration
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = NotificationCenter.default.addObserver(
+            forName: PTMotoAlarmCoordinator.didChangeNotification, object: store, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.appearanceGeneration == generation, self.pageVisible else { return }
+                self.refreshContent()
+            }
+        }
         store.bootstrap()
         refreshContent()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        presentPendingError()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        pageVisible = false
+        appearanceGeneration &+= 1
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            pendingErrorKey = nil
+        }
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -52,12 +93,21 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         highlightedAlarmID = nil
     }
 
-    @objc private func handleAlarmChange() {
-        refreshContent()
+    @MainActor deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+              let navigationTop else { return }
+        let target = max(inset, view.safeAreaInsets.top) + 16
+        if abs(navigationTop.constant - target) > 0.5 { navigationTop.constant = target }
     }
 
     func refreshContent() {
-        guard isViewLoaded else { return }
+        guard isViewLoaded, pageVisible else { return }
         contentStack.arrangedSubviews.forEach {
             contentStack.removeArrangedSubview($0)
             $0.removeFromSuperview()
@@ -76,12 +126,9 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
             title: localized("alarm_request_permission"),
             color: PTDashboardConfig.shared.appMainColor
         ) { [weak self] in
-            guard let self else { return }
-            Task { @MainActor [weak self] in
-                _ = await self?.store.requestAuthorization()
-                self?.refreshContent()
-            }
+            self?.requestPermission()
         }
+        permissionButton.isEnabled = permissionRequestID == nil
         contentStack.addArrangedSubview(makeCard(
             title: localized("alarm_capability_title"),
             body: capabilityText,
@@ -152,6 +199,22 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         }
     }
 
+    private func requestPermission() {
+        guard ownsPresentation, permissionRequestID == nil else { return }
+        let id = UUID()
+        permissionRequestID = id
+        refreshContent()
+        let store = self.store
+        // The system permission request belongs to the shared coordinator.
+        // Do not cancel it when its own prompt covers this page.
+        Task { @MainActor [weak self] in
+            _ = await store.requestAuthorization()
+            guard let self, self.permissionRequestID == id else { return }
+            self.permissionRequestID = nil
+            self.refreshContent()
+        }
+    }
+
     private func configureLayout() {
         contentStack.axis = .vertical
         contentStack.spacing = 12
@@ -164,8 +227,10 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         scrollView.alwaysBounceVertical = true
         scrollView.showsVerticalScrollIndicator = false
 
+        let top = scrollView.topAnchor.constraint(equalTo: view.topAnchor, constant: CGFloat.kNavBarHeight_Total + 16)
+        navigationTop = top
         NSLayoutConstraint.activate([
-            scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+            top,
             scrollView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
             scrollView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
             scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16),
@@ -270,10 +335,16 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         titleFieldEnabled: Bool,
         onSelect: @escaping @MainActor (Date, String?) -> Void
     ) {
+        guard ownsPresentation else { return }
         let picker = PTMotoAlarmDatePickerViewController(
             initialDate: initialDate,
             titleFieldEnabled: titleFieldEnabled,
-            onSelect: onSelect
+            onSelect: { [weak self] date, title in
+                guard let self,
+                      self.navigationController?.topViewController === self,
+                      self.viewIfLoaded?.window != nil else { return }
+                onSelect(date, title)
+            }
         )
         let navigationController = UINavigationController(rootViewController: picker)
         navigationController.modalPresentationStyle = .pageSheet
@@ -281,6 +352,7 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
     }
 
     private func presentDurationOptions(kind: PTMotoAlarmKind) {
+        guard ownsPresentation else { return }
         let title = kind == .parking
             ? localized("alarm_parking_title")
             : localized("alarm_ride_break_title")
@@ -327,12 +399,16 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
     }
 
     private func startTimer(kind: PTMotoAlarmKind, minutes: Int) {
+        guard ownsAction else { return }
+        // Convert before multiplication; coordinator retains the exact
+        // existing duration limits and rejects out-of-range values.
+        let duration = TimeInterval(minutes) * 60
         Task { @MainActor [weak self] in
             do {
                 if kind == .parking {
-                    _ = try await self?.store.startParkingTimer(duration: TimeInterval(minutes * 60))
+                    _ = try await self?.store.startParkingTimer(duration: duration)
                 } else {
-                    _ = try await self?.store.startRideBreakTimer(duration: TimeInterval(minutes * 60))
+                    _ = try await self?.store.startRideBreakTimer(duration: duration)
                 }
                 self?.refreshContent()
             } catch {
@@ -363,7 +439,9 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         let titleLabel = UILabel()
         titleLabel.text = title
         titleLabel.textColor = PTDashboardConfig.shared.appMainColor
-        titleLabel.font = .monospacedSystemFont(ofSize: 16, weight: .bold)
+        titleLabel.font = UIFontMetrics(forTextStyle: .headline).scaledFont(for: .monospacedSystemFont(ofSize: 16, weight: .bold))
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.accessibilityTraits.insert(.header)
         titleLabel.numberOfLines = 0
         stack.addArrangedSubview(titleLabel)
 
@@ -371,7 +449,8 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
             let bodyLabel = UILabel()
             bodyLabel.text = body
             bodyLabel.textColor = .systemGray2
-            bodyLabel.font = .systemFont(ofSize: 14)
+            bodyLabel.font = .preferredFont(forTextStyle: .body)
+            bodyLabel.adjustsFontForContentSizeCategory = true
             bodyLabel.numberOfLines = 0
             stack.addArrangedSubview(bodyLabel)
         }
@@ -391,10 +470,13 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         configuration.baseForegroundColor = .white
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 12, bottom: 9, trailing: 12)
         button.configuration = configuration
-        button.titleLabel?.font = .systemFont(ofSize: 14, weight: .semibold)
+        button.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 14, weight: .semibold))
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
         button.titleLabel?.numberOfLines = 0
-        button.addAction(UIAction { _ in
-            Task { @MainActor in action() }
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        button.addAction(UIAction { [weak self] _ in
+            guard self?.ownsPresentation == true else { return }
+            action()
         }, for: .touchUpInside)
         return button
     }
@@ -423,6 +505,14 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         default:
             key = "alarm_schedule_failed"
         }
+        guard navigationController?.topViewController === self, viewIfLoaded?.window != nil else { return }
+        pendingErrorKey = key
+        presentPendingError()
+    }
+
+    private func presentPendingError() {
+        guard ownsPresentation, let key = pendingErrorKey else { return }
+        pendingErrorKey = nil
         let alert = UIAlertController(
             title: localized("alarm_center_title"),
             message: localized(key),
@@ -440,6 +530,7 @@ private final class PTMotoAlarmDatePickerViewController: PTMotoBaseViewControlle
     private let onSelect: @MainActor (Date, String?) -> Void
     private let datePicker = UIDatePicker()
     private let titleField = UITextField()
+    private var didConfirm = false
     
     lazy var confirmButton:PTBaseButton = {
         let view = PTBaseButton(type: .custom)
@@ -447,8 +538,8 @@ private final class PTMotoAlarmDatePickerViewController: PTMotoBaseViewControlle
         view.setTitleColor(.white, for: .normal)
         view.setTitle(localized("button_confirm"), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: view.sizeFor().width, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            self.confirm()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.confirm()
         })
         return view
     }()
@@ -489,6 +580,9 @@ private final class PTMotoAlarmDatePickerViewController: PTMotoBaseViewControlle
         titleField.textColor = .white
         titleField.tintColor = PTDashboardConfig.shared.appMainColor
         titleField.borderStyle = .roundedRect
+        titleField.font = .preferredFont(forTextStyle: .body)
+        titleField.adjustsFontForContentSizeCategory = true
+        titleField.accessibilityLabel = titleField.placeholder
         titleField.isHidden = !titleFieldEnabled
         titleField.translatesAutoresizingMaskIntoConstraints = false
 
@@ -509,6 +603,9 @@ private final class PTMotoAlarmDatePickerViewController: PTMotoBaseViewControlle
     }
 
     @objc private func confirm() {
+        guard !didConfirm, viewIfLoaded?.window != nil, !isBeingDismissed else { return }
+        didConfirm = true
+        confirmButton.isEnabled = false
         let title = titleField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
         dismiss(animated: true) { [date = datePicker.date, title, onSelect] in
             onSelect(date, title)
