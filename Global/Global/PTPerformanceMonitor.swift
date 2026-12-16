@@ -12,6 +12,7 @@ import MetricKit
 import os.log
 import os.signpost
 import PToolsLogging
+import PToolsObservabilityCore
 
 // EN: MetricKit reports aggregate health data; it is never used as a vehicle telemetry source.
 // ES: MetricKit informa datos de salud agregados; nunca se usa como fuente de telemetría del vehículo.
@@ -85,7 +86,8 @@ final class PTOrdinaryPerformanceMetrics {
     private(set) var enabled = PTLocalAppFlags.localPerformanceMetrics.isEnabled()
     private var generation: UInt64 = 0
     private var counts: [Operation: UInt64] = [:]
-    private var samples: [Operation: [Double]] = [:]
+    private var samples: [Operation: [PTObservabilityRecord]] = [:]
+    private var breadcrumbs: [PTObservabilityBreadcrumb] = []
 
     private init() {}
 
@@ -94,12 +96,15 @@ final class PTOrdinaryPerformanceMetrics {
         self.enabled = enabled
         PTLocalAppFlags.localPerformanceMetrics.set(enabled)
         reset()
+        if enabled { breadcrumbs.append(.init(message: "recording.enabled", category: "ordinary.performance")) }
     }
 
     func reset() {
         generation &+= 1
         counts.removeAll()
         samples.removeAll()
+        breadcrumbs.removeAll()
+        if enabled { breadcrumbs.append(.init(message: "samples.reset", category: "ordinary.performance")) }
     }
 
     func begin(_ operation: Operation) -> Token? {
@@ -120,9 +125,16 @@ final class PTOrdinaryPerformanceMetrics {
         guard enabled, let token, token.generation == generation else { return }
         let milliseconds = (ProcessInfo.processInfo.systemUptime - token.start) * 1000
         guard milliseconds.isFinite, milliseconds >= 0 else { return }
+        let record: PTObservabilityRecord
+        switch token.operation {
+        case .announcementList, .suggestionList, .feedbackList, .tripListPreparation:
+            record = .metric(PTObservabilityMetric(name: token.operation.rawValue, value: milliseconds, unit: "ms"))
+        default:
+            record = .span(PTObservabilitySpan(name: token.operation.rawValue, duration: milliseconds / 1000))
+        }
         var recent = samples[token.operation, default: []]
         if recent.count >= 64 { recent.removeFirst() }
-        recent.append(milliseconds)
+        recent.append(record)
         samples[token.operation] = recent
     }
 
@@ -137,7 +149,8 @@ final class PTOrdinaryPerformanceMetrics {
     func summaries() -> [Summary] {
         Operation.allCases.compactMap { operation in
             guard let values = samples[operation], !values.isEmpty else { return nil }
-            let sorted = values.sorted()
+            let sorted = values.compactMap(Self.milliseconds).sorted()
+            guard !sorted.isEmpty else { return nil }
             let p95Index = max(0, Int(ceil(Double(sorted.count) * 0.95)) - 1)
             return Summary(operation: operation.rawValue, sampleCount: sorted.count,
                            meanMilliseconds: sorted.reduce(0, +) / Double(sorted.count),
@@ -146,8 +159,20 @@ final class PTOrdinaryPerformanceMetrics {
         }
     }
 
+    private static func milliseconds(_ record: PTObservabilityRecord) -> Double? {
+        switch record {
+        case .metric(let metric): return metric.unit == "ms" ? metric.value : nil
+        case .span(let span): return span.duration * 1000
+        default: return nil
+        }
+    }
+
+    func localBreadcrumbs() -> [String] {
+        breadcrumbs.map(\.message)
+    }
+
     // Bounded value snapshot for developer inspection; no external sink.
     func snapshot() -> [String: [Double]] {
-        Dictionary(uniqueKeysWithValues: samples.map { ($0.key.rawValue, $0.value) })
+        Dictionary(uniqueKeysWithValues: samples.map { ($0.key.rawValue, $0.value.compactMap(Self.milliseconds)) })
     }
 }
