@@ -151,10 +151,17 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             (cell as? PTTripDataCell)?.resumePresentation()
         }
         view.collectionDidEndDisplay = { [weak self] _, cell, _, _ in
-            guard let cell = cell as? PTTripDataCell else { return }
+            guard let self, let cell = cell as? PTTripDataCell else { return }
+            // A delayed end-display notification may refer to a cell already
+            // rebound by a diffable move or reconfiguration.
+            guard !self.detailCollection.contentCollectionView.visibleCells.contains(where: { $0 === cell }) else { return }
             cell.suspendPresentation()
             guard let reportID = cell.cellModel?.id else { return }
-            self?.cancelHistoryThumbnails(for: reportID)
+            // Another visible cell can still own the same thumbnail during a move.
+            guard !self.detailCollection.contentCollectionView.visibleCells.contains(where: {
+                ($0 as? PTTripDataCell)?.cellModel?.id == reportID
+            }) else { return }
+            self.cancelHistoryThumbnails(for: reportID)
         }
         // EN: Open the stable report snapshot when the summary card is selected.
         // ES: Abre la instantánea estable del informe al seleccionar la tarjeta de resumen.
@@ -178,10 +185,15 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             retryThumbnailsOnAppearance = true
             return
         }
-        guard snapshotRequestsInFlight[key] == nil, !failedThumbnailKeys.contains(key),
+        guard !failedThumbnailKeys.contains(key),
               let latest = PTTripManager.shared.historyReport(id: report.id),
               latest.vehicleID == report.vehicleID, latest.gpxFileName == gpxFileName else { return }
-        if snapshotRequestsInFlight.count >= 4 {
+        let hasActiveRequest = snapshotRequestsInFlight[key] != nil
+        let isCancelledRead = snapshotReadTasks[key]?.isCancelled == true
+        // Reappearance can precede the completion of a cancelled GPX read.
+        // Keep its physical slot occupied but queue renewed visible demand.
+        if hasActiveRequest && !isCancelledRead { return }
+        if hasActiveRequest || snapshotRequestsInFlight.count >= 4 {
             guard !pendingThumbnails.contains(where: { $0.reportID == report.id && $0.fileName == gpxFileName }) else { return }
             // Queue only visible list work. Keep no full report/trace copies.
             if pendingThumbnails.count >= 24 { pendingThumbnails.removeFirst() }
@@ -276,8 +288,13 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
 
     private func drainPendingThumbnails() {
         guard historyVisible else { return }
-        while snapshotRequestsInFlight.count < 4, !pendingThumbnails.isEmpty {
-            let next = pendingThumbnails.removeFirst()
+        while snapshotRequestsInFlight.count < 4,
+              let index = pendingThumbnails.firstIndex(where: {
+                  snapshotRequestsInFlight[$0.reportID + "|" + $0.fileName] == nil
+              }) {
+            // Skip requests still draining their cancelled worker. Requeueing
+            // such a request here would otherwise spin the main actor.
+            let next = pendingThumbnails.remove(at: index)
             guard let report = PTTripManager.shared.historyReport(id: next.reportID),
                   report.vehicleID == next.vehicleID, report.gpxFileName == next.fileName,
                   detailCollection.contentCollectionView.visibleCells.contains(where: {
