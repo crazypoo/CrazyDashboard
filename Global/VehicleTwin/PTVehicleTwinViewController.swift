@@ -436,6 +436,12 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         present(picker, animated: true)
     }
 
+    @MainActor deinit {
+        traceLoadTask?.cancel()
+        roadImpactHideTask?.cancel()
+        NotificationCenter.default.removeObserver(self)
+    }
+
     private func cancelTraceLoad() {
         traceLoadGeneration &+= 1
         traceLoadTask?.cancel()
@@ -480,13 +486,11 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         cancelTraceLoad()
         let generation = traceLoadGeneration
         traceLoadTask = Task { @MainActor [weak self] in
-            let hasSecurityScope = url.startAccessingSecurityScopedResource()
             defer {
-                if hasSecurityScope { url.stopAccessingSecurityScopedResource() }
                 if self?.traceLoadGeneration == generation { self?.traceLoadTask = nil }
             }
             do {
-                let document = try await PTCrazyTraceRecorder.load(from: url)
+                let document = try await PTCrazyTraceRecorder.loadForInspection(from: url)
                 guard !Task.isCancelled, let self, self.traceLoadGeneration == generation,
                       self.navigationController?.topViewController === self,
                       self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
@@ -931,7 +935,7 @@ private final class PTTraceSummaryViewController: PTMotoBaseViewController, UITa
         activity.isHidden = true
     }
 
-    deinit { loadTask?.cancel() }
+    @MainActor deinit { loadTask?.cancel() }
 
     @objc private func previousPage() {
         guard let page else { return }
