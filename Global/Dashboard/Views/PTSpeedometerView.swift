@@ -505,7 +505,8 @@ public class PTSpeedometerView: UIView {
             let text = String(format: "%.0f", safeSpeed / (majorTickStep > 0 ? majorTickStep : 1))
             if speedLabel.text != text { speedLabel.text = text }
         } else {
-            let text = "\(Int(safeSpeed))"
+            guard let integer = Int(exactly: safeSpeed.rounded(.towardZero)) else { return }
+            let text = "\(integer)"
             if speedLabel.text != text { speedLabel.text = text }
         }
         
@@ -521,11 +522,15 @@ public class PTSpeedometerView: UIView {
         let rotationTransform = CGAffineTransform(rotationAngle: targetAngle + .pi / 2)
         
         if animated && !UIAccessibility.isReduceMotionEnabled {
-            UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .beginFromCurrentState], animations: {
-                self.needleView.transform = rotationTransform
-            }, completion: nil)
-            self.progressLayer.strokeEnd = speedRatio
+            if needleView.transform != rotationTransform {
+                UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .beginFromCurrentState], animations: {
+                    self.needleView.transform = rotationTransform
+                }, completion: nil)
+            }
+            if progressLayer.strokeEnd != speedRatio { progressLayer.strokeEnd = speedRatio }
         } else {
+            // Nonanimated restoration must still finish any running sweep/
+            // interpolation at the latest model value.
             needleView.transform = rotationTransform
             CATransaction.begin()
             CATransaction.setDisableActions(true)

@@ -74,6 +74,7 @@ public class PTGForceView: PTDashboardBaseView {
     // 外部高频调用：传入 X 和 Y 的 G值 (如 0.5, -0.8)
     public func updateGForce(x: Double, y: Double) {
         // 限制在最大量程内
+        guard x.isFinite, y.isFinite else { return }
         let safeX = min(max(x, -maxGForce), maxGForce)
         let safeY = min(max(y, -maxGForce), maxGForce)
         
@@ -83,6 +84,7 @@ public class PTGForceView: PTDashboardBaseView {
         let offsetY = CGFloat(-safeY / maxGForce) * maxRadius
         
         // 由于是 30Hz 高频调用，无需 UIView.animate，直接改变 transform 就能获得极致丝滑
-        crosshair.transform = CGAffineTransform(translationX: offsetX, y: offsetY)
+        let target = CGAffineTransform(translationX: offsetX, y: offsetY)
+        if crosshair.transform != target { crosshair.transform = target }
     }
 }

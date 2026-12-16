@@ -86,16 +86,20 @@ public class PTPitchView: UIView {
         // 1. 更新文字状态
         guard degrees.isFinite, degrees > Double(Int.min), degrees < Double(Int.max) else { return }
         let intAngle = Int(degrees)
+        let text: String
+        let color: UIColor
         if intAngle > 3 {
-            angleLabel.text = PTDashboardConfig.language(key: "pitch_up", abs(intAngle))
-            angleLabel.textColor = .systemRed
+            text = PTDashboardConfig.language(key: "pitch_up", abs(intAngle))
+            color = .systemRed
         } else if intAngle < -3 {
-            angleLabel.text = PTDashboardConfig.language(key: "pitch_down", abs(intAngle))
-            angleLabel.textColor = .systemOrange
+            text = PTDashboardConfig.language(key: "pitch_down", abs(intAngle))
+            color = .systemOrange
         } else {
-            angleLabel.text = PTDashboardConfig.languageFunc(text: "pitch_normal")
-            angleLabel.textColor = .systemGreen
+            text = PTDashboardConfig.languageFunc(text: "pitch_normal")
+            color = .systemGreen
         }
+        if angleLabel.text != text { angleLabel.text = text }
+        if angleLabel.textColor != color { angleLabel.textColor = color }
         
         // 2. 执行绝美的物理动画
         // 将角度转换为弧度 Radian

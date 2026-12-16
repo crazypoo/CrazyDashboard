@@ -78,12 +78,14 @@ public class PTBumpMeterView: UIView {
         }
         
         // 智能情绪变色引擎
+        let color: UIColor
         if absForce < 0.5 {
-            progressBar.progressTintColor = .systemGreen // 铺装路面，轻微震动
+            color = .systemGreen // 铺装路面，轻微震动
         } else if absForce < 1.2 {
-            progressBar.progressTintColor = .systemOrange // 非铺装路面，碎石林道
+            color = .systemOrange // 非铺装路面，碎石林道
         } else {
-            progressBar.progressTintColor = .systemRed // 炮弹坑、飞坡落地！
+            color = .systemRed // 炮弹坑、飞坡落地！
         }
+        if progressBar.progressTintColor != color { progressBar.progressTintColor = color }
     }
 }

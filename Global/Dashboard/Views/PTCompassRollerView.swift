@@ -21,6 +21,7 @@ public class PTCompassRollerView: PTDashboardBaseView {
     private let fullCircleWidth: CGFloat = 1440.0
     
     private var containerLeftConstraint: Constraint?
+    private var renderedHeadingOffset: CGFloat?
     
     let viewDirection = [PTDashboardConfig.languageFunc(text: "direction_north"), PTDashboardConfig.languageFunc(text: "direction_north_east"), PTDashboardConfig.languageFunc(text: "direction_east"), PTDashboardConfig.languageFunc(text: "direction_south_east"), PTDashboardConfig.languageFunc(text: "direction_south"), PTDashboardConfig.languageFunc(text: "direction_south_west"), PTDashboardConfig.languageFunc(text: "direction_west"), PTDashboardConfig.languageFunc(text: "direction_north_west")]
     
@@ -127,21 +128,31 @@ public class PTCompassRollerView: PTDashboardBaseView {
     
     // 传入 0.0 ~ 359.9 度的车头朝向
     public func updateHeading(_ degree: Double) {
+        // GPS may report an unavailable/nonfinite course. Never convert
+        // invalid input to Int or feed it to a layout constraint.
+        guard degree.isFinite, degree >= 0 else { return }
         let safeDegree = degree.truncatingRemainder(dividingBy: 360.0)
         let progress = CGFloat(safeDegree / 360.0)
         
         // 1. 移动标尺容器
         let targetOffset = -(fullCircleWidth * (1.0 + progress))
-        self.containerLeftConstraint?.update(offset: targetOffset)
-        
         // 2. 更新底部的精确度数文字
         let directionText = getDirectionString(safeDegree)
-        self.degreeLabel.text = "\(Int(safeDegree))° \(directionText)"
-        
-        // 3. 执行动画
-        UIView.animate(withDuration: 0.1, delay: 0, options: [.curveLinear, .beginFromCurrentState], animations: {
-            self.layoutIfNeeded()
-        }, completion: nil)
+        let text = "\(Int(safeDegree))° \(directionText)"
+        if degreeLabel.text != text { degreeLabel.text = text }
+        guard renderedHeadingOffset != targetOffset else { return }
+        renderedHeadingOffset = targetOffset
+        containerLeftConstraint?.update(offset: targetOffset)
+
+        // Ordinary compass presentation only; preserve the exact heading.
+        let changes = { self.layoutIfNeeded() }
+        if window?.windowScene?.activationState == .foregroundActive,
+           !UIAccessibility.isReduceMotionEnabled {
+            UIView.animate(withDuration: 0.1, delay: 0, options: [.curveLinear, .beginFromCurrentState],
+                           animations: changes, completion: nil)
+        } else {
+            UIView.performWithoutAnimation(changes)
+        }
     }
     
     // 辅助方法：根据度数智能计算方向中文
