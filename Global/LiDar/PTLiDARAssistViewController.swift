@@ -37,6 +37,9 @@ final class PTLiDARAssistViewController: PTMotoBaseViewController {
     private var frozenSnapshot: PTLiDARProximitySnapshot?
     private var obdSpeedTimer: Timer?
     private var lastHapticAt = Date.distantPast
+    private var permissionPageVisible = false
+    private var permissionDeniedReported = false
+    private var pendingPermissionDenied = false
 
     // EN: Resolve the MainActor singleton inside the initializer instead of a default argument.
     // ES: Resuelve el singleton del MainActor dentro del inicializador y no en un argumento predeterminado.
@@ -64,6 +67,7 @@ final class PTLiDARAssistViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        permissionPageVisible = true
         lidarManager.delegate = self
         obdSpeedTimer?.invalidate()
         obdSpeedTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -81,14 +85,34 @@ final class PTLiDARAssistViewController: PTMotoBaseViewController {
         }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        presentPendingPermissionDenied()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        permissionPageVisible = false
+        if (isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true),
+           lidarManager.isWaitingForCameraPermission {
+            lidarManager.stop()
+        }
+    }
+
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        pendingPermissionDenied = false
         obdSpeedTimer?.invalidate()
         obdSpeedTimer = nil
         // EN: LiDAR is foreground-only and never keeps the camera alive after leaving this page.
         // ES: LiDAR solo funciona en primer plano y nunca mantiene la cámara al salir de esta página.
         // 中文：LiDAR 仅前台运行，离开页面后绝不继续占用摄像头。
         lidarManager.stop()
+    }
+
+    @MainActor deinit {
+        obdSpeedTimer?.invalidate()
+        NotificationCenter.default.removeObserver(self)
     }
 
     override func viewDidLayoutSubviews() {
@@ -249,6 +273,8 @@ final class PTLiDARAssistViewController: PTMotoBaseViewController {
     }
 
     private func configureObservers() {
+        NotificationCenter.default.addObserver(self, selector: #selector(permissionSceneDidActivate(_:)),
+                                               name: UIScene.didActivateNotification, object: nil)
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(locationDidUpdate(_:)),
@@ -264,7 +290,8 @@ final class PTLiDARAssistViewController: PTMotoBaseViewController {
 
     @objc private func modeChanged() {
         let mode: PTLiDARAssistMode = modeControl.selectedSegmentIndex == 0 ? .mountedLowSpeed : .garageMeasure
-        if lidarManager.isRunning { lidarManager.stop() }
+        if lidarManager.isRunning || lidarManager.isWaitingForCameraPermission { lidarManager.stop() }
+        pendingPermissionDenied = false
         setSelectedMode(mode)
         latestSnapshot = nil
         frozenSnapshot = nil
@@ -272,11 +299,14 @@ final class PTLiDARAssistViewController: PTMotoBaseViewController {
     }
 
     @objc private func startOrResume() {
+        guard permissionPageVisible, !lidarManager.isWaitingForCameraPermission else { return }
         if lidarManager.isRunning {
             stopScanning()
             return
         }
 
+        permissionDeniedReported = false
+        pendingPermissionDenied = false
         let mode: PTLiDARAssistMode = modeControl.selectedSegmentIndex == 0 ? .mountedLowSpeed : .garageMeasure
         if lidarManager.state == .interrupted {
             lidarManager.resumeAfterSystemInterruption()
@@ -285,7 +315,7 @@ final class PTLiDARAssistViewController: PTMotoBaseViewController {
         let result = lidarManager.start(mode: mode)
         switch result {
         case .cameraPermissionDenied:
-            showMessage(localized("lidar_camera_permission_denied"))
+            reportCameraPermissionDenied()
         case .unsupported:
             showMessage(localized("lidar_unsupported"))
         case .failed(let message):
@@ -371,7 +401,7 @@ final class PTLiDARAssistViewController: PTMotoBaseViewController {
                 zoneLabels[zone]?.textColor = .white
             }
             speedLabel.text = localized("lidar_speed_unavailable")
-            stateLabel.text = localized("lidar_state_idle")
+            stateLabel.text = localized("lidar_state_\(lidarManager.state.rawValue)")
             warningLabel.text = localized("lidar_ready")
         }
         updateControls()
@@ -383,6 +413,8 @@ final class PTLiDARAssistViewController: PTMotoBaseViewController {
             lidarManager.state == .interrupted ? localized("lidar_resume") : running ? localized("lidar_stop") : localized("lidar_start"),
             for: .normal
         )
+        startButton.isEnabled = !lidarManager.isWaitingForCameraPermission
+        startButton.accessibilityValue = stateLabel.text
         freezeButton.isEnabled = latestSnapshot != nil
         saveButton.isEnabled = frozenSnapshot != nil || latestSnapshot != nil
     }
@@ -400,6 +432,28 @@ final class PTLiDARAssistViewController: PTMotoBaseViewController {
         case .warning: return .systemOrange
         case .critical: return .systemRed
         }
+    }
+
+    private func reportCameraPermissionDenied() {
+        guard permissionPageVisible, !permissionDeniedReported else { return }
+        permissionDeniedReported = true
+        pendingPermissionDenied = true
+        presentPendingPermissionDenied()
+    }
+
+    @objc private func permissionSceneDidActivate(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene,
+              scene === viewIfLoaded?.window?.windowScene else { return }
+        presentPendingPermissionDenied()
+    }
+
+    private func presentPendingPermissionDenied() {
+        guard pendingPermissionDenied, permissionPageVisible,
+              navigationController?.topViewController === self,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              presentedViewController == nil, !isMovingFromParent, !isBeingDismissed else { return }
+        pendingPermissionDenied = false
+        showMessage(localized("lidar_camera_permission_denied"))
     }
 
     private func showMessage(_ message: String) {
@@ -422,7 +476,7 @@ extension PTLiDARAssistViewController: PTLiDARCollisionDelegate {
 
     func lidarManager(_ manager: PTLiDARCollisionManager, didChangeState state: PTLiDARRunState, reason: PTLiDARStandbyReason) {
         if state == .permissionDenied {
-            showMessage(localized("lidar_camera_permission_denied"))
+            reportCameraPermissionDenied()
         }
         render(snapshot: latestSnapshot)
     }
