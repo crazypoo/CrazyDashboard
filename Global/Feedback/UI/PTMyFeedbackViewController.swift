@@ -129,12 +129,16 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
             let local = try? await PTFeedbackManager.shared.feedbackRecords()
             guard !Task.isCancelled, self?.generation == revision, self?.visible == true else { return }
             if let local { self?.applyRecords(local) }
-            let remote = try? await PTFeedbackManager.shared.refreshStatuses()
+            // Use the same ordered status delivery path as push/foreground
+            // refresh. Manual refresh does not deliver a local push alert.
+            let outcome = await PTFeedbackNotificationCoordinator.shared.refresh(trigger: .manual)
+            guard !Task.isCancelled, self?.generation == revision, self?.visible == true else { return }
+            let refreshed = try? await PTFeedbackManager.shared.feedbackRecords()
             guard !Task.isCancelled, let self, self.visible, self.generation == revision else { return }
             self.refreshTask = nil
             self.didFinishRefresh = true
-            self.didFailRefresh = remote == nil
-            if let remote { self.applyRecords(remote) }
+            self.didFailRefresh = outcome == .failed || refreshed == nil
+            if let refreshed { self.applyRecords(refreshed) }
             self.tableView.refreshControl?.endRefreshing()
             self.renderState()
         }
