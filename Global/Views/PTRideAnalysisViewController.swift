@@ -747,15 +747,16 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
                   let url = try? await PTDataPersistenceActor.shared.ensureLocalFileURL(
                     fileName: imageName, downloadTimeout: 8
                   ), !Task.isCancelled else { return }
-            let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
-            let version = try? url.resourceValues(forKeys: keys)
+            let version = await PTOrdinaryFileVersionReader.shared.version(at: url)
+            guard !Task.isCancelled, self?.routeThumbnailGeneration == generation else { return }
             guard let bitmap = await PTOrdinaryBitmapExecutor.shared.bitmap(
                 at: url, targetSize: CGSize(width: 1024, height: 1024)
-            ), !Task.isCancelled, let self, self.pageVisible,
+            ), !Task.isCancelled else { return }
+            let current = await PTOrdinaryFileVersionReader.shared.version(at: url)
+            guard !Task.isCancelled, let self, self.pageVisible,
                   self.routeThumbnailGeneration == generation, let imageView,
-                  self.routeImageView === imageView else { return }
-            let current = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: keys)
-            guard current?.fileSize == version?.fileSize,
+                  self.routeImageView === imageView,
+                  current?.fileSize == version?.fileSize,
                   current?.contentModificationDate == version?.contentModificationDate else { return }
             imageView.image = UIImage(cgImage: bitmap)
             self.routeThumbnailLoaded = true
