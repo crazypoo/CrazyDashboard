@@ -157,6 +157,23 @@ public struct PTReceiptDraft: Equatable, Sendable {
     }
 }
 
+// Serialize the local Vision work off the UI actor. No receipt content,
+// observations or error strings are logged or sent across the boundary.
+private actor PTReceiptRecognitionWorker {
+    static let shared = PTReceiptRecognitionWorker()
+
+    func recognize(_ image: CGImage) throws -> String {
+        try Task.checkCancellation()
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.revision = VNRecognizeTextRequestRevision2
+        request.recognitionLanguages = ["zh-Hans", "en-US", "fr-FR", "de-DE", "es-ES", "it-IT", "tr-TR"]
+        try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+        try Task.checkCancellation()
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+    }
+}
+
 // EN: A small UIKit editor keeps the import flow explicit and reversible.
 // ES: Un editor UIKit pequeño mantiene el flujo de importación explícito y reversible.
 // 中文：轻量 UIKit 编辑器让导入流程明确且可撤销。
@@ -176,14 +193,26 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
     private let currencyField = UITextField()
     private let dateField = UITextField()
     private let notesField = UITextView()
+    private let originalVehicleID: UUID?
+    private var pickerID: UUID?
+    private var recognitionID: UUID?
+    private var recognitionTask: Task<Void, Never>?
+    private var isSaving = false
+    private var acceptingResults = false
+
+    private var ownsPresentation: Bool {
+        acceptingResults && navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil
+    }
 
     lazy var saveButton:PTBaseButton = {
         let view = PTBaseButton(type: .custom)
         view.titleLabel?.font = .appfont(size: 16)
         view.setTitleColor(.white, for: .normal)
         view.setTitle(localized("garage_receipt_save"), for: .normal)
-        view.addActionHandlers(handler: { _ in
-            self.saveDraft()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.saveDraft()
         })
         view.bounds = .init(origin: .zero, size: .init(width: view.sizeFor().width + 20, height: PTAppBaseConfig.share.navBarButtonSize))
         return view
@@ -191,6 +220,7 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
     
     init(store: PTMotorcycleGarageStore) {
         self.store = store
+        self.originalVehicleID = store.currentVehicle?.id
         super.init(nibName: nil, bundle: nil)
     }
 
@@ -208,11 +238,27 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
     
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        acceptingResults = true
         setCustomRightButtons(buttons: [saveButton])
     }
 
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        // A photo sheet is not a departure from the receipt editor.
+        if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            acceptingResults = false
+            pickerID = nil
+            cancelRecognition()
+        }
+    }
+
+    @MainActor deinit { recognitionTask?.cancel() }
+
+    private func cancelRecognition() {
+        recognitionID = nil
+        recognitionTask?.cancel()
+        recognitionTask = nil
+        saveButton.isEnabled = !isSaving
     }
 
     private func configureView() {
@@ -228,11 +274,14 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
 
         statusLabel.textColor = .systemGray
         statusLabel.numberOfLines = 0
-        statusLabel.font = .systemFont(ofSize: 13)
+        statusLabel.font = .preferredFont(forTextStyle: .footnote)
+        statusLabel.adjustsFontForContentSizeCategory = true
 
         recognizedTextView.backgroundColor = UIColor.white.withAlphaComponent(0.08)
         recognizedTextView.textColor = .white
-        recognizedTextView.font = .systemFont(ofSize: 14)
+        recognizedTextView.font = .preferredFont(forTextStyle: .body)
+        recognizedTextView.adjustsFontForContentSizeCategory = true
+        recognizedTextView.accessibilityLabel = localized("garage_receipt_review_hint")
         recognizedTextView.layer.cornerRadius = 10
         recognizedTextView.heightAnchor.constraint(equalToConstant: 120).isActive = true
 
@@ -243,7 +292,8 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
 
         notesField.backgroundColor = UIColor.white.withAlphaComponent(0.08)
         notesField.textColor = .white
-        notesField.font = .systemFont(ofSize: 14)
+        notesField.font = .preferredFont(forTextStyle: .body)
+        notesField.adjustsFontForContentSizeCategory = true
         notesField.layer.cornerRadius = 10
         notesField.heightAnchor.constraint(equalToConstant: 90).isActive = true
 
@@ -259,7 +309,7 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
             scrollView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 12),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
             contentStack.topAnchor.constraint(equalTo: scrollView.contentLayoutGuide.topAnchor),
             contentStack.leadingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.leadingAnchor),
             contentStack.trailingAnchor.constraint(equalTo: scrollView.contentLayoutGuide.trailingAnchor),
@@ -307,7 +357,10 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
             $0.tintColor = PTDashboardConfig.shared.appMainColor
             $0.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
             $0.leftViewMode = .always
-            $0.heightAnchor.constraint(equalToConstant: 42).isActive = true
+            $0.font = .preferredFont(forTextStyle: .body)
+            $0.adjustsFontForContentSizeCategory = true
+            $0.accessibilityLabel = $0.placeholder
+            $0.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
             $0.layer.cornerRadius = 9
         }
         [odometerField, litersField, amountField].forEach { $0.keyboardType = .decimalPad }
@@ -320,13 +373,19 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
         button.setTitleColor(.white, for: .normal)
         button.backgroundColor = PTDashboardConfig.shared.appMainColor
         button.layer.cornerRadius = 9
-        button.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        button.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        button.titleLabel?.numberOfLines = 0
+        button.titleLabel?.textAlignment = .center
         button.addTarget(self, action: action, for: .touchUpInside)
-        button.heightAnchor.constraint(equalToConstant: 42).isActive = true
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         return button
     }
 
     @objc private func choosePhoto() {
+        guard ownsPresentation, !isSaving else { return }
+        let requestID = UUID()
+        pickerID = requestID
         var cam = PTMediaLibCameraOptions()
         cam.allowTakePhoto = true
         cam.allowRecordVideo = false
@@ -343,36 +402,75 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
         option.cameraOptions = cam
         let vc = PTMediaLibViewController()
         vc.selectionOptions = option
-        vc.mediaLibShow()
-        vc.selectImageBlock = { result, isOriginal in
-            if !result.isEmpty,let firstImge = result.first?.image,let imageData = firstImge.jpegData(compressionQuality: 1) {
-                self.receive(imageData: imageData)
-            } else {
-                PTGCDManager.shared.runOnMain {}
-            }
+        vc.selectImageBlock = { [weak self] result, _ in
+            guard let self, self.pickerID == requestID else { return }
+            self.pickerID = nil
+            guard self.acceptingResults, self.navigationController?.topViewController === self,
+                  let image = result.first?.image else { return }
+            self.receive(image: image)
         }
+        // Keep the same PTools picker and sheet style, but present from
+        // this editor's own scene instead of the global current controller.
+        let navigation = PTBaseNavControl(rootViewController: vc)
+        let height = max(1, (view.window?.bounds.height ?? view.bounds.height) - view.safeAreaInsets.top)
+        let sheet = PTSheetViewController(controller: navigation, sizes: [.fixed(height)])
+        sheet.overlayColor = UIColor(white: 0, alpha: 0.25)
+        present(sheet, animated: true)
     }
 
     @objc private func recognizeCurrentImage() {
-        guard let image = imageView.image, let data = image.jpegData(compressionQuality: 0.9) else {
+        guard ownsPresentation, recognitionTask == nil, !isSaving else { return }
+        guard let image = imageView.image else {
             showMessage(localized("garage_receipt_need_photo"))
             return
         }
-        receive(imageData: data)
+        receive(image: image)
     }
 
-    private func receive(imageData: Data) {
-        guard let image = UIImage(data: imageData) else { return }
+    private var editedFields: [String] {
+        [titleField.text ?? "", odometerField.text ?? "", litersField.text ?? "",
+         amountField.text ?? "", currencyField.text ?? "", dateField.text ?? "", notesField.text ?? ""]
+    }
+
+    private func receive(image: UIImage) {
+        cancelRecognition()
         imageView.image = image
+        guard let cgImage = image.cgImage else {
+            statusLabel.text = localized("garage_receipt_no_text")
+            return
+        }
+        let id = UUID()
+        let originalFields = editedFields
+        recognitionID = id
+        saveButton.isEnabled = false
         statusLabel.text = localized("garage_receipt_recognizing")
-        PTVision.share.findText(withImage: image,recognitionLanguages: ["zh-Hans", "en-US", "fr-FR", "de-DE", "es-ES", "it-IT", "tr-TR"]) { resultText, textObservations in
-            let text = textObservations.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
-            self.recognizedTextView.text = text
-            let draft = PTReceiptDraft.fromRecognizedText(text)
-            self.apply(draft: draft)
-            self.statusLabel.text = text.isEmpty
-                ? self.localized("garage_receipt_no_text")
-                : self.localized("garage_receipt_review_hint")
+        recognizedTextView.text = ""
+        recognitionTask = Task { @MainActor [weak self] in
+            defer {
+                if let self, self.recognitionID == id {
+                    self.recognitionID = nil
+                    self.recognitionTask = nil
+                    self.saveButton.isEnabled = !self.isSaving
+                }
+            }
+            do {
+                let text = try await PTReceiptRecognitionWorker.shared.recognize(cgImage)
+                guard !Task.isCancelled, let self, self.acceptingResults,
+                      self.recognitionID == id else { return }
+                self.recognizedTextView.text = text
+                // Do not erase fields manually edited while OCR was running.
+                if !text.isEmpty, self.editedFields == originalFields {
+                    self.apply(draft: PTReceiptDraft.fromRecognizedText(text))
+                }
+                self.statusLabel.text = self.localized(text.isEmpty
+                    ? "garage_receipt_no_text" : "garage_receipt_review_hint")
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled, let self, self.acceptingResults,
+                      self.recognitionID == id else { return }
+                self.statusLabel.text = self.localized("garage_receipt_no_text")
+            }
         }
     }
 
@@ -387,7 +485,8 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
     }
 
     @objc private func saveDraft() {
-        guard store.currentVehicle != nil else {
+        guard ownsPresentation, recognitionTask == nil, !isSaving else { return }
+        guard let originalVehicleID, store.currentVehicle?.id == originalVehicleID else {
             showMessage(localized("garage_no_vehicle"))
             return
         }
@@ -427,6 +526,9 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
         }
 
         if success {
+            isSaving = true
+            saveButton.isEnabled = false
+            pickerID = nil
             navigationController?.popViewController(animated: true)
         } else {
             showMessage(localized("garage_invalid_input"))
@@ -460,6 +562,7 @@ final class PTGarageReceiptScanViewController: PTMotoBaseViewController {
     }
 
     private func showMessage(_ message: String) {
+        guard ownsPresentation else { return }
         let alert = UIAlertController(title: localized("alert_title"), message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: localized("button_confirm"), style: .default))
         present(alert, animated: true)
