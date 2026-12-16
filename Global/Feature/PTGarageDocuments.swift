@@ -359,6 +359,8 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     private weak var activeDocumentPicker: UIDocumentPickerViewController?
     private weak var activeScanner: VNDocumentCameraViewController?
     private var pendingImportError: String?
+    private var pickerTransitionTask: Task<Void, Never>?
+    private var pickerTransitionID: UUID?
     private var navigationTopConstraint: Constraint?
     private var lastNavigationTopInset: CGFloat?
 
@@ -370,11 +372,17 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
             activeDocumentPicker = nil
             activeScanner = nil
             pendingImportError = nil
+            pickerTransitionID = nil
+            pickerTransitionTask?.cancel()
+            pickerTransitionTask = nil
             cancelImport()
         }
     }
 
-    @MainActor deinit { importTask?.cancel() }
+    @MainActor deinit {
+        importTask?.cancel()
+        pickerTransitionTask?.cancel()
+    }
 
     private var ownsVisiblePresentation: Bool {
         acceptingPickerResults && navigationController?.topViewController === self &&
@@ -521,7 +529,7 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
 
     @objc private func showAddMenu() {
         guard ownsVisiblePresentation, importTask == nil, activeDocumentPicker == nil,
-              activeScanner == nil else { return }
+              activeScanner == nil, pickerTransitionTask == nil else { return }
         guard store.metadataReadable else {
             showMessage(PTGarageAttachmentError.storageUnavailable.localizedDescription)
             return
@@ -534,12 +542,16 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         alert.addAction(UIAlertAction(
             title: PTDashboardConfig.languageFunc(text: "garage_document_import"),
             style: .default
-        ) { [weak self] _ in self?.presentDocumentPicker() })
+        ) { [weak self, weak alert] _ in
+            self?.afterAddMenuDismisses(alert, scan: false)
+        })
         if VNDocumentCameraViewController.isSupported {
             alert.addAction(UIAlertAction(
                 title: PTDashboardConfig.languageFunc(text: "garage_document_scan"),
                 style: .default
-            ) { [weak self] _ in self?.presentDocumentScanner() })
+            ) { [weak self, weak alert] _ in
+                self?.afterAddMenuDismisses(alert, scan: true)
+            })
         }
         alert.addAction(UIAlertAction(
             title: PTDashboardConfig.languageFunc(text: "button_cancel"),
@@ -552,8 +564,35 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         present(alert, animated: true)
     }
 
+    private func afterAddMenuDismisses(_ menu: UIAlertController?, scan: Bool) {
+        guard acceptingPickerResults, pickerTransitionTask == nil else { return }
+        let id = UUID()
+        pickerTransitionID = id
+        pickerTransitionTask = Task { @MainActor [weak self, weak menu] in
+            defer {
+                if self?.pickerTransitionID == id {
+                    self?.pickerTransitionID = nil
+                    self?.pickerTransitionTask = nil
+                }
+            }
+            for _ in 0..<40 {
+                guard !Task.isCancelled, self?.pickerTransitionID == id,
+                      self?.acceptingPickerResults == true,
+                      self?.navigationController?.topViewController === self else { return }
+                guard let presented = self?.presentedViewController else {
+                    if scan { self?.presentDocumentScanner() }
+                    else { self?.presentDocumentPicker() }
+                    return
+                }
+                guard presented === menu else { return }
+                do { try await Task.sleep(nanoseconds: 25_000_000) }
+                catch { return }
+            }
+        }
+    }
+
     private func presentDocumentPicker() {
-        guard acceptingPickerResults, navigationController?.topViewController === self,
+        guard ownsVisiblePresentation, navigationController?.topViewController === self,
               viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
               activeDocumentPicker == nil, activeScanner == nil, importTask == nil else { return }
         let picker = UIDocumentPickerViewController(
@@ -567,7 +606,7 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     }
 
     private func presentDocumentScanner() {
-        guard acceptingPickerResults, navigationController?.topViewController === self,
+        guard ownsVisiblePresentation, navigationController?.topViewController === self,
               viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
               activeDocumentPicker == nil, activeScanner == nil, importTask == nil else { return }
         let scanner = VNDocumentCameraViewController()

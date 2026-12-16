@@ -216,7 +216,7 @@ public class PTLocationEngine: NSObject, AMapLocationManagerDelegate { // ðŸŒŸ ä
         }
         PTLogger.debug("location.single.requested", category: .location)
         locationManager.requestLocation(withReGeocode: false, completionBlock: { (location, reGeocode, error) in
-            if let error = error {
+            if error != nil {
                 PTLogger.warning("location.single.failed", category: .location)
                 completion(nil)
             } else {

@@ -22,6 +22,8 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
     private var permissionRequestID: UUID?
     private var pendingErrorKey: String?
     private var navigationTop: NSLayoutConstraint?
+    private var presentationTask: Task<Void, Never>?
+    private var presentationID: UUID?
 
     private var ownsPresentation: Bool {
         pageVisible && navigationController?.topViewController === self &&
@@ -85,6 +87,9 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         observer = nil
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
             pendingErrorKey = nil
+            presentationID = nil
+            presentationTask?.cancel()
+            presentationTask = nil
         }
     }
 
@@ -94,6 +99,7 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
     }
 
     @MainActor deinit {
+        presentationTask?.cancel()
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
@@ -362,12 +368,16 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
             alert.addAction(UIAlertAction(
                 title: PTDashboardConfig.language(key: "alarm_duration_minutes", minutes),
                 style: .default
-            ) { [weak self] _ in
-                self?.startTimer(kind: kind, minutes: minutes)
+            ) { [weak self, weak alert] _ in
+                self?.afterAlertDismisses(alert) { [weak self] in
+                    self?.startTimer(kind: kind, minutes: minutes)
+                }
             })
         }
-        alert.addAction(UIAlertAction(title: localized("alarm_custom_minutes"), style: .default) { [weak self] _ in
-            self?.presentCustomDuration(kind: kind)
+        alert.addAction(UIAlertAction(title: localized("alarm_custom_minutes"), style: .default) { [weak self, weak alert] _ in
+            self?.afterAlertDismisses(alert) { [weak self] in
+                self?.presentCustomDuration(kind: kind)
+            }
         })
         alert.addAction(UIAlertAction(title: localized("button_cancel"), style: .cancel))
         if let popover = alert.popoverPresentationController {
@@ -377,7 +387,35 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         present(alert, animated: true)
     }
 
+    private func afterAlertDismisses(_ source: UIAlertController?, action: @escaping @MainActor () -> Void) {
+        guard presentationTask == nil else { return }
+        let id = UUID()
+        presentationID = id
+        presentationTask = Task { @MainActor [weak self, weak source] in
+            defer {
+                if self?.presentationID == id {
+                    self?.presentationID = nil
+                    self?.presentationTask = nil
+                }
+            }
+            for _ in 0..<40 {
+                guard !Task.isCancelled, self?.presentationID == id,
+                      self?.navigationController?.topViewController === self,
+                      self?.viewIfLoaded?.window != nil else { return }
+                guard let presented = self?.presentedViewController else {
+                    guard self?.ownsPresentation == true else { return }
+                    action()
+                    return
+                }
+                guard presented === source else { return }
+                do { try await Task.sleep(nanoseconds: 25_000_000) }
+                catch { return }
+            }
+        }
+    }
+
     private func presentCustomDuration(kind: PTMotoAlarmKind) {
+        guard ownsPresentation else { return }
         let alert = UIAlertController(
             title: localized("alarm_custom_minutes"),
             message: localized("alarm_custom_minutes_hint"),
@@ -389,11 +427,14 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         }
         alert.addAction(UIAlertAction(title: localized("button_cancel"), style: .cancel))
         alert.addAction(UIAlertAction(title: localized("button_confirm"), style: .default) { [weak self, weak alert] _ in
-            guard let minutes = Int(alert?.textFields?.first?.text ?? "") else {
-                self?.showError(PTMotoAlarmError.invalidDuration)
-                return
+            let minutes = Int(alert?.textFields?.first?.text ?? "")
+            self?.afterAlertDismisses(alert) { [weak self] in
+                guard let minutes else {
+                    self?.showError(PTMotoAlarmError.invalidDuration)
+                    return
+                }
+                self?.startTimer(kind: kind, minutes: minutes)
             }
-            self?.startTimer(kind: kind, minutes: minutes)
         })
         present(alert, animated: true)
     }
