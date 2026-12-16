@@ -5,6 +5,7 @@
 
 import Foundation
 import UIKit
+import PToolsLogging
 
 nonisolated public enum PTFeedbackRefreshTrigger: Sendable {
     case cloudKitPush
@@ -16,10 +17,28 @@ public actor PTFeedbackNotificationCoordinator {
     public static let shared = PTFeedbackNotificationCoordinator()
 
     private init() {}
+    private var refreshTail: Task<UIBackgroundFetchResult, Never>?
+    private var refreshID: UUID?
 
     public func refresh(
         trigger: PTFeedbackRefreshTrigger
     ) async -> UIBackgroundFetchResult {
+        let predecessor = refreshTail
+        let id = UUID()
+        let task = Task { [weak self] in
+            _ = await predecessor?.value
+            guard let self else { return UIBackgroundFetchResult.failed }
+            return await self.performRefresh(trigger: trigger)
+        }
+        refreshTail = task
+        refreshID = id
+        defer {
+            if refreshID == id { refreshTail = nil; refreshID = nil }
+        }
+        return await task.value
+    }
+
+    private func performRefresh(trigger: PTFeedbackRefreshTrigger) async -> UIBackgroundFetchResult {
         do {
             let changes =
                 try await PTFeedbackManager.shared
@@ -44,12 +63,7 @@ public actor PTFeedbackNotificationCoordinator {
 
             return .newData
         } catch {
-            #if DEBUG
-            print(
-                "[Feedback] status refresh failed:",
-                error.localizedDescription
-            )
-            #endif
+            PTLogger.warning("feedback.status_refresh.failed", category: .general)
             return .failed
         }
     }
