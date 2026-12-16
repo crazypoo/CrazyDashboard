@@ -749,7 +749,7 @@ Start checkpoint `33e3912ceee4b90f8b2471c46168516e92289c60`. Original CD-MODERN-
 | CD-MODERN-006 | PENDING |
 | CD-MODERN-007 | PENDING |
 | CD-MODERN-008 | PARTIAL |
-| CD-MODERN-009 | PENDING |
+| CD-MODERN-009 | DOCUMENTED — current feature/source matrix and evidence requirements recorded in BA handoff; no runtime baseline claimed |
 | CD-MODERN-010 | PARTIAL |
 | CD-MODERN-011 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-012 | CODE IMPLEMENTED — verification pending |
@@ -766,7 +766,7 @@ Start checkpoint `33e3912ceee4b90f8b2471c46168516e92289c60`. Original CD-MODERN-
 | CD-MODERN-023 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-024 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-025 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-026 | PARTIAL |
+| CD-MODERN-026 | CODE IMPLEMENTED — existing production owner ledger now separates UUID owners from legacy reference counts in Context and Theme engines; observer generation invalidates queued callbacks across last release/restart; existing and new pure fixtures cover duplicate release, Dashboard/Pit Wall/Twin coexistence and rapid reentry; integration/scene runtime verification delegated |
 | CD-MODERN-027 | RETAINED — frozen manager dedup verified statically; acceptance pending |
 | CD-MODERN-028 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-029 | CODE IMPLEMENTED — prior scene-owned update/feedback presentation plus explicitly cancelled update presentation task on resignation/disconnect; verification delegated |
@@ -846,14 +846,14 @@ Start checkpoint `33e3912ceee4b90f8b2471c46168516e92289c60`. Original CD-MODERN-
 | CD-MODERN-103 | PARTIAL — prior lifecycle/cancellation gates and bounded community/notification refresh queues; feedback status manager serializes all status refresh calls with eight-admission limit, 30-second queue eligibility, cancellation and configuration/history generation, storage actor checks purge epoch. My Feedback uses same notification coordinator as foreground/push; manual trigger does not deliver local push alerts. Shared history recovery and journal epoch guard. Running network timeout, direct compatibility caller delivery semantics, cross-trigger notification acceptance and wider audit remain |
 | CD-MODERN-104 | PARTIAL — prior immutable display/media/replay projections plus Sendable status/recovery scopes containing only local UUIDs and in-memory epochs; no new unchecked Sendable or raw vehicle fields. Wider compiler audit remains |
 | CD-MODERN-105 | PARTIAL — prior bounded media/IO and attachment exclusive publication plus single pending replay pagination mutation without capturing entire replay session per cell; broader IO and peak acceptance remain |
-| CD-MODERN-106 | PARTIAL — prior date/schema contract checks plus directly linked PToolsDate explicit millisecond conversion and calendar/time-zone/selected-locale context in feedback reply display, existing DateFormatter styles and server epoch fields retained. PToolsModel decoding integration and old-format fixture acceptance remain |
+| CD-MODERN-106 | CODE IMPLEMENTED — existing PToolsDate feedback epoch/calendar/locale adapter plus pinned explicit PToolsModelCore strict decodeRaw on the ordinary update manifest, preserving native Codable ISO8601 and 512 KiB contract; production codec comparison and rejection fixtures authored, previous history compatibility fixtures retained. No persisted/cloud/protocol format migration; build and runtime compatibility delegated |
 | CD-MODERN-107 | CODE IMPLEMENTED — actual pinned PToolsConstraintLayout opt-in on ordinary announcement detail, PTLayout transaction and mutable top-offset handle, validated transaction failure falls back to a single native constraint set. Existing other SnapKit pages unchanged; layout/rotation acceptance delegated |
 | CD-MODERN-108 | PARTIAL — app-only exact-revision direct product graph expanded with twelve products (six previously transitive imports and six new ordinary capabilities); legacy compatibility product/exports and lockfiles retained. No full import count, resolver/resource/duplicate-symbol acceptance yet |
 | CD-MODERN-109 | DOCUMENTED — candidate and existing upstream API comparison |
 | CD-MODERN-110 | DOCUMENTED — isolated generic proposals in app repository only |
 | CD-MODERN-111 | PENDING |
 | CD-MODERN-112 | PENDING |
-| CD-MODERN-113 | PARTIAL |
+| CD-MODERN-113 | PARTIAL — actual repository codec/index/merge synthetic fixtures at 100, 1000, 10000 reports authored, with vehicle/time/ID/tombstone checks; disk P95, UI, iCloud and physical performance verification delegated |
 | CD-MODERN-114 | PENDING |
 | CD-MODERN-115 | PENDING |
 | CD-MODERN-116 | PARTIAL |
@@ -919,3 +919,34 @@ Record device model, iOS/watchOS, app version/build, tested commit, fixture iden
 ### AZ cumulative accounting
 
 70/120 code/fixture implemented (58.33%), 27 partial, 8 retained, 4 documented, 11 pending; **82/120 code + retained + documented (68.33%)**. 117/118 documented, 100/119 advance pending to partial. No new fully closed source item claimed for broad tasks; 38 still not fully closed including gates. No Xcode compilation, XCTest execution, package resolution, Actions, device, vehicle, performance or rollback run. The user owns verification; document delivery is not validation.
+
+
+## Continuation batch BA — shared presentation ownership, strict ordinary model codec and scale fixtures
+
+- 026/103/104: production Context and Theme engines use one owner ledger with independent legacy reference count and identified owner set. An unmatched legacy stop cannot remove UUID owners. First owner installs observers; only last release removes them. New observer generation prevents queued old notifications from repainting a restarted or stopped engine. Existing public start/stop and acquire/release retained. New synthetic owner fixtures cover Pit Wall-only, simultaneous Dashboard/Twin/Pit Wall, duplicate actions, legacy imbalance and simulated scene reentry; actual observer and scene runtime tests remain delegated. No raw telemetry, transport, timing thresholds or safety policy changes.
+- 031/040/102/103/108: update alert actions now require matching scope + presentation UUID and active scene; disconnect uses stable session identifier, preventing an obsolete action from clearing a new presentation or opening TestFlight from a detached scene. Presenter explicitly imports ptools (PTSceneContext). Context engine explicitly imports PooToolsMotion (PTMotion); app target links the same pinned existing product rather than relying on umbrella export. Compatibility exports and other targets retained.
+- 106: pinned PToolsModelCore PTModelDecoder(policy: .strict, limits: .init(maxInputBytes: 512 KiB), dateStrategy: .iso8601).decodeRaw for the public ordinary update manifest. Upstream raw implementation uses native JSONDecoder for this non-static Codable model, with strict error policy and size guard. Transport shares existing 512 KiB limit, no endpoint/cache/timeout/force-update policy changes. Synthetic Foundation parity, null/invalid types and over-limit fixtures authored. No PToolsModel macros or persistent JSON migration.
+- 113/067: existing production history encode/decode/index/merge exercised by new synthetic 100/1,000/10,000-report fixture source. Vehicle/date index, stable IDs, tombstone removal and sorted merge asserted; no physical measurements collected. Database candidate remains pending measured benefit; no database or shadow migration introduced.
+- 001/004/005/040/108: current source checkpoint direct app-only product declarations add PToolsModelCore and PooToolsMotion, at original PTools revision bb0fdadbfe61a9daa467e9703c235b665685e908; previous twelve declarations retained. Neither lockfile nor Podfile.lock nor compatibility package changed. Lock blob identities at this source checkpoint: workspace 94e82d99fc33d171106fb51e17e4f3d24bca11d4, project 6be444036b7ecc418e3c4df9b319540722620fdf, Pods 477343aea91785d706d934b392cc669be6583166. Full import inventory, target membership/resolver/resource/duplicate-symbol and compiler checks still outstanding.
+- Source checkpoints: `8d91fdabb10ba851b68a8a22cc951d570953eefc`, `8f3a6939695bc51cea12ed61243808c8be955a7d`, `61a242c3c6d6656f58fb0d3219e458aa39823043`, `4fe8fb78860b52802502e86e349937537728bec5`, `55f83a14f67bf5f1eff285759401dabfecd13200`. Compare from AZ: 5 code commits, 8 unique paths (including app-only product declarations). Complete recursive source tree matched 111/111 protected blobs; no additional BLE/OBD blobs. No membership/signing/entitlements/lockfiles/compatibility/PTools repository or backend automation edits. Actual Xcode target membership/build behavior still needs user verification.
+
+### 009 — feature baseline/source matrix (not field validation)
+
+Use the existing APP_FEATURE_BLUEPRINT and original Build 85 feature baseline together with the current 120-task ledger. Existing product states are not promoted by static inspection.
+
+| Feature group | Current source boundary | User evidence still required |
+|---|---|---|
+| XP400 original instrument and BLE | frozen Global/BLE, PTScooterAuth and protected coordinator; read-only dashboard consumers | unchanged original fixtures, connection/zero/stale/warning and real vehicle equivalence |
+| ELM327/YMOBD/OBD | frozen Global/OBD plus cross-directory protected executors/loggers | same fixtures, priority, commands, disconnect/recovery |
+| Dashboard/Twin/Ghost/Build 78–85 | PTDashboardContextEngine, PTDashboardThemeEngine, VehicleTwin, existing health/ride analysis and Pit Wall | scene lifecycle, rendering, warnings, real/replay equivalence and sustained metrics |
+| Navigation/CarPlay/parking/weather | existing AMap/native navigation and weather boundaries, original SDK pins | location/route, guidance, CarPlay, permission and background matrix |
+| History/garage/GPX/media | PTTripManager, PTDataPersistenceActor, private media and document paths | old data, multi-vehicle, local/cloud fault matrix, list pressure and IO timings |
+| Music and ordinary UI | MusicKit store/coordinator, explicit scene-aware UI and cancellable media tasks | authorization, library/catalog, playback, artwork, rotation, Dynamic Type |
+| Feedback/community/research | encrypted feedback queue and journal, existing consent and frozen research/transport boundaries | purge/recovery/fault and opt-in/redacted export audit |
+| Watch/Widget/Live Activity/Intent/PTT | existing native platform and wire schema; no format changes | independent target build, permissions, reconnect, scene, stop and activity recovery |
+| Pit Wall | existing Wi-Fi-only listener and token/limits; owner ledger | multiple active scenes, token revoke, fragmented input, no background endpoint |
+| Startup/settings/multilingual | existing AppDelegate/SceneDelegate, ordinary flags, fixed PTools revision and app update presenter | startup latency, all languages, permissions, settings and UI regressions |
+
+### BA cumulative accounting
+
+72/120 code/fixture implemented (60.00%), 25 partial, 8 retained, 5 documented, 10 pending. **85/120 code + retained + documented (70.83%)**. 026 and 106 advance to source/fixture implementation; 009 advances to documented. 113 remains partial; 067 remains measurement-conditional. This does not claim test results, compiler acceptance, physical performance, or full code closure. No Xcode, XCTest, Actions, package resolution, device, vehicle or rollback execution; user handles all verification.
