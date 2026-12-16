@@ -226,6 +226,53 @@ public class PTNowPlayingView: UIView {
         let lyricsTap = UITapGestureRecognizer(target: self, action: #selector(handleLyricsTap))
         lyricLabel.isUserInteractionEnabled = true
         lyricLabel.addGestureRecognizer(lyricsTap)
+        artworkImageView.isAccessibilityElement = true
+        artworkImageView.accessibilityTraits = .button
+        lyricLabel.isAccessibilityElement = true
+        lyricLabel.accessibilityTraits.insert(.button)
+        lyricLabel.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: PTDashboardConfig.languageFunc(text: "lyrics_title"),
+                                        target: self, selector: #selector(accessibilityOpenLyrics))
+        ]
+        updatePlaybackAccessibility()
+    }
+
+    private func updatePlaybackAccessibility() {
+        let playing = musicPlayer.playbackState == .playing
+        let label = playing ? NSLocalizedString("暂停", comment: "") : NSLocalizedString("播放", comment: "")
+        guard artworkImageView.accessibilityLabel != label || artworkImageView.accessibilityCustomActions == nil else { return }
+        artworkImageView.accessibilityLabel = label
+        artworkImageView.accessibilityCustomActions = [
+            UIAccessibilityCustomAction(name: label, target: self, selector: #selector(accessibilityTogglePlayback)),
+            UIAccessibilityCustomAction(name: NSLocalizedString("上一首", comment: ""),
+                                        target: self, selector: #selector(accessibilityPreviousTrack)),
+            UIAccessibilityCustomAction(name: NSLocalizedString("下一首", comment: ""),
+                                        target: self, selector: #selector(accessibilityNextTrack))
+        ]
+    }
+
+    @objc private func accessibilityTogglePlayback() -> Bool {
+        guard ordinaryPresentationActive, window != nil else { return false }
+        handlePlayPauseTap()
+        return true
+    }
+
+    @objc private func accessibilityPreviousTrack() -> Bool {
+        guard ordinaryPresentationActive, window != nil else { return false }
+        handleSwipeRight()
+        return true
+    }
+
+    @objc private func accessibilityNextTrack() -> Bool {
+        guard ordinaryPresentationActive, window != nil else { return false }
+        handleSwipeLeft()
+        return true
+    }
+
+    @objc private func accessibilityOpenLyrics() -> Bool {
+        guard ordinaryPresentationActive, window != nil, currentTrackSnapshot != nil else { return false }
+        handleLyricsTap()
+        return true
     }
     
     // MARK: - 音乐控制逻辑
@@ -252,6 +299,12 @@ public class PTNowPlayingView: UIView {
     }
     
     private func provideVisualFeedback() {
+        guard ordinaryPresentationActive, window != nil, !UIAccessibility.isReduceMotionEnabled else {
+            artworkImageView.layer.removeAllAnimations()
+            artworkImageView.alpha = 1
+            artworkImageView.transform = .identity
+            return
+        }
         // 让封面瞬间变暗再恢复，模拟实体按键被按下的顿挫感
         UIView.animate(withDuration: 0.1, delay: 0, options: .curveEaseOut, animations: {
             self.artworkImageView.alpha = 0.4
@@ -533,9 +586,9 @@ public class PTNowPlayingView: UIView {
         )
         let trackChanged = currentTrackSnapshot != snapshot
         currentTrackSnapshot = snapshot
-        titleLabel.text = title
-        artistLabel.text = artist
-        lyricLabel.isHidden = false
+        if titleLabel.text != title { titleLabel.text = title }
+        if artistLabel.text != artist { artistLabel.text = artist }
+        if lyricLabel.isHidden { lyricLabel.isHidden = false }
         if renderedArtworkTrackIdentifier != snapshot.id {
             fetchArtwork(for: item, trackIdentifier: snapshot.id)
         }
@@ -704,11 +757,13 @@ public class PTNowPlayingView: UIView {
             return
         }
         if document.isInstrumental {
-            lyricLabel.text = PTDashboardConfig.languageFunc(text: "lyrics_instrumental")
+            let text = PTDashboardConfig.languageFunc(text: "lyrics_instrumental")
+            if lyricLabel.text != text { lyricLabel.text = text }
             return
         }
         guard document.isSynced else {
-            lyricLabel.text = PTDashboardConfig.languageFunc(text: "lyrics_available_parked")
+            let text = PTDashboardConfig.languageFunc(text: "lyrics_available_parked")
+            if lyricLabel.text != text { lyricLabel.text = text }
             return
         }
         let currentTime = max(0, musicPlayer.currentPlaybackTime)
@@ -766,12 +821,16 @@ public class PTNowPlayingView: UIView {
                    let delayedImage = delayedArtwork.image(at: targetSize) ?? delayedArtwork.image(at: delayedArtwork.bounds.size) {
                     
                     // 加上一个平滑的渐现动画，让封面的出现不那么突兀
-                    UIView.transition(with: self.artworkImageView,
-                                      duration: 0.3,
-                                      options: .transitionCrossDissolve,
-                                      animations: {
-                                          self.artworkImageView.image = delayedImage
-                                      }, completion: nil)
+                    if self.ordinaryPresentationActive && !UIAccessibility.isReduceMotionEnabled {
+                        UIView.transition(with: self.artworkImageView,
+                                          duration: 0.3,
+                                          options: .transitionCrossDissolve,
+                                          animations: {
+                                              self.artworkImageView.image = delayedImage
+                                          }, completion: nil)
+                    } else {
+                        self.artworkImageView.image = delayedImage
+                    }
                     PTDashboardThemeEngine.shared.updateArtwork(
                         delayedImage,
                         trackIdentifier: themeTrackIdentifier
@@ -787,6 +846,12 @@ public class PTNowPlayingView: UIView {
     }
 
     @objc private func playbackStateDidChange() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.playbackStateDidChange() }
+            return
+        }
+        guard window != nil else { return }
+        updatePlaybackAccessibility()
         // 根据当前的播放状态决定是否启动定时器
         if musicPlayer.playbackState == .playing {
             startTimer()
@@ -841,6 +906,6 @@ public class PTNowPlayingView: UIView {
         let seconds = totalSeconds % 60
         
         // 格式化为 00:00
-        return String(format: "%02d:%02d", minutes, seconds)
+        return String(format: "%02lld:%02lld", Int64(minutes), Int64(seconds))
     }
 }
