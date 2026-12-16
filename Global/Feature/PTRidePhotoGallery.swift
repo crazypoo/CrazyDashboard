@@ -495,6 +495,26 @@ nonisolated enum PTLocalAttachmentStaging {
     }
 }
 
+// Ordinary-media file identity is read on one independent IO actor.
+// Only Sendable scalars leave it; a cancelled caller never publishes a result.
+nonisolated struct PTOrdinaryFileVersion: Equatable, Sendable {
+    let fileSize: Int?
+    let contentModificationDate: Date?
+}
+
+actor PTOrdinaryFileVersionReader {
+    static let shared = PTOrdinaryFileVersionReader()
+
+    func version(at url: URL) -> PTOrdinaryFileVersion? {
+        guard !Task.isCancelled,
+              let values = try? URL(fileURLWithPath: url.path).resourceValues(
+                forKeys: [.fileSizeKey, .contentModificationDateKey]
+              ), !Task.isCancelled else { return nil }
+        return PTOrdinaryFileVersion(fileSize: values.fileSize,
+                                     contentModificationDate: values.contentModificationDate)
+    }
+}
+
 // Shared ordinary-media decode admission. Never release a physical slot
 // until ImageIO returns, even when its UI owner has already cancelled.
 // No vehicle producer, provider callback-scoped URL or original recording
@@ -855,36 +875,43 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         let key = ObjectIdentifier(cell)
         thumbnailTasks.removeValue(forKey: key)?.1.cancel()
         guard pageVisible, let url = store.fileURL(for: attachment) else { return }
-        let version = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-        let cacheKey: NSString? = {
-            guard let size = version?.fileSize, let modified = version?.contentModificationDate else { return nil }
-            return "\(attachment.id.uuidString)|112|\(size)|\(modified.timeIntervalSinceReferenceDate)" as NSString
-        }()
-        if let cacheKey, let cached = Self.thumbnailCache.object(forKey: cacheKey),
-           var content = cell.contentConfiguration as? UIListContentConfiguration {
-            content.image = cached
-            cell.contentConfiguration = content
-            return
-        }
         let token = UUID()
         let task = Task { @MainActor [weak self, weak cell] in
             defer {
                 if self?.thumbnailTasks[key]?.0 == token { self?.thumbnailTasks.removeValue(forKey: key) }
             }
-            let bitmap = await PTOrdinaryBitmapExecutor.shared.bitmap(
-                at: url, targetSize: CGSize(width: 112, height: 112)
-            )
+            let version = await PTOrdinaryFileVersionReader.shared.version(at: url)
             guard !Task.isCancelled, let self, self.pageVisible,
                   self.thumbnailTasks[key]?.0 == token, let cell,
                   cell.accessibilityIdentifier == attachment.id.uuidString,
                   self.displayedByID[attachment.id] == attachment,
-                  self.store.fileURL(for: attachment) == url, let bitmap else { return }
-            let currentVersion = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
-            guard currentVersion?.fileSize == version?.fileSize,
+                  self.store.fileURL(for: attachment) == url else { return }
+            let cacheKey: NSString? = {
+                guard let size = version?.fileSize, let modified = version?.contentModificationDate else { return nil }
+                return "\(attachment.id.uuidString)|112|\(size)|\(modified.timeIntervalSinceReferenceDate)" as NSString
+            }()
+            if let cacheKey, let cached = Self.thumbnailCache.object(forKey: cacheKey),
+               var content = cell.contentConfiguration as? UIListContentConfiguration {
+                content.image = cached
+                cell.contentConfiguration = content
+                return
+            }
+            let bitmap = await PTOrdinaryBitmapExecutor.shared.bitmap(
+                at: url, targetSize: CGSize(width: 112, height: 112)
+            )
+            guard !Task.isCancelled, let bitmap else { return }
+            let currentVersion = await PTOrdinaryFileVersionReader.shared.version(at: url)
+            guard !Task.isCancelled, self.pageVisible,
+                  self.thumbnailTasks[key]?.0 == token,
+                  cell.accessibilityIdentifier == attachment.id.uuidString,
+                  self.displayedByID[attachment.id] == attachment,
+                  self.store.fileURL(for: attachment) == url,
+                  currentVersion?.fileSize == version?.fileSize,
                   currentVersion?.contentModificationDate == version?.contentModificationDate,
                   var updated = cell.contentConfiguration as? UIListContentConfiguration else { return }
             let image = UIImage(cgImage: bitmap, scale: 2, orientation: .up)
-            if let cacheKey { Self.thumbnailCache.setObject(image, forKey: cacheKey, cost: bitmap.bytesPerRow * bitmap.height) }
+            let (cost, overflow) = bitmap.bytesPerRow.multipliedReportingOverflow(by: bitmap.height)
+            if let cacheKey, !overflow { Self.thumbnailCache.setObject(image, forKey: cacheKey, cost: cost) }
             updated.image = image
             cell.contentConfiguration = updated
         }
