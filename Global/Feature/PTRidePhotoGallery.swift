@@ -759,6 +759,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        PTOrdinaryPageTheme.apply(to: view)
         pageVisible = true
         acceptsPickerResults = true
         renderAttachments()
@@ -828,8 +829,8 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         var content = cell.defaultContentConfiguration()
         content.text = attachment.fileName
         content.secondaryText = Self.byteText(attachment.byteCount)
-        content.textProperties.color = .white
-        content.secondaryTextProperties.color = .systemGray
+        content.textProperties.color = PTOrdinaryPageTheme.primaryText
+        content.secondaryTextProperties.color = PTOrdinaryPageTheme.secondaryText
         content.image = UIImage(.photo.fill)
         content.imageProperties.tintColor = PTDashboardConfig.shared.appMainColor
         cell.contentConfiguration = content
