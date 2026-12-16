@@ -508,7 +508,28 @@ extension PTDashboardConfig {
                                    customAction:[String] = [],
                                    customActionCallback:PTViewerEXIndexBlock? = nil,
                                    currentDataIndexCallback:((Int)->Void)? = nil,
-                                   showed:PTActionTask? = nil) {
+                                   showed:PTActionTask? = nil,
+                                   from owner: UIViewController? = nil) {
+        // Ordinary presentation must have one unambiguous scene owner.
+        // The old source-compatible entry can resolve only a single active
+        // application scene, never a CarPlay or arbitrary global controller.
+        let presenter: UIViewController
+        if let owner {
+            presenter = owner
+        } else {
+            let active = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.filter {
+                $0.session.role == .windowApplication && $0.activationState == .foregroundActive
+            }
+            guard active.count == 1, let scene = active.first,
+                  let current = PTSceneContext.currentViewController(in: scene) else { return }
+            presenter = current
+        }
+        guard !mediaModels.isEmpty, mediaModels.indices.contains(showIndex),
+              let scene = PTSceneContext.windowScene(for: presenter.viewIfLoaded),
+              scene.session.role == .windowApplication, scene.activationState == .foregroundActive,
+              presenter.presentedViewController == nil, !presenter.isBeingDismissed,
+              !presenter.isMovingFromParent, !(presenter is UIAlertController) else { return }
+        if let navigation = presenter.navigationController, navigation.topViewController !== presenter { return }
         let dismissBarStatusRawValue = dismissBarStatus.rawValue
         let mediaBroswer = PTDashboardConfig.gobalMediaBrowserConfig()
         if customAction.count > 0 {
@@ -516,6 +537,7 @@ extension PTDashboardConfig {
             mediaBroswer.moreActionEX = customAction
         } else {
             mediaBroswer.actionType = .Empty
+            mediaBroswer.moreActionEX = []
         }
         mediaBroswer.dynamicBackground = true
         mediaBroswer.showMore = PTDashboardConfig.languageFunc(text: "More")
@@ -523,20 +545,26 @@ extension PTDashboardConfig {
 
         let vc = PTMediaBrowserController(mediaData: mediaModels)
         vc.defaultIndex = showIndex
-        vc.viewDismissBlock = {
+        vc.viewDismissBlock = { [weak presenter, weak scene] in
             Task { @MainActor in
-                if let current = PTUtils.getCurrentVC() as? PTMotoBaseViewController {
-                    let status = VCStatusBarChangeStatusType(rawValue: dismissBarStatusRawValue) ?? .Auto
-                    current.changeStatusBar(type: status)
-                }
+                guard let current = presenter as? PTMotoBaseViewController,
+                      let scene, scene.activationState == .foregroundActive,
+                      current.viewIfLoaded?.window?.windowScene === scene,
+                      current.presentedViewController == nil,
+                      !current.isBeingDismissed, !current.isMovingFromParent else { return }
+                if let navigation = current.navigationController, navigation.topViewController !== current { return }
+                let status = VCStatusBarChangeStatusType(rawValue: dismissBarStatusRawValue) ?? .Auto
+                current.changeStatusBar(type: status)
             }
         }
         vc.viewMoreActionBlock = customActionCallback
         vc.browserCurrentDataBlock = currentDataIndexCallback
         let nav = PTBaseNavControl(rootViewController: vc)
-        UIViewController.currentPresentToSheet(vc: nav,sizes: [.fullscreen],completion: {
+        let sheet = PTSheetViewController(controller: nav, sizes: [.fullscreen], dismissPanGes: false)
+        sheet.overlayColor = UIColor(white: 0, alpha: 0.25)
+        presenter.present(sheet, animated: true) {
             showed?()
-        }, dismissPanGes: false)
+        }
     }
 
 }
