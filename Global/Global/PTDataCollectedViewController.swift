@@ -19,6 +19,7 @@ private final class PTTripHistoryRowBox: NSObject {
     }
 }
 
+@MainActor
 class PTDataCollectedViewController: PTMotoBaseViewController {
     private var navigationTopConstraint: Constraint?
     private var lastNavigationTopInset: CGFloat?
@@ -353,6 +354,15 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         shareTask = nil
         if !snapshotRequestsInFlight.isEmpty { retryThumbnailsOnAppearance = true }
         cancelHistoryThumbnails()
+    }
+
+    @MainActor deinit {
+        shareTask?.cancel()
+        for task in snapshotReadTasks.values { task.cancel() }
+        for (key, id) in snapshotRequestsInFlight where snapshotReadTasks[key] == nil {
+            PTRouteSnapshotManager.shared.cancelSnapshotRequest(id)
+        }
+        NotificationCenter.default.removeObserver(self)
     }
 
     private var canPresentHistoryShare: Bool {
