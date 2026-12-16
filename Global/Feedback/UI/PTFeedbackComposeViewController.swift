@@ -183,6 +183,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        PTOrdinaryPageTheme.apply(to: view)
         acceptsAttachmentResults = true
         loadDraftIfNeeded()
         refreshAttachmentUI()
@@ -324,7 +325,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     private func makeSwitchTitle(_ text: String) -> UILabel {
         let view = UILabel()
         view.numberOfLines = 0
-        view.textColor = .white
+        view.textColor = PTOrdinaryPageTheme.primaryText
         view.font = .systemFont(ofSize: 15)
         view.text = text
         return view
