@@ -630,6 +630,9 @@ public final class PTLiDARCollisionManager: NSObject {
     private var pendingSince: [PTLiDARZone: Date] = [:]
     private var speedGate = PTLiDARRidingSpeedGate()
     private var backgroundObserver: NSObjectProtocol?
+    private var cameraPermissionRequestID: UUID?
+
+    public var isWaitingForCameraPermission: Bool { cameraPermissionRequestID != nil }
 
     private override init() {
         self.arSession = ARSession()
@@ -665,6 +668,7 @@ public final class PTLiDARCollisionManager: NSObject {
     @discardableResult
     public func start(mode: PTLiDARAssistMode = .mountedLowSpeed) -> PTLiDARStartResult {
         guard !isRunning else { return .alreadyRunning }
+        guard cameraPermissionRequestID == nil else { return .waitingForCameraPermission }
         guard ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
                 || ARWorldTrackingConfiguration.supportsFrameSemantics(.smoothedSceneDepth) else {
             setState(.unsupported, reason: .unsupported)
@@ -676,10 +680,19 @@ public final class PTLiDARCollisionManager: NSObject {
             runSession(mode: mode)
             return .started
         case .notDetermined:
+            let id = UUID()
+            cameraPermissionRequestID = id
             setState(.standby, reason: .cameraPermission)
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.cameraPermissionRequestID == id else { return }
+                    self.cameraPermissionRequestID = nil
+                    guard !self.isRunning, self.state == .standby,
+                          self.standbyReason == .cameraPermission else { return }
+                    guard UIApplication.shared.applicationState != .background else {
+                        self.setState(.idle, reason: .none)
+                        return
+                    }
                     guard granted else {
                         self.setState(.permissionDenied, reason: .cameraPermission)
                         return
@@ -702,6 +715,7 @@ public final class PTLiDARCollisionManager: NSObject {
     }
 
     public func stop() {
+        cameraPermissionRequestID = nil
         guard isRunning || state != .idle else { return }
         arSession.pause()
         isRunning = false
@@ -885,6 +899,12 @@ public final class PTLiDARCollisionManager: NSObject {
     }
 
     private func pauseForBackground() {
+        if cameraPermissionRequestID != nil {
+            cameraPermissionRequestID = nil
+            if !isRunning, state == .standby, standbyReason == .cameraPermission {
+                setState(.idle, reason: .none)
+            }
+        }
         guard isRunning else { return }
         arSession.pause()
         isRunning = false
