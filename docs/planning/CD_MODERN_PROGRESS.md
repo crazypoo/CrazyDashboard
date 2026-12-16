@@ -861,3 +861,11 @@ Start checkpoint `33e3912ceee4b90f8b2471c46168516e92289c60`. Original CD-MODERN-
 | CD-MODERN-118 | PENDING |
 | CD-MODERN-119 | PENDING |
 | CD-MODERN-120 | PARTIAL |
+
+
+## Continuation batch AX — ordinary UI ownership and accessibility
+
+- 031/103: feedback notification permission actions are independent of ordinary data-refresh generations; capture an owner epoch, require the visible top navigation controller and active scene before launching the system operation, keep the operation single-flight without retaining the controller during the permission query, and generation-gate competing status reads. A system prompt already issued is not forcibly cancelled. Returning pages read actual authorization status. Existing feedback notification categories, manager, consent and upload behavior unchanged.
+- 031/032/038: announcement and suggestion lists use automatic row sizing, Dynamic Type, multiline titles, expanded accessibility-size summaries and reconfigure existing stable IDs when crossing the accessibility text-size boundary; safe-area bottom constraints and active-scene/top-navigation admission for row selection. Suggestion detail uses a safe-area bottom and an actual selected accessibility trait for vote state, rather than announcing an action as the current state. Feedback detail uses heading/link accessibility traits and an active-scene/top-navigation gate for the existing external issue link. No vehicle UI or warning behavior changed.
+- Source checkpoint `9a4124e07510f0cd72bb7f59dcdbf2b00072083d` plus the follow-up trait-change adjustment in this commit. Exact compare from AW progress HEAD: five ordinary UI files in initial code commit, no project, dependency, entitlement, vehicle protocol or automation change. Complete recursive tree at the initial AX code checkpoint matched all 111 protected blob SHAs; no unlisted BLE/OBD blob.
+- Cumulative counts unchanged: 69 code implemented, 26 partial, 8 retained, 2 documented, 15 pending (79/120 code + retained + documented; 41 not fully closed). 031/032/038/103 advanced within partial, not promoted. Wider scene/navigation/accessibility and concurrency audit remains open. User handles build/runtime/device verification. No new XCTest, Xcode, Actions, package resolution, device or vehicle validation or performance measurement performed.

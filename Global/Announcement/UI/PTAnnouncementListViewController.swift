@@ -36,7 +36,7 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
         config.textProperties.numberOfLines = 0
         config.textProperties.adjustsFontForContentSizeCategory = true
         config.secondaryTextProperties.adjustsFontForContentSizeCategory = true
-        config.secondaryTextProperties.numberOfLines = table.traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 0 : 2
+        config.secondaryTextProperties.numberOfLines = self.traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 0 : 2
         cell.contentConfiguration = config
         cell.accessoryType = .disclosureIndicator
         return cell
@@ -56,6 +56,14 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
         var initial = NSDiffableDataSourceSnapshot<Int, String>()
         initial.appendSections([0])
         dataSource.apply(initial, animatingDifferences: false)
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: PTAnnouncementListViewController, previousTraits: UITraitCollection) in
+            guard self.traitCollection.preferredContentSizeCategory.isAccessibilityCategory !=
+                    previousTraits.preferredContentSizeCategory.isAccessibilityCategory else { return }
+            var snapshot = self.dataSource.snapshot()
+            guard !snapshot.itemIdentifiers.isEmpty else { return }
+            snapshot.reconfigureItems(snapshot.itemIdentifiers)
+            self.dataSource.apply(snapshot, animatingDifferences: false)
+        }
         PTOrdinaryPageTheme.apply(to: tableView)
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
