@@ -10,7 +10,7 @@ import PooTools
 import PToolsStorageCore
 
 struct PTMotoUserDefaultStruct {
-    @PTUserDefault(withKey: "PTAppFirst", defaultValue: true) public static var appFirst:Bool
+    @PTUserDefault(withKey: PTLocalAppFlags.appFirst.key.rawValue, defaultValue: PTLocalAppFlags.appFirst.defaultValue) public static var appFirst:Bool
     @PTUserDefault(withKey: "PTUserLanguage", defaultValue: "zh") public static var userSetLanguage:String
     @PTUserDefault(withKey: "ble_data_hex_get", defaultValue: false) public static var BleTestDataGet:Bool
     @PTUserDefault(withKey: "NavMute", defaultValue: false) public static var NavMute:Bool
@@ -76,6 +76,7 @@ nonisolated struct PTLocalAppFlag: Sendable {
 
 nonisolated enum PTLocalAppFlags {
     // Legacy PTUserDefault consumers retain their exact cast/default and lock semantics.
+    static let appFirst = PTLocalAppFlag("PTAppFirst", defaultValue: true)
     static let coachFirst = PTLocalAppFlag("CoachFirst", defaultValue: true)
     static let dashboardArtwork = PTLocalAppFlag("PTDashboardArtworkThemeEnabled", defaultValue: true)
     static let onlineLyrics = PTLocalAppFlag("lyrics_online_lookup_enabled", defaultValue: false)
