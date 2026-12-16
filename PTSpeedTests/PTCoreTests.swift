@@ -355,6 +355,41 @@ final class PTCoreTests: XCTestCase {
         XCTAssertEqual(restored.trips[0].rpmTrace, positive.rpmTrace)
     }
 
+    // Synthetic scale fixture for 113/067. Keep all data in memory; no
+    // personal history, iCloud, real vehicle or database migration is used.
+    func testHistoryCodecAndIndexAtPlannedScales() throws {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let vehicles = [UUID(), UUID(), UUID()]
+        for count in [100, 1_000, 10_000] {
+            let reports = (0..<count).map { i in
+                makeTripReport(start: base.addingTimeInterval(Double(i) * 3_600),
+                               vehicleID: vehicles[i % vehicles.count], id: "synthetic-\(i)")
+            }
+            let deleted = reports[count / 2]
+            let snapshot = PTTripHistorySnapshot(
+                trips: reports, deletedTripIDs: [deleted.id: deleted.endTime],
+                clearedAt: nil, modifiedAt: reports[count - 1].endTime
+            )
+            let data = try PTTripManager.encodeHistory(snapshot)
+            let decoded = try PTTripManager.decodeHistory(data)
+            XCTAssertEqual(decoded.trips.count, count)
+            XCTAssertEqual(decoded.trips.first?.id, reports.first?.id)
+            XCTAssertEqual(decoded.trips.last?.id, reports.last?.id)
+            XCTAssertEqual(decoded.deletedTripIDs, snapshot.deletedTripIDs)
+
+            let index = PTTripHistoryIndex(reports: decoded.trips)
+            XCTAssertEqual(index.offset(id: deleted.id), count / 2)
+            XCTAssertEqual(index.offsets(vehicleID: vehicles[0]).count, (count + 2) / 3)
+            let range = DateInterval(start: base, end: base.addingTimeInterval(10 * 3_600))
+            XCTAssertEqual(index.offsets(vehicleID: vehicles[0], in: range), [0, 3, 6, 9])
+
+            let merged = try XCTUnwrap(PTTripManager.mergeHistory(local: decoded, remote: nil))
+            XCTAssertEqual(merged.trips.count, count - 1)
+            XCTAssertFalse(merged.trips.contains { $0.id == deleted.id })
+            XCTAssertEqual(merged.trips.first?.id, reports.last?.id)
+        }
+    }
+
     func testHistoryFutureSchemaIsRejectedBeforeDecodingItsUnknownReportFields() throws {
         let future = try JSONSerialization.data(withJSONObject: [
             "schemaVersion": 4,
