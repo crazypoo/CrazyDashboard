@@ -183,7 +183,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                     .setupLogEnable(true)
                 PTWeatherManager.shared.configureQWeather(configuredService)
                 PTRouteWeatherRiskService.shared.configureQWeather(configuredService)
-                PTNSLogConsole("✅ [天气服务] 和风天气备用服务已注入当前天气和路线风险服务")
+                PTLogger.debug("startup.weather_fallback.configured", category: .general)
             } catch {
                 PTLogger.warning("startup.weather_fallback.configuration_failed", category: .general)
             }

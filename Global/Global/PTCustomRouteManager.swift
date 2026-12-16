@@ -495,7 +495,7 @@ public class PTCustomRouteManager: NSObject {
         do {
             try startRoadbook(roadbook)
         } catch {
-            PTNSLogConsole("❌ [Roadbook] 启动失败: \(error.localizedDescription)")
+            PTLogger.warning("roadbook.start.failed", category: .general)
         }
     }
 
@@ -513,7 +513,7 @@ public class PTCustomRouteManager: NSObject {
         offRouteSampleCount = 0
         lastLocation = nil
         state = .active
-        PTNSLogConsole("🗺️ [Roadbook] 已加载路线 \(roadbook.name)，共 \(roadbook.waypoints.count) 个路点")
+        PTLogger.debug("roadbook.start.completed", category: .general)
         publishSnapshot()
     }
 
@@ -536,7 +536,7 @@ public class PTCustomRouteManager: NSObject {
         offRouteSampleCount = 0
         lastLocation = nil
         state = .idle
-        PTNSLogConsole("🗺️ [Roadbook] 会话已结束")
+        PTLogger.debug("roadbook.session.stopped", category: .general)
         publishSnapshot()
     }
 
@@ -599,7 +599,7 @@ public class PTCustomRouteManager: NSObject {
         }
 
         if targetDistance <= Self.arrivalRadiusMeters {
-            PTNSLogConsole("✅ [Roadbook] 已到达路点 \(currentTargetIndex + 1)/\(roadbook.waypoints.count)")
+            PTLogger.debug("roadbook.waypoint.arrived", category: .general)
             if currentTargetIndex + 1 >= roadbook.waypoints.count {
                 sendNavigation(for: currentLocation, forceArrival: true)
                 completeRoadbook()
@@ -677,7 +677,7 @@ public class PTCustomRouteManager: NSObject {
         state = .completed
         currentTargetIndex = activeRoadbook?.waypoints.count ?? 0
         offRouteSampleCount = 0
-        PTNSLogConsole("🎉 [Roadbook] 路线已完成")
+        PTLogger.debug("roadbook.session.completed", category: .general)
         publishSnapshot()
     }
 

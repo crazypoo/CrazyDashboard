@@ -7,6 +7,7 @@
 
 import UIKit
 import PooTools
+import PToolsLogging
 import CoreSpotlight
 import SnapKit
 
@@ -253,7 +254,7 @@ class SceneDelegate: PTWindowSceneDelegate {
     func sceneWillEnterForeground(_ scene: UIScene) {
         // Called as the scene transitions from the background to the foreground.
         // Use this method to undo the changes made on entering the background.
-        PTNSLogConsole(">>>>>>>>>>>>>>>>>>>>>sceneWillEnterForeground")
+        PTLogger.debug("scene.foreground.enter", category: .general)
         PTDashboardConfig.shared.appInBackground = false
 
         // EN: Reconcile requested peripheral advertising after the scene returns; the operation is idempotent.
@@ -266,7 +267,7 @@ class SceneDelegate: PTWindowSceneDelegate {
         // Called as the scene transitions from the foreground to the background.
         // Use this method to save data, release shared resources, and store enough scene-specific state information
         // to restore the scene back to its current state.
-        PTNSLogConsole(">>>>>>>>>>>>>>>>>>>>>sceneDidEnterBackground")
+        PTLogger.debug("scene.background.enter", category: .general)
         PTDashboardConfig.shared.appInBackground = true
         NotificationCenter.default.post(name: PTAppEnterBackgroundNotification, object: nil)
 
@@ -374,9 +375,11 @@ class SceneDelegate: PTWindowSceneDelegate {
 
     private func routeExternalURL(_ url: URL, in scene: UIWindowScene) {
         let handled = PTRoutingManager.shared.handle(url: url, in: scene)
-        PTNSLogConsole(handled
-                       ? "✅ 成功通过 URL Scheme 唤醒 App 并执行指令"
-                       : "⚠️ URL Scheme 未执行或已被拒绝")
+        if handled {
+            PTLogger.debug("scene.external_url.handled", category: .general)
+        } else {
+            PTLogger.warning("scene.external_url.not_handled", category: .general)
+        }
     }
 
     // EN: Consume one system-control destination only after the scene owns a ready root UI.
@@ -401,8 +404,10 @@ class SceneDelegate: PTWindowSceneDelegate {
 
         guard let request = PTRoutingManager.uiRequest(for: action, source: .appIntent) else { return }
         let result = PTRoutingManager.shared.executeUIRoute(request, in: scene)
-        PTNSLogConsole(result.succeeded
-                       ? "✅ 系统控件目标已打开"
-                       : "⚠️ 系统控件目标暂时不可用: \(result.rawValue)")
+        if result.succeeded {
+            PTLogger.debug("scene.intent.ui_route.handled", category: .general)
+        } else {
+            PTLogger.warning("scene.intent.ui_route.not_handled", category: .general)
+        }
     }
 }

@@ -10,7 +10,6 @@
 import UIKit
 import MediaPlayer
 import SnapKit
-import PooTools
 
 @MainActor
 final class PTLyricsViewController: PTMotoBaseViewController {

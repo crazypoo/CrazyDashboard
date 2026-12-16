@@ -165,6 +165,8 @@ public final class PTMusicPlayerView: UIView {
             isUserSeeking = false
             seekTrackID = nil
         } else {
+            // A detached gesture cannot carry into a newly attached view.
+            suppressSeekUntilTouchEnds = false
             updateArtwork(latestTrack)
         }
     }

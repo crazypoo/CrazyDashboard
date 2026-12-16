@@ -10,6 +10,7 @@
 import Foundation
 import UserNotifications
 import PooTools
+import PToolsLogging
 
 #if canImport(AlarmKit)
 import AlarmKit
@@ -297,7 +298,7 @@ public final class PTMotoAlarmCoordinator: NSObject {
                 capability = .alarmKit
                 return committed
             } catch {
-                PTNSLogConsole("⚠️ [系统提醒] AlarmKit 调度失败，回退普通通知：\(error.localizedDescription)")
+                PTLogger.warning("alarm.schedule.fallback_to_notification", category: .general)
             }
         }
 #endif

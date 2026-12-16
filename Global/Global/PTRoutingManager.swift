@@ -10,6 +10,7 @@
 import Foundation
 import UIKit
 import PooTools
+import PToolsLogging
 import PToolsRouteCore
 
 public let MotorcycleSearchAndNavigate = NSNotification.Name("MotorcycleSearchAndNavigate")
@@ -261,7 +262,7 @@ public final class PTRoutingManager: NSObject {
     @discardableResult
     public func handle(url: URL, in scene: UIScene? = nil) -> Bool {
         guard let action = Self.parse(url: url), action != .unknown else {
-            PTNSLogConsole("⚠️ [路由引擎] 拒绝未知或格式错误的 URL")
+            PTLogger.warning("route.url.rejected", category: .general)
             return false
         }
 
@@ -272,7 +273,7 @@ public final class PTRoutingManager: NSObject {
             result = execute(action: action, in: scene as? UIWindowScene)
         }
         if !result.succeeded {
-            PTNSLogConsole("⚠️ [路由引擎] URL 动作未执行: \(result.rawValue)")
+            PTLogger.warning("route.url.not_executed", category: .general)
         }
         return result.succeeded
     }

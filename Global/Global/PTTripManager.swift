@@ -921,7 +921,7 @@ public class PTTripManager: NSObject {
                 historyHasLoaded = true
                 resetPendingHistoryMutations()
                 saveHistory()
-                PTNSLogConsole("✅ [行程记录] 已合并加载结果，当前历史总数: \(tripHistory.count)")
+                PTLogger.debug("trip.history.merge.completed", category: .database)
             } else {
                 tripHistory = snapshot.trips
                     .filter(isTripVisible(_:))
@@ -931,7 +931,7 @@ public class PTTripManager: NSObject {
                 // Commit the reconciled document locally, including a remote-only
                 // restore, and compare cloud again before publishing.
                 saveHistory()
-                PTNSLogConsole("✅ [行程记录] 成功加载 \(tripHistory.count) 条历史记录")
+                PTLogger.debug("trip.history.load.completed", category: .database)
             }
         case .empty(let cloudError):
             lastHistoryCloudError = cloudError
@@ -945,7 +945,7 @@ public class PTTripManager: NSObject {
             } else {
                 lastPersistenceError = cloudError
             }
-            PTNSLogConsole("ℹ️ [行程记录] 本地与云端无已读取历史，保留当前内存记录")
+            PTLogger.debug("trip.history.empty.retained_memory", category: .database)
         case .corrupt(let message):
             historyHasLoaded = true
             lastHistoryLocalError = message
@@ -1092,10 +1092,10 @@ public class PTTripManager: NSObject {
                 guard self?.historyClearGeneration == generation else { return }
                 NotificationCenter.default.post(name: PTRideBlackBoxUpdated, object: nil)
             } catch {
-                PTNSLogConsole("⚠️ [Moto Black Box] 清空本地片段失败")
+                PTLogger.warning("trip.history.blackbox_cleanup.failed", category: .database)
             }
         }
-        PTNSLogConsole("🗑️ [行程记录] 已清空所有历史数据")
+        PTLogger.debug("trip.history.clear.requested", category: .database)
     }
     
     // MARK: - 绑定蓝牙数据源
@@ -1366,7 +1366,7 @@ public class PTTripManager: NSObject {
             }
         }
 
-        PTNSLogConsole("🏁 [行程报告生成] 已提交持久化，当前共保存 \(tripHistory.count) 条记录。")
+        PTLogger.debug("trip.history.report.persistence_requested", category: .database)
     }
 
     private func exportCompletedRoute(reportID: String, fileName: String, routePointsForExport: [PTRoutePoint],
@@ -1614,7 +1614,7 @@ extension PTTripManager {
                 if achievedTime > 2.0 {
                     if best0To100Time == nil || achievedTime < best0To100Time! {
                         best0To100Time = achievedTime
-                        PTNSLogConsole("🏎️💨 [测速引擎] 创造新的 0-100km/h 成绩: \(String(format: "%.2f", achievedTime))秒！")
+                        PTLogger.debug("trip.acceleration.best.updated", category: .general)
                     }
                 }
                 zeroToHundredStartTime = nil
@@ -1704,7 +1704,7 @@ extension PTTripManager {
         )
         self.offRoadEventsArray.append(event)
         self.lastOffRoadEventTime = now
-        PTNSLogConsole("⚠️ [ADV 遥测] 在坐标 (\(loc.coordinate.latitude), \(loc.coordinate.longitude)) 处记录到一次轮速差异事件！")
+        PTLogger.debug("trip.offroad.event.recorded", category: .general)
     }
 }
 
@@ -1748,7 +1748,7 @@ extension PTTripManager {
                     }
                 }
             } catch {
-                PTNSLogConsole("⚠️ [Moto Black Box] 关联事件片段清理失败: \(error.localizedDescription)")
+                PTLogger.warning("trip.history.related_clip_cleanup.failed", category: .database)
             }
         }
 
