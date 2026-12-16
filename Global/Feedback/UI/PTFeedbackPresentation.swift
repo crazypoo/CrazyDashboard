@@ -5,6 +5,7 @@
 
 import Foundation
 import UIKit
+import PToolsTheme
 
 @MainActor
 enum PTFeedbackPresentation {
@@ -92,19 +93,66 @@ enum PTFeedbackPresentation {
 }
 
 
-// Ordinary UI only. The existing app navigation/status bar is dark with
-// white titles, so opt these pages into the same local appearance rather
-// than changing the global window or the instrument safety palette.
-// UIKit semantic colors continue to respond to accessibility contrast.
+// Local ordinary UI only; instrument palettes, navigation chrome and safety
+// resolvers never read this preference. Existing installs remain dark.
+nonisolated enum PTOrdinaryAppearance: String, CaseIterable, Sendable {
+    case dark, light, system
+}
+
 @MainActor
 enum PTOrdinaryPageTheme {
+    private static let preference = PTLocalRawStringPreference<PTOrdinaryAppearance>(
+        "CrazyDashboard.OrdinaryAppearance", defaultValue: .dark)
+    private static let theme = PToolsTheme.PTTheme()
+
+    static var appearance: PTOrdinaryAppearance {
+        get { preference.value(in: .standard) }
+        set { preference.set(newValue, in: .standard) }
+    }
+
+    // Resolve the immutable PTools adaptive token using the owning view's
+    // traits, not a global active scene. UIKit high-contrast semantic colors
+    // supply accessible variants where the pinned palette has no override.
+    static func color(_ token: PToolsTheme.PTColorToken, fallback: UIColor) -> UIColor {
+        let adaptive = theme.colors.color(for: token)
+        return UIColor { traits in
+            if traits.accessibilityContrast == .high { return fallback.resolvedColor(with: traits) }
+            let value = adaptive.value(isDark: traits.userInterfaceStyle == .dark, highContrast: false)
+            return UIColor(red: value.red, green: value.green, blue: value.blue, alpha: value.alpha)
+        }
+    }
+
     static func apply(to view: UIView) {
-        view.overrideUserInterfaceStyle = .dark
-        view.backgroundColor = .systemBackground
+        switch appearance {
+        case .dark: view.overrideUserInterfaceStyle = .dark
+        case .light: view.overrideUserInterfaceStyle = .light
+        case .system: view.overrideUserInterfaceStyle = .unspecified
+        }
+        view.backgroundColor = color(.backgroundPrimary, fallback: .systemBackground)
     }
 
     static func apply(to table: UITableView) {
-        table.backgroundColor = .systemGroupedBackground
-        table.separatorColor = .separator
+        table.backgroundColor = color(.backgroundSecondary, fallback: .systemGroupedBackground)
+        table.separatorColor = color(.separator, fallback: .separator)
+    }
+
+    static var primaryText: UIColor { color(.textPrimary, fallback: .label) }
+    static var secondaryText: UIColor { color(.textSecondary, fallback: .secondaryLabel) }
+
+    static func appearanceTitle(_ value: PTOrdinaryAppearance) -> String {
+        let language = PTDashboardConfig.selectedLanguageIdentifier
+        switch value {
+        case .dark: return language.hasPrefix("zh") ? "深色" : language.hasPrefix("es") ? "Oscuro" : "Dark"
+        case .light: return language.hasPrefix("zh") ? "浅色" : language.hasPrefix("es") ? "Claro" : "Light"
+        case .system: return language.hasPrefix("zh") ? "跟随系统" : language.hasPrefix("es") ? "Sistema" : "System"
+        }
+    }
+
+    static var settingTitle: String {
+        let language = PTDashboardConfig.selectedLanguageIdentifier
+        if language.hasPrefix("zh-Hant") { return "一般頁面外觀" }
+        if language.hasPrefix("zh") { return "普通页面外观" }
+        if language.hasPrefix("es") { return "Apariencia de páginas" }
+        return "Ordinary page appearance"
     }
 }
