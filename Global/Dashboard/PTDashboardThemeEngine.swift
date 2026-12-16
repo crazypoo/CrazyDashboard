@@ -228,15 +228,10 @@ public final class PTDashboardThemeEngine {
         let generation = extractionGeneration
         let extractionKey = key
         extractionTask = Task { @MainActor [weak self] in
-            let worker = Task.detached(priority: .utility) {
-                guard !Task.isCancelled else { return nil as PTArtworkColorPalette? }
+            let palette: PTArtworkColorPalette? = (try? await PTOrdinaryAttachmentIO.decoration.perform {
+                try Task.checkCancellation()
                 return PTDashboardArtworkColorExtractor.extract(from: data)
-            }
-            let palette = await withTaskCancellationHandler {
-                await worker.value
-            } onCancel: {
-                worker.cancel()
-            }
+            }) ?? nil
 
             guard let self,
                   !Task.isCancelled,
