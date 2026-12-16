@@ -290,6 +290,30 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         return view
     }()
         
+    private lazy var ordinaryAppearanceButton: UIButton = {
+        let button = UIButton(type: .system)
+        button.titleLabel?.font = .preferredFont(forTextStyle: .body)
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        button.titleLabel?.numberOfLines = 0
+        button.showsMenuAsPrimaryAction = true
+        return button
+    }()
+
+    private func refreshOrdinaryAppearanceMenu() {
+        let current = PTOrdinaryPageTheme.appearance
+        ordinaryAppearanceButton.setTitle(PTOrdinaryPageTheme.settingTitle + " · " + PTOrdinaryPageTheme.appearanceTitle(current), for: .normal)
+        ordinaryAppearanceButton.menu = UIMenu(title: PTOrdinaryPageTheme.settingTitle, children:
+            PTOrdinaryAppearance.allCases.map { appearance in
+                UIAction(title: PTOrdinaryPageTheme.appearanceTitle(appearance),
+                         state: current == appearance ? .on : .off) { [weak self] _ in
+                    guard let self, self.navigationController?.topViewController === self,
+                          self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
+                    PTOrdinaryPageTheme.appearance = appearance
+                    self.refreshOrdinaryAppearanceMenu()
+                }
+            })
+    }
+
     lazy var versionLabel: UILabel = {
         let label = UILabel()
         // 自动读取 Xcode 中的版本号配置
@@ -327,6 +351,7 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         setLeftButtons(views: [appLogo])
         setCustomRightButtons(buttons: [feedbackButton,globalButton],buttonSpacing:CGFloat.GlobalItemSpacing)
         refreshOrdinaryPreferences()
+        refreshOrdinaryAppearanceMenu()
     }
 
     private func refreshOrdinaryPreferences() {
@@ -468,6 +493,9 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         settingsContentStack.addArrangedSubview(diagnostics)
         diagnostics.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         #endif
+        settingsContentStack.addArrangedSubview(ordinaryAppearanceButton)
+        ordinaryAppearanceButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        refreshOrdinaryAppearanceMenu()
         settingsContentStack.addArrangedSubview(versionLabel)
 
         dashBoardColorButton.snp.makeConstraints { make in
