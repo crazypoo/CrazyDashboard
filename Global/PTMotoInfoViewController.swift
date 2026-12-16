@@ -46,6 +46,8 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
     
     var isFirstLoad:Bool = true
     private var isViewVisible = false
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
     private var focusPreferenceObserver: NSObjectProtocol?
     private var infoState = PTMotoInfoViewState()
     private let dashboardThemeEngine = PTDashboardThemeEngine.shared
@@ -482,6 +484,16 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
         }
     }
     
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController) else { return }
+        let target = max(inset, view.safeAreaInsets.top)
+        guard lastNavigationTopInset.map({ abs($0 - target) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = target
+        navigationTopConstraint?.update(inset: target)
+    }
+
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         self.bleConnectStatusLabel.isSelected = PTDashboardConfig.shared.blueConnected
@@ -658,14 +670,16 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
     private func updateVehicleSummary() {
         let vehicle = PTMotorcycleGarageStore.shared.currentVehicle
         let name = vehicle?.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        vehicleTitleLabel.text = name?.isEmpty == false ? name : PTDashboardConfig.languageFunc(text: "garage_vehicle_name")
+        let title = name?.isEmpty == false ? name : PTDashboardConfig.languageFunc(text: "garage_vehicle_name")
+        if vehicleTitleLabel.text != title { vehicleTitleLabel.text = title }
         let dashboardState = PTDashboardConfig.shared.blueConnected
             ? PTDashboardConfig.languageFunc(text: "connect_success")
             : PTDashboardConfig.languageFunc(text: "ride_not_available")
         let obdState = PTMotoTelemetryManager.shared.isConnected
             ? PTDashboardConfig.languageFunc(text: "connect_success")
             : PTDashboardConfig.languageFunc(text: "ride_not_available")
-        vehicleStatusLabel.text = "\(PTDashboardConfig.languageFunc(text: "casa_bluetooth_status")): \(dashboardState) · OBD: \(obdState)"
+        let status = "\(PTDashboardConfig.languageFunc(text: "casa_bluetooth_status")): \(dashboardState) · OBD: \(obdState)"
+        if vehicleStatusLabel.text != status { vehicleStatusLabel.text = status }
     }
         
     @objc func handleAuthSuccess() {
@@ -817,13 +831,14 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
 
         view.addSubview(telemetryScrollView)
         telemetryScrollView.snp.makeConstraints { make in
-            make.left.right.bottom.equalToSuperview()
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
+            make.left.right.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide)
+            navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
         }
         telemetryScrollView.addSubview(telemetryContentView)
         telemetryContentView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-            make.width.equalTo(telemetryScrollView.snp.width)
+            make.edges.equalTo(telemetryScrollView.contentLayoutGuide)
+            make.width.equalTo(telemetryScrollView.frameLayoutGuide)
         }
         telemetryContentView.addSubviews([
             vehicleSummaryView,
