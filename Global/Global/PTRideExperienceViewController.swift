@@ -50,6 +50,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     }
 
     @MainActor deinit {
+        NotificationCenter.default.removeObserver(self)
         if let focusPreferenceObserver { NotificationCenter.default.removeObserver(focusPreferenceObserver) }
         narrativeTask?.cancel()
         blackBoxReadTask?.cancel()
@@ -269,10 +270,20 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     }
 
     @objc private func handleRideStateChange() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.handleRideStateChange() }
+            return
+        }
+        // Preserve readiness publication even when this loaded page is hidden.
         refreshSummary()
     }
 
     @objc private func handleBlackBoxUpdate() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.handleBlackBoxUpdate() }
+            return
+        }
+        guard blackBoxPageVisible else { return }
         cancelBlackBoxExport()
         loadBlackBoxClips()
     }
