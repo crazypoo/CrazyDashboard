@@ -22,8 +22,15 @@ public class PTCompassRollerView: PTDashboardBaseView {
     
     private var containerLeftConstraint: Constraint?
     private var renderedHeadingOffset: CGFloat?
+    private var renderedHeading: Double?
+    private var directionLabels: [(UILabel, Int)] = []
+    private var renderedLanguage: String?
     
-    let viewDirection = [PTDashboardConfig.languageFunc(text: "direction_north"), PTDashboardConfig.languageFunc(text: "direction_north_east"), PTDashboardConfig.languageFunc(text: "direction_east"), PTDashboardConfig.languageFunc(text: "direction_south_east"), PTDashboardConfig.languageFunc(text: "direction_south"), PTDashboardConfig.languageFunc(text: "direction_south_west"), PTDashboardConfig.languageFunc(text: "direction_west"), PTDashboardConfig.languageFunc(text: "direction_north_west")]
+    private(set) var viewDirection = PTCompassRollerView.localizedDirections()
+
+    private static func localizedDirections() -> [String] {
+        [PTDashboardConfig.languageFunc(text: "direction_north"), PTDashboardConfig.languageFunc(text: "direction_north_east"), PTDashboardConfig.languageFunc(text: "direction_east"), PTDashboardConfig.languageFunc(text: "direction_south_east"), PTDashboardConfig.languageFunc(text: "direction_south"), PTDashboardConfig.languageFunc(text: "direction_south_west"), PTDashboardConfig.languageFunc(text: "direction_west"), PTDashboardConfig.languageFunc(text: "direction_north_west")]
+    }
     
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -37,11 +44,15 @@ public class PTCompassRollerView: PTDashboardBaseView {
     public override func layoutSubviews() {
         super.layoutSubviews()
         // 将圆角稍微改小一点，适应长条形的 HUD 风格
-        self.layer.cornerRadius = 12
+        if layer.cornerRadius != 12 { layer.cornerRadius = 12 }
     }
     
     private func setupUI() {
         self.clipsToBounds = true
+        isAccessibilityElement = true
+        accessibilityTraits = .staticText
+        scaleContainer.accessibilityElementsHidden = true
+        degreeLabel.isAccessibilityElement = false
         
         // 1. 标尺容器 (承载刻度和滚动的方向文字)
         insertSubview(scaleContainer, at: 0)
@@ -72,7 +83,9 @@ public class PTCompassRollerView: PTDashboardBaseView {
         degreeLabel.textColor = .white
         degreeLabel.textAlignment = .center
         degreeLabel.font = .appfont(size: 15,bold:true)
-        degreeLabel.text = "0° 北"
+        degreeLabel.text = "0° \(viewDirection[0])"
+        accessibilityLabel = degreeLabel.text
+        renderedLanguage = PTDashboardConfig.selectedLanguageIdentifier
         addSubview(degreeLabel)
         degreeLabel.snp.makeConstraints { make in
             make.centerX.equalToSuperview()
@@ -106,6 +119,7 @@ public class PTCompassRollerView: PTDashboardBaseView {
                     let index = degree / 45
                     let label = UILabel()
                     label.text = directions[index]
+                    directionLabels.append((label, index))
                     // 文字用稍微暗一点的灰色，凸显底部的纯白精确度数
                     label.textColor = UIColor.white.withAlphaComponent(0.7)
                     label.textAlignment = .center
@@ -137,20 +151,33 @@ public class PTCompassRollerView: PTDashboardBaseView {
         // 1. 移动标尺容器
         let targetOffset = -(fullCircleWidth * (1.0 + progress))
         // 2. 更新底部的精确度数文字
+        let language = PTDashboardConfig.selectedLanguageIdentifier
+        if renderedLanguage != language {
+            renderedLanguage = language
+            viewDirection = Self.localizedDirections()
+            for (label, index) in directionLabels {
+                if label.text != viewDirection[index] { label.text = viewDirection[index] }
+            }
+        }
         let directionText = getDirectionString(safeDegree)
         let text = "\(Int(safeDegree))° \(directionText)"
         if degreeLabel.text != text { degreeLabel.text = text }
+        if accessibilityLabel != text { accessibilityLabel = text }
         guard renderedHeadingOffset != targetOffset else { return }
+        // A transition across north must not animate through an entire turn.
+        let crossesNorth = renderedHeading.map { abs($0 - safeDegree) > 180 } ?? false
+        renderedHeading = safeDegree
         renderedHeadingOffset = targetOffset
         containerLeftConstraint?.update(offset: targetOffset)
 
         // Ordinary compass presentation only; preserve the exact heading.
         let changes = { self.layoutIfNeeded() }
-        if window?.windowScene?.activationState == .foregroundActive,
+        if !crossesNorth, window?.windowScene?.activationState == .foregroundActive,
            !UIAccessibility.isReduceMotionEnabled {
             UIView.animate(withDuration: 0.1, delay: 0, options: [.curveLinear, .beginFromCurrentState],
                            animations: changes, completion: nil)
         } else {
+            if crossesNorth { scaleContainer.layer.removeAllAnimations() }
             UIView.performWithoutAnimation(changes)
         }
     }
