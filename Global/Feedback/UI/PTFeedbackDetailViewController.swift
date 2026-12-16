@@ -50,7 +50,9 @@ final class PTFeedbackDetailViewController: PTMotoBaseViewController {
             make.width.equalTo(scrollView.frameLayoutGuide).offset(-48)
         }
 
-        stackView.addArrangedSubview(makeValueLabel(title: record.title, font: .systemFont(ofSize: 22, weight: .bold)))
+        let titleLabel = makeValueLabel(title: record.title, font: .systemFont(ofSize: 22, weight: .bold))
+        titleLabel.accessibilityTraits.insert(.header)
+        stackView.addArrangedSubview(titleLabel)
         stackView.addArrangedSubview(makeValueLabel(title: PTFeedbackPresentation.statusTitle(record.status), font: .systemFont(ofSize: 16, weight: .semibold)))
         stackView.addArrangedSubview(makeValueLabel(title: PTFeedbackPresentation.moduleTitle(record.module), font: .systemFont(ofSize: 14)))
         stackView.addArrangedSubview(makeValueLabel(title: record.bodyPreview, font: .systemFont(ofSize: 15)))
@@ -58,12 +60,12 @@ final class PTFeedbackDetailViewController: PTMotoBaseViewController {
         let language = PTDashboardConfig.selectedLanguageIdentifier
         if let reply = record.localizedDeveloperReply(languageIdentifier: language), !reply.isEmpty {
             stackView.addArrangedSubview(makeDivider())
-            stackView.addArrangedSubview(
-                makeValueLabel(
-                    title: PTFeedbackPresentation.text("feedback_developer_reply", fallback: "开发者回复"),
-                    font: .systemFont(ofSize: 16, weight: .semibold)
-                )
+            let replyHeading = makeValueLabel(
+                title: PTFeedbackPresentation.text("feedback_developer_reply", fallback: "开发者回复"),
+                font: .systemFont(ofSize: 16, weight: .semibold)
             )
+            replyHeading.accessibilityTraits.insert(.header)
+            stackView.addArrangedSubview(replyHeading)
             let replyLabel = makeValueLabel(title: reply, font: .systemFont(ofSize: 15))
             replyLabel.textColor = .secondaryLabel
             stackView.addArrangedSubview(replyLabel)
@@ -102,8 +104,11 @@ final class PTFeedbackDetailViewController: PTMotoBaseViewController {
             let button = PTBaseButton(type: .custom)
             button.setTitle("GitHub Issue #\(issueNumber)", for: .normal)
             button.setTitleColor(PTDashboardConfig.shared.appMainColor, for: .normal)
-            button.addActionHandlers { _ in
-                guard let url = URL(string: "https://github.com/crazypoo/CrazyDashboard/issues/\(issueNumber)") else { return }
+            button.accessibilityTraits.insert(.link)
+            button.addActionHandlers { [weak self] _ in
+                guard let self, self.navigationController?.topViewController === self,
+                      self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+                      let url = URL(string: "https://github.com/crazypoo/CrazyDashboard/issues/\(issueNumber)") else { return }
                 UIApplication.shared.open(url)
             }
             stackView.addArrangedSubview(button)

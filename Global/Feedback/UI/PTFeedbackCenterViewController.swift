@@ -19,6 +19,8 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
     private var connectivityTask: Task<Void, Never>?
     private var refreshGeneration: UInt64 = 0
     private var notificationActionInFlight = false
+    private var notificationOwnerGeneration: UInt64 = 0
+    private var notificationStatusGeneration: UInt64 = 0
     private var pageVisible = false
     private var maintenanceActionInFlight = false
     private var maintenanceState: PTFeedbackManager.LocalMaintenanceState?
@@ -77,8 +79,7 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         )
     }
     private lazy var notificationButton = makeButton(title: "") { [weak self] in
-        guard let self else { return }
-        Task { await self.handleNotificationAction() }
+        self?.startNotificationAction()
     }
     private lazy var maintenanceLabel: UILabel = {
         let label = UILabel()
@@ -150,6 +151,8 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         super.viewWillAppear(animated)
         PTOrdinaryPageTheme.apply(to: view)
         pageVisible = true
+        notificationOwnerGeneration &+= 1
+        notificationButton.isEnabled = !notificationActionInFlight
         beginRefresh()
         observeConnectivity()
         observeReconciliation()
@@ -158,6 +161,8 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         pageVisible = false
+        notificationOwnerGeneration &+= 1
+        notificationStatusGeneration &+= 1
         refreshGeneration &+= 1
         refreshTask?.cancel()
         refreshTask = nil
@@ -373,8 +378,12 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
     }
 
     private func refreshNotificationButton(generation: UInt64) async {
+        guard pageVisible, generation == refreshGeneration else { return }
+        notificationStatusGeneration &+= 1
+        let expectedStatus = notificationStatusGeneration
         let status = await PTFeedbackLocalNotificationManager.shared.authorizationStatus()
-        guard !Task.isCancelled, generation == refreshGeneration else { return }
+        guard !Task.isCancelled, pageVisible, generation == refreshGeneration,
+              notificationStatusGeneration == expectedStatus else { return }
         let title: String
         switch status {
         case .authorized, .provisional, .ephemeral:
@@ -389,28 +398,48 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
         notificationButton.setTitle(title, for: .normal)
     }
 
-    private func handleNotificationAction() async {
-        guard !notificationActionInFlight else { return }
+    private var ownsNotificationPresentation: Bool {
+        pageVisible &&
+        navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil
+    }
+
+    private func startNotificationAction() {
+        guard ownsNotificationPresentation, !notificationActionInFlight else { return }
         notificationActionInFlight = true
         notificationButton.isEnabled = false
-        let generation = refreshGeneration
-        defer { notificationActionInFlight = false; notificationButton.isEnabled = true }
-        let manager = PTFeedbackLocalNotificationManager.shared
-        let status = await manager.authorizationStatus()
-        guard generation == refreshGeneration,
-              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
-        switch status {
-        case .notDetermined:
-            _ = await manager.requestVisibleAuthorization()
-        case .denied:
-            if let url = URL(string: UIApplication.openSettingsURLString) {
-                await UIApplication.shared.open(url)
+        let owner = notificationOwnerGeneration
+        // The permission request may already be issued to iOS when this page leaves.
+        // Keep it single-flight, but do not retain the page or present from an old owner.
+        Task { @MainActor [weak self] in
+            defer {
+                if let self {
+                    self.notificationActionInFlight = false
+                    if self.pageVisible { self.notificationButton.isEnabled = true }
+                }
             }
-        case .authorized, .provisional, .ephemeral:
-            break
-        @unknown default:
-            break
+            let manager = PTFeedbackLocalNotificationManager.shared
+            let status = await manager.authorizationStatus()
+            guard self?.notificationOwnerGeneration == owner,
+                  self?.ownsNotificationPresentation == true else { return }
+            switch status {
+            case .notDetermined:
+                _ = await manager.requestVisibleAuthorization()
+            case .denied:
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    await UIApplication.shared.open(url)
+                }
+            case .authorized, .provisional, .ephemeral:
+                break
+            @unknown default:
+                break
+            }
+            // Read actual current permission rather than applying the old status
+            // to a possibly reattached page. Ordinary maintenance refreshes do not
+            // invalidate a user's explicit authorization action.
+            guard let self, self.pageVisible else { return }
+            await self.refreshNotificationButton(generation: self.refreshGeneration)
         }
-        await refreshNotificationButton(generation: generation)
     }
 }

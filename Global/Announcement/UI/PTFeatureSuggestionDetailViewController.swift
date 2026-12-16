@@ -68,7 +68,8 @@ final class PTFeatureSuggestionDetailViewController: PTMotoBaseViewController {
         [summaryLabel, metaLabel, voteButton, statusLabel, retryButton].forEach { stack.addArrangedSubview($0) }
         scrollView.snp.makeConstraints { make in
             topConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
-            make.left.right.bottom.equalToSuperview()
+            make.left.right.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide)
         }
         stack.snp.makeConstraints { make in
             make.edges.equalTo(scrollView.contentLayoutGuide).inset(24)
@@ -170,7 +171,11 @@ final class PTFeatureSuggestionDetailViewController: PTMotoBaseViewController {
         }
         statusLabel.isHidden = statusLabel.text == nil
         retryButton.isHidden = !(readError || voteError) || readTask != nil || voteTask != nil
-        voteButton.accessibilityValue = voted.map { $0 ? PTFeedbackPresentation.text("feedback_vote_remove", fallback: "已投票") : PTFeedbackPresentation.text("feedback_vote_add", fallback: "未投票") }
+        // The title describes the available action; selected describes the current state.
+        // Do not announce the opposite action as the current accessibility value.
+        voteButton.accessibilityValue = nil
+        if voted == true { voteButton.accessibilityTraits.insert(.selected) }
+        else { voteButton.accessibilityTraits.remove(.selected) }
     }
 
     private func toggleVote() {

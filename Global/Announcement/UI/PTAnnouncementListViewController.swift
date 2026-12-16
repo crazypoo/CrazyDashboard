@@ -33,7 +33,10 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
         var config = cell.defaultContentConfiguration()
         config.text = item.localizedTitle(languageIdentifier: language)
         config.secondaryText = String(item.localizedBody(languageIdentifier: language).prefix(120))
-        config.secondaryTextProperties.numberOfLines = 2
+        config.textProperties.numberOfLines = 0
+        config.textProperties.adjustsFontForContentSizeCategory = true
+        config.secondaryTextProperties.adjustsFontForContentSizeCategory = true
+        config.secondaryTextProperties.numberOfLines = table.traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 0 : 2
         cell.contentConfiguration = config
         cell.accessoryType = .disclosureIndicator
         return cell
@@ -44,6 +47,8 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
         PTOrdinaryPageTheme.apply(to: view)
         pt_Title = PTFeedbackPresentation.text("feedback_announcements", fallback: "公告")
         tableView.delegate = self
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 80
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "announcement")
         tableView.refreshControl = refreshControl
         refreshControl.addTarget(self, action: #selector(refreshRequested), for: .valueChanged)
@@ -55,7 +60,8 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
             topConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
-            make.left.right.bottom.equalToSuperview()
+            make.left.right.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide)
         }
 
         stateView.onRetry = { [weak self] in self?.refreshRequested() }
@@ -194,7 +200,9 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
 extension PTAnnouncementListViewController: UITableViewDelegate {
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard visible, let id = dataSource.itemIdentifier(for: indexPath),
+        guard visible, navigationController?.topViewController === self,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              let id = dataSource.itemIdentifier(for: indexPath),
               let item = valuesByID[id] else { return }
         navigationController?.pushViewController(
             PTAnnouncementDetailViewController(announcement: item), animated: true
