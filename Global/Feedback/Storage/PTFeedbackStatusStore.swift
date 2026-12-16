@@ -33,7 +33,24 @@ public actor PTFeedbackStatusStore {
         journalDirectory.appendingPathComponent(id.uuidString.lowercased() + ".json")
     }
 
-    func stageHistory(_ record: PTFeedbackLocalRecord, payloadHash: String) throws {
+    struct MutationScope: Sendable {
+        fileprivate let historyEpoch: UInt64
+        fileprivate let journalEpoch: UInt64
+    }
+
+    func mutationScope() -> MutationScope {
+        MutationScope(historyEpoch: historyEpoch, journalEpoch: journalEpoch)
+    }
+
+    private func validate(_ scope: MutationScope?) throws {
+        guard let scope else { return }
+        guard historyEpoch == scope.historyEpoch, journalEpoch == scope.journalEpoch else {
+            throw CancellationError()
+        }
+    }
+
+    func stageHistory(_ record: PTFeedbackLocalRecord, payloadHash: String, scope: MutationScope? = nil) throws {
+        try validate(scope)
         guard try load()[record.feedbackID] == nil else { return }
         let url = journalURL(record.feedbackID)
         if let existing = try readIfPresent(at: url) {
@@ -48,7 +65,8 @@ public actor PTFeedbackStatusStore {
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
-    func reconcileHistory(feedbackID: UUID, payloadHash: String) throws {
+    func reconcileHistory(feedbackID: UUID, payloadHash: String, scope: MutationScope? = nil) throws {
+        try validate(scope)
         let url = journalURL(feedbackID)
         guard let pending = try readIfPresent(at: url) else { return }
         // If the status document already committed before process termination,
@@ -88,8 +106,19 @@ public actor PTFeedbackStatusStore {
         RecoveryScope(ids: try stagedHistoryIDs(), epoch: journalEpoch)
     }
 
-    func recoverStagedHistory(feedbackID: UUID, payloadHash: String?, scope: RecoveryScope) throws {
+    // Capture only the single journal being recovered, not the whole
+    // directory's contents. An old absence of ciphertext is never permission
+    // to discard a replacement journal created under the same UUID.
+    func recoveryIdentity(feedbackID: UUID, scope: RecoveryScope) throws -> Data? {
         guard journalEpoch == scope.epoch else { throw CancellationError() }
+        return try readIfPresent(at: journalURL(feedbackID))
+    }
+
+    func recoverStagedHistory(feedbackID: UUID, payloadHash: String?, expectedJournal: Data, scope: RecoveryScope) throws {
+        guard journalEpoch == scope.epoch,
+              try readIfPresent(at: journalURL(feedbackID)) == expectedJournal else {
+            throw CancellationError()
+        }
         if let payloadHash {
             try reconcileHistory(feedbackID: feedbackID, payloadHash: payloadHash)
         } else {
@@ -97,7 +126,8 @@ public actor PTFeedbackStatusStore {
         }
     }
 
-    func discardStagedHistory(feedbackID: UUID) throws {
+    func discardStagedHistory(feedbackID: UUID, scope: MutationScope? = nil) throws {
+        try validate(scope)
         let url = journalURL(feedbackID)
         try removeIfPresent(at: url)
     }

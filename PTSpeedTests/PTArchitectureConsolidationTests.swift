@@ -166,3 +166,48 @@ final class PTFeedbackPrivacyBoundaryTests: XCTestCase {
         XCTAssertTrue(omitted.diagnostics.summary.isEmpty)
     }
 }
+
+
+@MainActor
+final class PTFeedbackHistoryOwnershipTests: XCTestCase {
+    func testOldRecoveryCannotDiscardReplacementJournal() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = PTFeedbackStatusStore(fileURL: directory.appendingPathComponent("status.json"))
+        let id = UUID()
+        let old = PTFeedbackLocalRecord(feedbackID: id, category: .bug, module: .app,
+                                        title: "Old", bodyPreview: "Old")
+        let replacement = PTFeedbackLocalRecord(feedbackID: id, category: .bug, module: .app,
+                                                title: "New", bodyPreview: "New")
+        try await store.stageHistory(old, payloadHash: "old-hash")
+        let scope = try await store.recoveryScope()
+        let oldJournal = try await store.recoveryIdentity(feedbackID: id, scope: scope)
+        let identity = try XCTUnwrap(oldJournal)
+        try await store.discardStagedHistory(feedbackID: id)
+        try await store.stageHistory(replacement, payloadHash: "new-hash")
+        do {
+            try await store.recoverStagedHistory(feedbackID: id, payloadHash: nil,
+                                                 expectedJournal: identity, scope: scope)
+            XCTFail("Stale recovery must not discard replacement")
+        } catch is CancellationError {}
+        try await store.reconcileHistory(feedbackID: id, payloadHash: "new-hash")
+        let records = try await store.records()
+        XCTAssertEqual(records.first?.title, "New")
+    }
+
+    func testOldSubmissionScopeCannotRecreatePurgedJournal() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = PTFeedbackStatusStore(fileURL: directory.appendingPathComponent("status.json"))
+        let record = PTFeedbackLocalRecord(feedbackID: UUID(), category: .bug, module: .app,
+                                           title: "Example", bodyPreview: "Example")
+        let scope = await store.mutationScope()
+        try await store.removeAllPersisted()
+        do {
+            try await store.stageHistory(record, payloadHash: "old-hash", scope: scope)
+            XCTFail("Stale producer must not recreate purged history")
+        } catch is CancellationError {}
+        let ids = try await store.stagedHistoryIDs()
+        XCTAssertTrue(ids.isEmpty)
+    }
+}

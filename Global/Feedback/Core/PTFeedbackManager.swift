@@ -27,6 +27,9 @@ public actor PTFeedbackManager {
     private var consentGeneration: UInt64 = 0
     private var purgingPendingData = false
     private var activeSubmissions = Set<UUID>()
+    // A recovery/flush owns an ID across storage-actor suspension. A new
+    // producer cannot replace the journal while this owner is inspecting it.
+    private var activeHistoryIO = Set<UUID>()
     private var localHistoryGeneration: UInt64 = 0
     private var purgingLocalHistory = false
     private var historyRecoveryFailureCount = 0
@@ -103,20 +106,26 @@ public actor PTFeedbackManager {
             )
         }
 
-        guard activeSubmissions.insert(draft.feedbackID).inserted else {
+        guard !activeHistoryIO.contains(draft.feedbackID),
+              activeSubmissions.insert(draft.feedbackID).inserted else {
             throw PTFeedbackError.storageFailure("Feedback submission already in progress.")
         }
         defer { activeSubmissions.remove(draft.feedbackID) }
         let generation = consentGeneration
         let historyGeneration = localHistoryGeneration
         try Task.checkCancellation()
+        let storageScope = await statusStore.mutationScope()
+        guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
+              !Task.isCancelled else { throw CancellationError() }
         // Recover an interrupted earlier submission before encrypting a
         // duplicate UUID. A deliberately cleared local history is not recreated.
         if let existingHash = try await queue.committedHash(feedbackID: draft.feedbackID) {
             guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration else {
                 throw CancellationError()
             }
-            try await statusStore.reconcileHistory(feedbackID: draft.feedbackID, payloadHash: existingHash)
+            try await statusStore.reconcileHistory(feedbackID: draft.feedbackID, payloadHash: existingHash, scope: storageScope)
+            guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
+                  !Task.isCancelled else { throw CancellationError() }
             let uploaded = configuration.autoFlushAfterSubmit
                 ? await flushPendingUploads(targetFeedbackID: draft.feedbackID) : false
             return .init(feedbackID: draft.feedbackID, uploadedImmediately: uploaded)
@@ -127,7 +136,7 @@ public actor PTFeedbackManager {
         guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
               !Task.isCancelled else { throw CancellationError() }
         // A previous attempt that never committed ciphertext cannot be recovered.
-        try await statusStore.discardStagedHistory(feedbackID: draft.feedbackID)
+        try await statusStore.discardStagedHistory(feedbackID: draft.feedbackID, scope: storageScope)
         guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
               !Task.isCancelled else { throw CancellationError() }
         let payload = try PTFeedbackPrivacySanitizer.sanitize(
@@ -156,13 +165,13 @@ public actor PTFeedbackManager {
         )
         // Journal first, ciphertext second, then atomically publish local history.
         // A crash between the latter two is recoverable before upload.
-        try await statusStore.stageHistory(record, payloadHash: envelope.payloadHash)
+        try await statusStore.stageHistory(record, payloadHash: envelope.payloadHash, scope: storageScope)
         guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
               !Task.isCancelled else { throw CancellationError() }
         try await queue.enqueue(envelope)
         guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
               !Task.isCancelled else { throw CancellationError() }
-        try await statusStore.reconcileHistory(feedbackID: draft.feedbackID, payloadHash: envelope.payloadHash)
+        try await statusStore.reconcileHistory(feedbackID: draft.feedbackID, payloadHash: envelope.payloadHash, scope: storageScope)
         guard canContinueUpload(generation: generation), localHistoryGeneration == historyGeneration,
               !Task.isCancelled else { throw CancellationError() }
         var uploadedImmediately = false
@@ -222,8 +231,14 @@ public actor PTFeedbackManager {
                     // Never race an in-process submit or upload an envelope
                     // whose durable local history has not been reconciled.
                     if activeSubmissions.contains(envelope.feedbackID), envelope.feedbackID != targetFeedbackID { continue }
+                    guard activeHistoryIO.insert(envelope.feedbackID).inserted else { continue }
+                    defer { activeHistoryIO.remove(envelope.feedbackID) }
+                    let storageScope = await statusStore.mutationScope()
+                    guard canContinueUpload(generation: generation), !Task.isCancelled else { throw CancellationError() }
                     do {
-                        try await statusStore.reconcileHistory(feedbackID: envelope.feedbackID, payloadHash: envelope.payloadHash)
+                        try await statusStore.reconcileHistory(feedbackID: envelope.feedbackID, payloadHash: envelope.payloadHash, scope: storageScope)
+                    } catch is CancellationError {
+                        throw CancellationError()
                     } catch {
                         // Do not upload an entry with an unresolved local journal,
                         // and do not block unrelated, valid entries in this batch.
@@ -324,12 +339,19 @@ public actor PTFeedbackManager {
         for id in scope.ids {
             guard !Task.isCancelled, localHistoryGeneration == generation,
                   !purgingLocalHistory, !purgingPendingData, !pendingEncryptedPurgeRequired() else { return }
-            if activeSubmissions.contains(id) { continue }
+            guard !activeSubmissions.contains(id), activeHistoryIO.insert(id).inserted else { continue }
             do {
+                defer { activeHistoryIO.remove(id) }
+                guard let identity = try await statusStore.recoveryIdentity(feedbackID: id, scope: scope) else { continue }
+                guard !Task.isCancelled, localHistoryGeneration == generation, !purgingLocalHistory,
+                      !purgingPendingData, !pendingEncryptedPurgeRequired() else { return }
                 let hash = try await queue.committedHash(feedbackID: id)
-                guard localHistoryGeneration == generation, !purgingLocalHistory, !purgingPendingData,
-                      !pendingEncryptedPurgeRequired(), !activeSubmissions.contains(id) else { continue }
-                try await statusStore.recoverStagedHistory(feedbackID: id, payloadHash: hash, scope: scope)
+                guard !Task.isCancelled, localHistoryGeneration == generation, !purgingLocalHistory, !purgingPendingData,
+                      !pendingEncryptedPurgeRequired() else { return }
+                try await statusStore.recoverStagedHistory(feedbackID: id, payloadHash: hash, expectedJournal: identity, scope: scope)
+            } catch is CancellationError {
+                // A different local owner or explicit purge superseded this work.
+                continue
             } catch {
                 // Keep the journal and encrypted bytes for recovery. Never
                 // expose their contents in logs or block the other history rows.
