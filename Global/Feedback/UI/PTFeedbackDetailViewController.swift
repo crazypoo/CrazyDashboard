@@ -11,6 +11,8 @@ import SnapKit
 @MainActor
 final class PTFeedbackDetailViewController: PTMotoBaseViewController {
     private let record: PTFeedbackLocalRecord
+    private var topConstraint: Constraint?
+    private var lastTopInset: CGFloat?
 
     init(record: PTFeedbackLocalRecord) {
         self.record = record
@@ -38,8 +40,9 @@ final class PTFeedbackDetailViewController: PTMotoBaseViewController {
         view.addSubview(scrollView)
         scrollView.addSubview(stackView)
         scrollView.snp.makeConstraints { make in
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
-            make.left.right.bottom.equalToSuperview()
+            topConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
+            make.left.right.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide)
         }
         stackView.snp.makeConstraints { make in
             make.edges.equalTo(scrollView.contentLayoutGuide).inset(24)
@@ -51,7 +54,7 @@ final class PTFeedbackDetailViewController: PTMotoBaseViewController {
         stackView.addArrangedSubview(makeValueLabel(title: PTFeedbackPresentation.moduleTitle(record.module), font: .systemFont(ofSize: 14)))
         stackView.addArrangedSubview(makeValueLabel(title: record.bodyPreview, font: .systemFont(ofSize: 15)))
 
-        let language = Locale.preferredLanguages.first ?? "en"
+        let language = PTDashboardConfig.selectedLanguageIdentifier
         if let reply = record.localizedDeveloperReply(languageIdentifier: language), !reply.isEmpty {
             stackView.addArrangedSubview(makeDivider())
             stackView.addArrangedSubview(
@@ -67,6 +70,7 @@ final class PTFeedbackDetailViewController: PTMotoBaseViewController {
             if let epoch = record.developerReplyUpdatedAtEpochMilliseconds {
                 let date = Date(timeIntervalSince1970: TimeInterval(epoch) / 1000)
                 let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: language)
                 formatter.dateStyle = .medium
                 formatter.timeStyle = .short
                 let time = makeValueLabel(
@@ -96,15 +100,28 @@ final class PTFeedbackDetailViewController: PTMotoBaseViewController {
                 UIApplication.shared.open(url)
             }
             stackView.addArrangedSubview(button)
-            button.snp.makeConstraints { make in make.height.equalTo(44) }
+            button.titleLabel?.font = .preferredFont(forTextStyle: .body)
+            button.titleLabel?.adjustsFontForContentSizeCategory = true
+            button.titleLabel?.numberOfLines = 0
+            button.snp.makeConstraints { make in make.height.greaterThanOrEqualTo(44) }
         }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+              lastTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastTopInset = inset
+        topConstraint?.update(inset: inset)
     }
 
     private func makeValueLabel(title: String, font: UIFont) -> UILabel {
         let view = UILabel()
         view.numberOfLines = 0
         view.text = title
-        view.font = font
+        view.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: font)
+        view.adjustsFontForContentSizeCategory = true
         view.textColor = .label
         return view
     }
@@ -112,7 +129,7 @@ final class PTFeedbackDetailViewController: PTMotoBaseViewController {
     private func makeDivider() -> UIView {
         let view = UIView()
         view.backgroundColor = .separator
-        view.snp.makeConstraints { make in make.height.equalTo(1 / UIScreen.main.scale) }
+        view.snp.makeConstraints { make in make.height.equalTo(1 / max(1, traitCollection.displayScale)) }
         return view
     }
 }
