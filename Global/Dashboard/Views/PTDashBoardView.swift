@@ -573,23 +573,25 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         guard ordinaryPresentationActive else { return }
 
         let speedPolicy = snapshot.presentation(for: .speedRPM)
-        speedometer.alpha = speedPolicy.isEmphasized ? 1 : 0.92
+        let speedAlpha: CGFloat = speedPolicy.isEmphasized ? 1 : 0.92
+        if speedometer.alpha != speedAlpha { speedometer.alpha = speedAlpha }
 
         let mediaPolicy = snapshot.presentation(for: .media)
-        musicNowPlaying.isHidden = !mediaPolicy.isVisible
+        if musicNowPlaying.isHidden == mediaPolicy.isVisible {
+            musicNowPlaying.isHidden = !mediaPolicy.isVisible
+        }
         musicNowPlaying.setOrdinaryPresentationActive(mediaPolicy.isVisible)
         // EN: Keep the card opacity stable; context changes must not look like a blink.
         // ES: Mantén estable la opacidad; los cambios de contexto no deben parecer un parpadeo.
         // 中文：保持卡片透明度稳定，避免上下文变化看起来像闪烁。
-        musicNowPlaying.alpha = 0.82
-        musicNowPlaying.isUserInteractionEnabled = mediaPolicy.isVisible
+        if musicNowPlaying.alpha != 0.82 { musicNowPlaying.alpha = 0.82 }
+        if musicNowPlaying.isUserInteractionEnabled != mediaPolicy.isVisible {
+            musicNowPlaying.isUserInteractionEnabled = mediaPolicy.isVisible
+        }
 
         let navigationPolicy = snapshot.presentation(for: .navigation)
-        mapView.alpha = navigationPolicy.isEmphasized ? 1 : 0.96
-
-        if snapshot.primaryContext == .warning {
-            ghostStatusLabel.isHidden = true
-        }
+        let mapAlpha: CGFloat = navigationPolicy.isEmphasized ? 1 : 0.96
+        if mapView.alpha != mapAlpha { mapView.alpha = mapAlpha }
     }
 
     // EN: The live Ghost is informational only and disappears when route overlap is not proven.
@@ -617,7 +619,10 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
         }
         switch snapshot.availability {
         case .ready:
-            let progress = Int(((snapshot.routeProgress ?? 0) * 100).rounded())
+            let rawProgress = snapshot.routeProgress ?? 0
+            // A malformed informational projection must not trap Int conversion.
+            let safeProgress = rawProgress.isFinite ? min(1, max(0, rawProgress)) : 0
+            let progress = Int((safeProgress * 100).rounded())
             let delta = snapshot.timeDeltaSeconds ?? 0
             let speed = snapshot.speedDeltaKmh ?? 0
             var statusParts = [
@@ -631,13 +636,15 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
                roadQuality != .unknown {
                 statusParts.append(PTRideGhostCopy.roadSurfaceText(roadQuality))
             }
-            ghostStatusLabel.text = statusParts.joined(separator: " · ")
-            ghostStatusLabel.textColor = .systemGreen
-            ghostStatusLabel.isHidden = false
+            let text = statusParts.joined(separator: " · ")
+            if ghostStatusLabel.text != text { ghostStatusLabel.text = text }
+            if ghostStatusLabel.textColor != .systemGreen { ghostStatusLabel.textColor = .systemGreen }
+            if ghostStatusLabel.isHidden { ghostStatusLabel.isHidden = false }
         case .outsideOverlap:
-            ghostStatusLabel.text = PTRideGhostCopy.text(.outsideOverlap)
-            ghostStatusLabel.textColor = .systemOrange
-            ghostStatusLabel.isHidden = false
+            let text = PTRideGhostCopy.text(.outsideOverlap)
+            if ghostStatusLabel.text != text { ghostStatusLabel.text = text }
+            if ghostStatusLabel.textColor != .systemOrange { ghostStatusLabel.textColor = .systemOrange }
+            if ghostStatusLabel.isHidden { ghostStatusLabel.isHidden = false }
         default:
             ghostStatusLabel.isHidden = true
         }

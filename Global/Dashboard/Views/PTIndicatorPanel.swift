@@ -16,6 +16,8 @@ public class PTIndicatorPanel: PTDashboardBaseView {
     // ES: El propietario puede pausar el renderizado cuando este panel reutilizable no está visible.
     // 中文：页面不可见时，所属控制器可以暂停这个可复用面板的渲染。
     public var isActive = true
+    private var displayedTCSModeSymbol: String?
+    private var displayedBacklightSymbol: String?
     
     // MARK: - UI 组件 (指示灯图标)
     
@@ -77,23 +79,27 @@ public class PTIndicatorPanel: PTDashboardBaseView {
     
     // MARK: - 光晕开关核心引擎
     private func toggleGlow(for imageView: UIImageView, isOn: Bool, activeColor: UIColor) {
+        // Compare the actual presentation values, not the upstream event.
+        // Every warning/connection callback is still processed synchronously
+        // on the same UI delivery path, including changes back to zero/off.
+        let tint = isOn ? activeColor : UIColor.darkGray
+        if imageView.tintColor != tint { imageView.tintColor = tint }
+        let layer = imageView.layer
         if isOn {
-            imageView.tintColor = activeColor
-            
-            // 开启光晕
-            imageView.layer.shadowColor = activeColor.cgColor
-            imageView.layer.shadowRadius = 8.0                // 光晕扩散的半径
-            imageView.layer.shadowOpacity = 0.9               // 光晕的亮度
-            imageView.layer.shadowOffset = .zero              // 保证四周均匀发光
-        } else {
-            imageView.tintColor = .darkGray // 熄灭时的暗灰色
-            imageView.layer.shadowOpacity = 0.0 // 关闭光晕
+            let glow = activeColor.cgColor
+            if layer.shadowColor != glow { layer.shadowColor = glow }
+            if layer.shadowRadius != 8 { layer.shadowRadius = 8 }
+            if layer.shadowOffset != .zero { layer.shadowOffset = .zero }
+            if layer.shadowOpacity != 0.9 { layer.shadowOpacity = 0.9 }
+        } else if layer.shadowOpacity != 0 {
+            layer.shadowOpacity = 0
         }
     }
     
     private func resetAllIndicators() {
-        toggleGlow(for: leftTurnIcon, isOn: false, activeColor: .systemGreen)
-        toggleGlow(for: rightTurnIcon, isOn: false, activeColor: .systemGreen)
+        // A disconnect must stop an existing repeating turn-signal animation.
+        setBlinkingGlow(for: leftTurnIcon, isBlinking: false, activeColor: .systemGreen)
+        setBlinkingGlow(for: rightTurnIcon, isBlinking: false, activeColor: .systemGreen)
         toggleGlow(for: lowBeamIcon, isOn: false, activeColor: .systemGreen)
         toggleGlow(for: highBeamIcon, isOn: false, activeColor: .systemBlue)
         toggleGlow(for: tcsIcon, isOn: false, activeColor: .systemOrange)
@@ -131,15 +137,15 @@ public class PTIndicatorPanel: PTDashboardBaseView {
         
         toggleGlow(for: tcsModeIcon, isOn: true, activeColor: .systemOrange)
         
+        let symbol: String
         switch control.tcsMode {
-        case .mode1:
-            tcsModeIcon.image = UIImage(systemName: "gauge.with.dots.needle.50percent")
-        case .mode2:
-            tcsModeIcon.image = UIImage(systemName: "gauge.with.dots.needle.100percent")
-        case .off:
-            tcsModeIcon.image = UIImage(systemName: "gauge.with.dots.needle.0percent")
-        case .unknown:
-            tcsModeIcon.image = UIImage(systemName: "gauge.with.dots.needle.0percent")
+        case .mode1: symbol = "gauge.with.dots.needle.50percent"
+        case .mode2: symbol = "gauge.with.dots.needle.100percent"
+        case .off, .unknown: symbol = "gauge.with.dots.needle.0percent"
+        }
+        if displayedTCSModeSymbol != symbol {
+            displayedTCSModeSymbol = symbol
+            tcsModeIcon.image = UIImage(systemName: symbol)
         }
     }
     
@@ -154,24 +160,23 @@ public class PTIndicatorPanel: PTDashboardBaseView {
             activeColor: .systemRed
         )
 
-        if let backlightMode = data2.backlightMode {
-            switch backlightMode {
-            case .led2:
-                backlightIcon.image = UIImage(.sun.maxFill)
-            case .led1:
-                backlightIcon.image = UIImage(.sun.minFill)
-            case .led0:
-                backlightIcon.image = UIImage(.moon.fill)
-            case .auto:
-                backlightIcon.image = UIImage(.circle.lefthalfFilled)
-            case .unknown:
-                backlightIcon.image = UIImage(.moon.fill)
-            }
-            toggleGlow(for: backlightIcon, isOn: true, activeColor: .GoldColor)
-        } else {
-            backlightIcon.image = UIImage(.moon.fill)
-            toggleGlow(for: backlightIcon, isOn: false, activeColor: .GoldColor)
+        let symbol: String
+        switch data2.backlightMode {
+        case .led2?: symbol = "sun.max.fill"
+        case .led1?: symbol = "sun.min.fill"
+        case .auto?: symbol = "circle.lefthalf.filled"
+        case .led0?, .unknown?, nil: symbol = "moon.fill"
         }
+        if displayedBacklightSymbol != symbol {
+            displayedBacklightSymbol = symbol
+            switch symbol {
+            case "sun.max.fill": backlightIcon.image = UIImage(.sun.maxFill)
+            case "sun.min.fill": backlightIcon.image = UIImage(.sun.minFill)
+            case "circle.lefthalf.filled": backlightIcon.image = UIImage(.circle.lefthalfFilled)
+            default: backlightIcon.image = UIImage(.moon.fill)
+            }
+        }
+        toggleGlow(for: backlightIcon, isOn: data2.backlightMode != nil, activeColor: .GoldColor)
     }
     
     func updateABS(abs: PTAbsStatus) {
@@ -215,13 +220,13 @@ public class PTIndicatorPanel: PTDashboardBaseView {
             
         } else {
             // 1. 关闭转向灯时，移除所有动画
-            imageView.layer.removeAllAnimations()
-            imageView.layer.removeAnimation(forKey: "blinkAnimation")
-            
-            // 2. 恢复到熄灭时的静态暗灰状态
-            imageView.alpha = 1.0 // 恢复不透明，以便显示暗灰色
-            imageView.tintColor = .darkGray // 熄灭颜色
-            imageView.layer.shadowOpacity = 0.0 // 关闭光晕
+            if imageView.layer.animationKeys()?.isEmpty == false {
+                imageView.layer.removeAllAnimations()
+            }
+
+            // Restore the static off-state without repeatedly invalidating layers.
+            if imageView.alpha != 1 { imageView.alpha = 1 }
+            toggleGlow(for: imageView, isOn: false, activeColor: activeColor)
         }
     }
 }

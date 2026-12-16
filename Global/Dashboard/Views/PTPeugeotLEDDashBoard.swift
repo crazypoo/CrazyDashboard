@@ -16,10 +16,10 @@ class PTPeugeotLEDDashBoard: UIView {
     
     lazy var ledNavView:PTPeugeotDashBoardNavView = {
         let view = PTPeugeotDashBoardNavView()
-        view.navSuccess = {
-            PTGCDManager.shared.runOnMain {
-                self.speedLabel.isHidden = false
-                self.ledNavView.isHidden = true
+        view.navSuccess = { [weak self] in
+            PTGCDManager.shared.runOnMain { [weak self] in
+                self?.speedLabel.isHidden = false
+                self?.ledNavView.isHidden = true
             }
         }
         return view
@@ -54,6 +54,13 @@ class PTPeugeotLEDDashBoard: UIView {
     }()
 
     private var clockTimer: Timer?
+    private lazy var clockFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = .autoupdatingCurrent
+        formatter.timeZone = .autoupdatingCurrent
+        formatter.dateFormat = "dd/MM/yy\nHH:mm"
+        return formatter
+    }()
     
     private let bottomBar = UIStackView()
     public let odoLabel = UILabel()
@@ -140,32 +147,44 @@ class PTPeugeotLEDDashBoard: UIView {
         }
     }
     
-    public func startRealTimeClock() {
-        // 立即刷新一次，避免 UI 出现短暂的空白或旧数据
-        updateClockUI()
-        
-        // 挂载定时器，每 1 秒更新一次 (如果不需要秒级精度，也可以设为 60 秒)
-        clockTimer?.invalidate()
-        clockTimer = Timer.scheduledTimer(withTimeInterval: 60.0, repeats: true) { [weak self] _ in
-            self?.updateClockUI()
-        }
-        
-        // 将定时器加入 RunLoop 的 common 模式，保证在滑动其他视图时时钟也不会卡顿
-        if let timer = clockTimer {
-            RunLoop.main.add(timer, forMode: .common)
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            clockTimer?.invalidate()
+            clockTimer = nil
+        } else {
+            startRealTimeClock()
         }
     }
 
+    public func startRealTimeClock() {
+        updateClockUI()
+        clockTimer?.invalidate()
+        clockTimer = nil
+        guard window != nil else { return }
+
+        // One timer per attached view. Align the first tick to the next
+        // wall-clock minute instead of leaving the displayed minute stale.
+        let elapsed = Date().timeIntervalSince1970
+        let nextMinute = Date(timeIntervalSince1970: (floor(elapsed / 60) + 1) * 60)
+        let timer = Timer(fire: nextMinute, interval: 60, repeats: true) { [weak self] timer in
+            guard let self, self.window != nil else {
+                timer.invalidate()
+                return
+            }
+            self.updateClockUI()
+        }
+        clockTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
     private func updateClockUI() {
-        let formatter = DateFormatter()
-        
-        // 🌟 核心定制：dd(日)/MM(月)/yy(两位年份) \n(换行) HH(24小时制):mm(分钟)
-        formatter.dateFormat = "dd/MM/yy\nHH:mm"
-        
-        // 根据你当前的系统时间 (2026年8月13日 22:45)，它将输出:
-        // 13/08/26
-        // 22:45
-        self.dateTimeLabel.text = formatter.string(from: Date())
+        let text = clockFormatter.string(from: Date())
+        if dateTimeLabel.text != text { dateTimeLabel.text = text }
+    }
+
+    @MainActor deinit {
+        clockTimer?.invalidate()
     }
 
     required init?(coder: NSCoder) {

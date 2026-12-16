@@ -185,7 +185,7 @@ public final class PTWatchConnectivityManager: NSObject, WCSessionDelegate {
     ) {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if let error {
+            if error != nil {
                 self.logger.error("watch.activation.failed")
             }
             if activationState == .activated {

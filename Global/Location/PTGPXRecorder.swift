@@ -47,7 +47,7 @@ extension PTiCloudFileManager {
         Task {
             do {
                 let result = try await PTDataPersistenceActor.shared.deleteCloudFileOnly(fileName: fileName)
-                if let error = result.cloudErrorDescription {
+                if result.cloudErrorDescription != nil {
                     PTLogger.warning("gpx.cloud_delete.failed", category: .general)
                 } else if result.didDeleteCloud {
                     PTNSLogConsole("gpx.cloud_delete.completed")
@@ -421,7 +421,7 @@ public class PTGPXRecorder: NSObject {
             revision: Int64(Date().timeIntervalSince1970 * 1_000),
             syncToICloud: true
         )
-        if let cloudErrorDescription = result.cloudErrorDescription {
+        if result.cloudErrorDescription != nil {
             PTLogger.warning("gpx.export.cloud_sync_failed", category: .general)
         } else {
             PTNSLogConsole("gpx.export.saved")
@@ -450,7 +450,7 @@ public class PTGPXRecorder: NSObject {
             revision: Int64(Date().timeIntervalSince1970 * 1_000),
             syncToICloud: true
         )
-        if let cloudErrorDescription = result.cloudErrorDescription {
+        if result.cloudErrorDescription != nil {
             PTLogger.warning("roadbook.export.cloud_sync_failed", category: .general)
         }
         return resolvedFileName
@@ -475,7 +475,7 @@ public class PTGPXRecorder: NSObject {
             revision: Int64(Date().timeIntervalSince1970 * 1_000),
             syncToICloud: true
         )
-        if let cloudErrorDescription = result.cloudErrorDescription {
+        if result.cloudErrorDescription != nil {
             PTLogger.warning("roadbook.import.cloud_sync_failed", category: .general)
         }
         return fileName
