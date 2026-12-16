@@ -151,13 +151,26 @@ public final class PTGarageAttachmentStore {
                 ?? UTType.data.identifier,
             byteCount: data.count
         )
+        let staging = PTLocalAttachmentStaging.url(in: storageDirectory, id: id, kind: .garageDocument)
+        var ownsStaging = false
+        var ownsJournal = false
+        defer { if ownsStaging { try? fileManager.removeItem(at: staging) } }
         do {
+            try data.write(to: staging, options: .withoutOverwriting)
+            ownsStaging = true
+            guard try !PTLocalAttachmentStaging.regularFileExists(at: fileURL, manager: fileManager) else {
+                throw PTGarageAttachmentError.storageUnavailable
+            }
             try PTLocalAttachmentStaging.writeJournal(record, id: id, in: storageDirectory, kind: .garageDocument)
-            try data.write(to: fileURL, options: .atomic)
+            ownsJournal = true
+            try fileManager.moveItem(at: staging, to: fileURL)
+            ownsStaging = false
             attachments.append(record)
             persist()
         } catch {
-            discardUnpublished(record)
+            if ownsJournal {
+                try? PTLocalAttachmentStaging.removeJournal(id: id, in: storageDirectory, kind: .garageDocument)
+            }
             throw PTGarageAttachmentError.storageUnavailable
         }
         return record
@@ -191,17 +204,26 @@ public final class PTGarageAttachmentStore {
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
             try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: staging, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            try data.write(to: staging, options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
         }
+        var ownsStaging = false
+        var ownsJournal = false
+        defer { if ownsStaging { try? manager.removeItem(at: staging) } }
         do {
             try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            ownsStaging = true
             try Task.checkCancellation()
+            guard try !PTLocalAttachmentStaging.regularFileExists(at: url, manager: manager) else {
+                throw PTGarageAttachmentError.storageUnavailable
+            }
             try PTLocalAttachmentStaging.writeJournal(record, id: id, in: directory, kind: .garageDocument)
+            ownsJournal = true
             try manager.moveItem(at: staging, to: url)
+            ownsStaging = false
         } catch {
-            // Awaited worker has finished; remove only this request's unique staging file.
-            try? manager.removeItem(at: staging)
-            discardUnpublished(record)
+            if ownsJournal {
+                try? PTLocalAttachmentStaging.removeJournal(id: id, in: directory, kind: .garageDocument)
+            }
             throw error
         }
         attachments.append(record)
@@ -267,14 +289,6 @@ private extension PTGarageAttachmentStore {
     func persist() {
         guard metadataReadable, let data = try? JSONEncoder().encode(attachments) else { return }
         userDefaults.set(data, forKey: Self.metadataKey)
-    }
-
-    func discardUnpublished(_ record: PTGarageAttachment) {
-        try? PTLocalAttachmentStaging.removeJournal(id: record.id, in: storageDirectory, kind: .garageDocument)
-        guard let url = localURL(for: record) else { return }
-        if (try? PTLocalAttachmentStaging.regularFileExists(at: url, manager: fileManager)) == true {
-            try? fileManager.removeItem(at: url)
-        }
     }
 
     func recoverImports(_ entries: [PTGarageAttachment], persistedIDs: Set<UUID>) {
