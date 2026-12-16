@@ -15,11 +15,9 @@ public enum PTCommunityBootstrap {
     }
 
     static func configureLocal(cloudKit: PTCloudKitConfiguration) async {
-        await PTAnnouncementRepository.shared.configure(cloudKit)
+        // Managers own configuration ordering and invalidate prior reads.
         await PTAnnouncementManager.shared.configure(cloudKit)
-        await PTFeatureSuggestionRepository.shared.configure(cloudKit)
         await PTFeatureSuggestionManager.shared.configure(cloudKit)
-
     }
 
     static func reconcile(cloudKit: PTCloudKitConfiguration) async {
