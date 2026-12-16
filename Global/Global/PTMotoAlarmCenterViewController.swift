@@ -217,6 +217,7 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
             _ = await store.requestAuthorization()
             guard let self, self.permissionRequestID == id else { return }
             self.permissionRequestID = nil
+            guard self.pageVisible else { return }
             self.refreshContent()
         }
     }
