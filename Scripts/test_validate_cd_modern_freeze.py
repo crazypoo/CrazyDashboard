@@ -34,8 +34,9 @@ class FreezeGateTests(unittest.TestCase):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text)
 
-    def check(self, manifest=None):
-        return validate(self.root, manifest if manifest is not None else self.manifest, self.base)
+    def check(self, manifest=None, approved_project_blobs=()):
+        return validate(self.root, manifest if manifest is not None else self.manifest,
+                        self.base, approved_project_blobs)
 
     def test_clean_and_ui_change(self):
         self.assertEqual(self.check(), [])
@@ -69,6 +70,24 @@ class FreezeGateTests(unittest.TestCase):
     def test_project_membership(self):
         self.write("CrazyDashboard.xcodeproj/project.pbxproj", "changed")
         self.assertTrue(self.check())
+
+    def test_exact_reviewed_project_delta_does_not_allow_other_changes(self):
+        project = "CrazyDashboard.xcodeproj/project.pbxproj"
+        self.write(project, "baseline\nreviewed dependency only\n")
+        approved = self.git("hash-object", project)
+        self.assertTrue(self.check())
+        self.git("add", project)
+        self.git("commit", "-qm", "reviewed dependency")
+        self.assertEqual(self.check(approved_project_blobs=(approved,)), [])
+        self.write(project, "baseline\nreviewed dependency only\nchanged membership\n")
+        self.assertTrue(self.check(approved_project_blobs=(approved,)))
+        self.git("add", project)
+        self.write(project, "baseline\nreviewed dependency only\n")
+        self.assertTrue(self.check(approved_project_blobs=(approved,)))
+        self.git("reset", "-q", "HEAD", "--", project)
+        self.assertEqual(self.check(approved_project_blobs=(approved,)), [])
+        self.write(self.protected[0], "changed protected file")
+        self.assertTrue(self.check(approved_project_blobs=(approved,)))
 
     def test_manifest_incomplete_duplicate_or_wrong_baseline(self):
         manifest = copy.deepcopy(self.manifest)
