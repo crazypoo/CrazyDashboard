@@ -423,7 +423,8 @@ class PTTripDataCell: PTBaseSwipeCell {
             }
 
             // Cache identity includes the stable report, file revision and target size.
-            let attributes = try? localImageURL.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+            let attributes = await PTOrdinaryFileVersionReader.shared.version(at: localImageURL)
+            guard !Task.isCancelled, self?.thumbnailRequestID == requestID else { return }
             let cacheKey = "\(reportID)|\(imageName)|512|\(attributes?.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0)|\(attributes?.fileSize ?? -1)" as NSString
             let hasVersion = attributes?.contentModificationDate != nil && attributes?.fileSize != nil
             if hasVersion, let cached = Self.thumbnailCache.object(forKey: cacheKey) {
@@ -435,17 +436,17 @@ class PTTripDataCell: PTBaseSwipeCell {
             guard let bitmap = await PTOrdinaryBitmapExecutor.shared.bitmap(
                 at: localImageURL, targetSize: CGSize(width: 512, height: 512)
             ), !Task.isCancelled else { return }
-            let current = try? URL(fileURLWithPath: localImageURL.path).resourceValues(
-                forKeys: [.contentModificationDateKey, .fileSizeKey])
-            guard current?.contentModificationDate == attributes?.contentModificationDate,
+            let current = await PTOrdinaryFileVersionReader.shared.version(at: localImageURL)
+            guard !Task.isCancelled, self?.thumbnailRequestID == requestID,
+                  current?.contentModificationDate == attributes?.contentModificationDate,
                   current?.fileSize == attributes?.fileSize else { return }
 
             await MainActor.run { [weak self] in
                 guard let self,
                       !Task.isCancelled, self.thumbnailRequestID == requestID else { return }
                 let image = UIImage(cgImage: bitmap)
-                let cost = bitmap.bytesPerRow * bitmap.height
-                if hasVersion { Self.thumbnailCache.setObject(image, forKey: cacheKey, cost: cost) }
+                let (cost, overflow) = bitmap.bytesPerRow.multipliedReportingOverflow(by: bitmap.height)
+                if hasVersion, !overflow { Self.thumbnailCache.setObject(image, forKey: cacheKey, cost: cost) }
                 self.thumbnailImageView.image = image
                 self.thumbnailTask = nil
             }
