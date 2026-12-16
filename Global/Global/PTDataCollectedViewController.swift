@@ -217,14 +217,16 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                   !Task.isCancelled else { return }
             let worker = Task.detached(priority: .utility) {
                 guard !Task.isCancelled else { return [CLLocationCoordinate2D]() }
-                let before = try? URL(fileURLWithPath: url.path).resourceValues(
-                    forKeys: [.contentModificationDateKey, .fileSizeKey])
+                let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
+                guard let before = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: keys),
+                      before.isRegularFile == true, let size = before.fileSize,
+                      let modified = before.contentModificationDate else { return [] }
                 let coordinates = PTGPXParser().parse(fileURL: url)
-                let after = try? URL(fileURLWithPath: url.path).resourceValues(
-                    forKeys: [.contentModificationDateKey, .fileSizeKey])
                 guard !Task.isCancelled,
-                      before?.contentModificationDate == after?.contentModificationDate,
-                      before?.fileSize == after?.fileSize else { return [] }
+                      let after = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: keys),
+                      after.isRegularFile == true,
+                      after.contentModificationDate == modified,
+                      after.fileSize == size else { return [] }
                 return coordinates
             }
             let coordinates = await withTaskCancellationHandler {
