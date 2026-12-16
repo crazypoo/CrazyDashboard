@@ -564,6 +564,7 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
         
          PTMotion.shared.addDelegate(self)
         NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(introductionSceneDidActivate(_:)), name: UIScene.didActivateNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(garageDidChange), name: PTMotorcycleGarageStore.didChangeNotification, object: nil)
         NotificationCenter.default.addObserver(
             self,
@@ -577,6 +578,12 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
     // EN: Keep the first-use hint on PTools' current async instruction surface.
     // ES: Mantiene la ayuda inicial en la API asíncrona actual de instrucciones de PTools.
     // 中文：首次使用提示统一迁移到 PTools 当前的异步引导 API。
+    @objc private func introductionSceneDidActivate(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene,
+              scene === viewIfLoaded?.window?.windowScene else { return }
+        scheduleIntroductionIfNeeded()
+    }
+
     private func scheduleIntroductionIfNeeded() {
         guard introductionNewsPending, introductionTask == nil, ownsIntroduction else { return }
         let id = UUID()
