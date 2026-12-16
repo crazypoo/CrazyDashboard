@@ -11,7 +11,7 @@ import WeatherKit
 import PooTools
 
 // 定义天气强度枚举，用于控制粒子的数量和速度
-public enum PTWeatherIntensity {
+public enum PTWeatherIntensity: Equatable {
     case light
     case normal
     case heavy
@@ -23,6 +23,54 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
     private enum EmissionEdge { case top, right }
     private var emissionEdge: EmissionEdge = .top
     private var lastEmitterBounds: CGRect?
+    private enum Decoration: Equatable {
+        case rain(PTWeatherIntensity), snow(PTWeatherIntensity), sleet, fog, sand
+    }
+    private var requestedDecoration: Decoration?
+    private var renderedDecoration: Decoration?
+    private var motionObserver: NSObjectProtocol?
+
+    @MainActor deinit {
+        if let motionObserver { NotificationCenter.default.removeObserver(motionObserver) }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            removeEmitter()
+        } else {
+            reconcileDecoration()
+        }
+    }
+
+    private func reconcileDecoration() {
+        guard window != nil, !UIAccessibility.isReduceMotionEnabled,
+              let decoration = requestedDecoration else {
+            removeEmitter()
+            return
+        }
+        guard renderedDecoration != decoration || emitterLayer == nil else { return }
+        removeEmitter()
+        renderedDecoration = decoration
+        switch decoration {
+        case .rain(let intensity): buildRain(intensity: intensity)
+        case .snow(let intensity): buildSnow(intensity: intensity)
+        case .sleet: buildSleet()
+        case .fog: buildFog()
+        case .sand: buildSandstorm()
+        }
+    }
+
+    private func request(_ decoration: Decoration) {
+        requestedDecoration = decoration
+        reconcileDecoration()
+    }
+
+    private func showRain(intensity: PTWeatherIntensity) { request(.rain(intensity)) }
+    private func showSnow(intensity: PTWeatherIntensity) { request(.snow(intensity)) }
+    private func showSleet() { request(.sleet) }
+    private func showFog() { request(.fog) }
+    private func showSandstorm() { request(.sand) }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -54,6 +102,12 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
         super.init(frame: frame)
         self.backgroundColor = .clear
         self.isUserInteractionEnabled = false // 禁用交互
+        motionObserver = NotificationCenter.default.addObserver(
+            forName: UIAccessibility.reduceMotionStatusDidChangeNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reconcileDecoration() }
+        }
     }
     
     required init?(coder: NSCoder) {
@@ -110,14 +164,19 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
     
     /// 停止所有天气动画
     public func stopWeather() {
+        requestedDecoration = nil
+        removeEmitter()
+    }
+
+    private func removeEmitter() {
+        renderedDecoration = nil
         emitterLayer?.removeFromSuperlayer()
         emitterLayer = nil
         lastEmitterBounds = nil
     }
     
     /// 播放下雨动画 (支持强度调整)
-    private func showRain(intensity: PTWeatherIntensity) {
-        stopWeather()
+    private func buildRain(intensity: PTWeatherIntensity) {
         
         let emitter = CAEmitterLayer()
         emitter.emitterPosition = CGPoint(x: bounds.width / 2, y: -50)
@@ -163,8 +222,7 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
     }
     
     /// 播放下雪动画 (支持强度调整)
-    private func showSnow(intensity: PTWeatherIntensity) {
-        stopWeather()
+    private func buildSnow(intensity: PTWeatherIntensity) {
         
         let emitter = CAEmitterLayer()
         emitter.emitterPosition = CGPoint(x: bounds.width / 2, y: -50)
@@ -210,8 +268,7 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
     }
     
     /// 播放雨夹雪动画 (双重粒子发射器)
-    private func showSleet() {
-        stopWeather()
+    private func buildSleet() {
         let emitter = CAEmitterLayer()
         emitter.emitterPosition = CGPoint(x: bounds.width / 2, y: -50)
         emitter.emitterSize = CGSize(width: bounds.width + 100, height: 1)
@@ -287,16 +344,14 @@ class PTWeatherOverlayView: PTDashboardBaseView { // 保持继承你原有的基
     }
     
     /// 播放雾霾动画 (水平慢速飘动的巨大柔光云团)
-    private func showFog() {
-        stopWeather()
+    private func buildFog() {
         
         let fogColor = UIColor.white.withAlphaComponent(0.05)
         fogBase(color: fogColor)
     }
     
     /// 播放扬沙/沙尘暴动画
-    private func showSandstorm() {
-        stopWeather()
+    private func buildSandstorm() {
         
         let sandColor = UIColor(red: 0.7, green: 0.6, blue: 0.4, alpha: 0.05)
         fogBase(color: sandColor)

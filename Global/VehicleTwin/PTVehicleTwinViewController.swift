@@ -25,6 +25,9 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private let cameraControl = UISegmentedControl()
     private let metricsStack = UIStackView()
     private var metricLabels: [String: (title: UILabel, value: UILabel)] = [:]
+    private var metricRows: [UIStackView] = []
+    private var navigationTop: Constraint?
+    private var lastNavigationInset: CGFloat?
     private var isPresentingTwin = false
     private var roadImpactHideTask: Task<Void, Never>?
     private let healthSummaryLabel = UILabel()
@@ -149,6 +152,29 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         store.stop()
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let navigationController,
+           let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController) {
+            let target = max(inset, view.safeAreaInsets.top)
+            if lastNavigationInset.map({ abs($0 - target) > 0.5 }) ?? true {
+                lastNavigationInset = target
+                navigationTop?.update(inset: target)
+            }
+        }
+        let vertical = traitCollection.preferredContentSizeCategory.isAccessibilityCategory || view.bounds.width < 340
+        for row in metricRows {
+            let axis: NSLayoutConstraint.Axis = vertical ? .vertical : .horizontal
+            if row.axis != axis {
+                row.axis = axis
+                row.alignment = vertical ? .fill : .center
+                if let value = row.arrangedSubviews.last as? UILabel {
+                    value.textAlignment = vertical ? .natural : .right
+                }
+            }
+        }
+    }
+
     override func handleMotorcycleDisconnect() {
         super.handleMotorcycleDisconnect()
         store.refresh()
@@ -162,10 +188,13 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private func setupUI() {
         view.backgroundColor = .black
 
-        statusLabel.font = .appfont(size: 15, bold: true)
+        statusLabel.font = UIFontMetrics(forTextStyle: .headline).scaledFont(for: .appfont(size: 15, bold: true))
+        statusLabel.adjustsFontForContentSizeCategory = true
         statusLabel.textColor = .white
-        statusLabel.numberOfLines = 2
-        freshnessLabel.font = .appfont(size: 12)
+        statusLabel.numberOfLines = 0
+        freshnessLabel.font = .preferredFont(forTextStyle: .caption1)
+        freshnessLabel.adjustsFontForContentSizeCategory = true
+        freshnessLabel.numberOfLines = 0
         freshnessLabel.textColor = .lightGray
 
         let header = UIStackView(arrangedSubviews: [statusLabel, freshnessLabel])
@@ -200,9 +229,10 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         cameraControl.setTitleTextAttributes([.foregroundColor: UIColor.white], for: .selected)
         cameraControl.addTarget(self, action: #selector(cameraChanged), for: .valueChanged)
 
-        modeHintLabel.font = .appfont(size: 11)
+        modeHintLabel.font = .preferredFont(forTextStyle: .caption2)
+        modeHintLabel.adjustsFontForContentSizeCategory = true
         modeHintLabel.textColor = .systemOrange
-        modeHintLabel.numberOfLines = 2
+        modeHintLabel.numberOfLines = 0
 
         twin2DView.backgroundColor = UIColor(white: 0.08, alpha: 1)
         twin2DView.layer.cornerRadius = 18
@@ -226,18 +256,21 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
 
         metricsStack.axis = .vertical
         metricsStack.spacing = 8
-        metricsStack.distribution = .fillEqually
+        metricsStack.distribution = .fill
 
-        healthSummaryLabel.font = .appfont(size: 12)
+        healthSummaryLabel.font = .preferredFont(forTextStyle: .footnote)
+        healthSummaryLabel.adjustsFontForContentSizeCategory = true
         healthSummaryLabel.textColor = .systemGray2
         healthSummaryLabel.numberOfLines = 0
 
-        roadSurfaceLabel.font = .appfont(size: 13, bold: true)
+        roadSurfaceLabel.font = .preferredFont(forTextStyle: .headline)
+        roadSurfaceLabel.adjustsFontForContentSizeCategory = true
         roadSurfaceLabel.textColor = .systemOrange
-        roadSurfaceLabel.numberOfLines = 2
+        roadSurfaceLabel.numberOfLines = 0
         roadSurfaceLabel.isHidden = true
 
-        intelligenceSummaryLabel.font = .appfont(size: 12)
+        intelligenceSummaryLabel.font = .preferredFont(forTextStyle: .footnote)
+        intelligenceSummaryLabel.adjustsFontForContentSizeCategory = true
         intelligenceSummaryLabel.textColor = .systemGray2
         intelligenceSummaryLabel.numberOfLines = 0
 
@@ -258,11 +291,13 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         contentView.addSubview(intelligenceSummaryLabel)
 
         scrollView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
+            make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+            navigationTop = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
+            make.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom)
         }
         contentView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-            make.width.equalTo(scrollView.snp.width)
+            make.edges.equalTo(scrollView.contentLayoutGuide)
+            make.width.equalTo(scrollView.frameLayoutGuide)
         }
         header.snp.makeConstraints { make in
             make.top.left.right.equalToSuperview().inset(16)
@@ -270,12 +305,12 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         displayModeControl.snp.makeConstraints { make in
             make.top.equalTo(header.snp.bottom).offset(12)
             make.left.right.equalToSuperview().inset(16)
-            make.height.equalTo(34)
+            make.height.greaterThanOrEqualTo(44)
         }
         cameraControl.snp.makeConstraints { make in
             make.top.equalTo(displayModeControl.snp.bottom).offset(8)
             make.left.right.equalTo(displayModeControl)
-            make.height.equalTo(34)
+            make.height.greaterThanOrEqualTo(44)
         }
         modeHintLabel.snp.makeConstraints { make in
             make.top.equalTo(cameraControl.snp.bottom).offset(5)
@@ -346,7 +381,9 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private func applyDashboardTheme(_ tokens: PTDashboardThemeTokens) {
         twin2DView.applyDashboardTheme(tokens)
         twin3DView.applyDashboardTheme(tokens)
-        twinContainer.backgroundColor = tokens.backgroundColor
+        if twinContainer.backgroundColor != tokens.backgroundColor {
+            twinContainer.backgroundColor = tokens.backgroundColor
+        }
     }
 
     // EN: Twin remains visible while its size and emphasis follow the shared dashboard policy.
@@ -357,9 +394,13 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         twin2DView.applyDashboardPresentation(presentation)
         twin3DView.applyDashboardPresentation(presentation)
         let healthPresentation = snapshot.presentation(for: .health)
-        healthSummaryLabel.isHidden = !healthPresentation.isVisible
-        twinContainer.alpha = presentation.isEmphasized ? 1 : 0.96
-        twinContainer.accessibilityLabel = "Vehicle Twin · \(snapshot.primaryContext.rawValue)"
+        if healthSummaryLabel.isHidden == healthPresentation.isVisible {
+            healthSummaryLabel.isHidden = !healthPresentation.isVisible
+        }
+        let alpha: CGFloat = presentation.isEmphasized ? 1 : 0.96
+        if twinContainer.alpha != alpha { twinContainer.alpha = alpha }
+        let label = "Vehicle Twin · \(snapshot.primaryContext.rawValue)"
+        if twinContainer.accessibilityLabel != label { twinContainer.accessibilityLabel = label }
     }
 
     // EN: Show the latest read-only road impact briefly without opening a vehicle command path.
@@ -496,16 +537,19 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
             twin2DView.isHidden = false
             twin2DView.update(snapshot: snapshot)
         }
-        cameraControl.isHidden = effectiveMode != .threeD
+        let hideCamera = effectiveMode != .threeD
+        if cameraControl.isHidden != hideCamera { cameraControl.isHidden = hideCamera }
+        let modeHint: String
         if effectiveMode == .twoD,
            selectedMode != .twoD,
            let reason = twin3DView.fallbackReason {
-            modeHintLabel.text = PTVehicleTwinCopy.text(reason.localizationKey)
+            modeHint = PTVehicleTwinCopy.text(reason.localizationKey)
         } else if selectedMode == .twoD {
-            modeHintLabel.text = PTVehicleTwinCopy.text(.modeTwoD)
+            modeHint = PTVehicleTwinCopy.text(.modeTwoD)
         } else {
-            modeHintLabel.text = ""
+            modeHint = ""
         }
+        setText(modeHintLabel, modeHint)
 
         let dashboard = snapshot.dashboardConnected
             ? PTDashboardConfig.languageFunc(text: "Dashboard") + " " + PTDashboardConfig.languageFunc(text: "connect_success")
@@ -528,7 +572,7 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private func refreshHealthSummary() {
         guard let vehicleID = PTVehicleConnectivityCoordinator.shared.dashboardGarageVehicleID
                 ?? PTMotorcycleGarageStore.shared.selectedVehicleID else {
-            healthSummaryLabel.text = PTDashboardConfig.languageFunc(text: "Unavailable")
+            setText(healthSummaryLabel, PTDashboardConfig.languageFunc(text: "Unavailable"))
             return
         }
         let summary = PTVehicleHealthRepository.shared.summary(for: vehicleID, includeSynthetic: true)
@@ -540,11 +584,15 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         let ride = summary.lastRideDistanceKm.map {
             "\(String(format: "%.1f", $0)) \(PTDashboardConfig.shared.appShowUniLabel)"
         } ?? "--"
-        healthSummaryLabel.text = [
+        setText(healthSummaryLabel, [
             "\(PTDashboardConfig.languageFunc(text: "vehicle_health_timeline")) · \(freshnessText(currentSnapshot.freshness))",
             "\(PTDashboardConfig.languageFunc(text: "obd_diagnostic_battery")): \(battery)  ·  DTC: \(dtc)",
             "\(PTDashboardConfig.languageFunc(text: "garage_maintenance")): \(maintenance)  ·  \(PTDashboardConfig.languageFunc(text: "ride_analysis_history")): \(ride)"
-        ].joined(separator: "\n")
+        ].joined(separator: "\n"))
+    }
+
+    private func setText(_ label: UILabel, _ text: String) {
+        if label.text != text { label.text = text }
     }
 
     // EN: The Twin receives concise, evidence-backed context without turning the renderer into a fault animation.
@@ -553,11 +601,11 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private func refreshVehicleIntelligenceSummary() {
         guard let vehicleID = PTVehicleConnectivityCoordinator.shared.dashboardGarageVehicleID
                 ?? PTMotorcycleGarageStore.shared.selectedVehicleID else {
-            intelligenceSummaryLabel.text = PTDashboardConfig.languageFunc(text: "vehicle_intelligence_no_evidence")
+            setText(intelligenceSummaryLabel, PTDashboardConfig.languageFunc(text: "vehicle_intelligence_no_evidence"))
             return
         }
         guard let summary = PTVehicleIntelligenceRepository.shared.summary(for: vehicleID) else {
-            intelligenceSummaryLabel.text = PTDashboardConfig.languageFunc(text: "vehicle_intelligence_no_evidence")
+            setText(intelligenceSummaryLabel, PTDashboardConfig.languageFunc(text: "vehicle_intelligence_no_evidence"))
             return
         }
 
@@ -585,7 +633,7 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         } else {
             lines.append(contentsOf: details)
         }
-        intelligenceSummaryLabel.text = lines.joined(separator: "\n")
+        setText(intelligenceSummaryLabel, lines.joined(separator: "\n"))
     }
 
     private func intelligenceStateKey(_ state: PTVehicleIntelligenceSeverity) -> String {
@@ -612,7 +660,8 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
             let peak = String(format: "%.0f", insight.secondaryValue ?? 0)
             return "\(title): \(average)–\(peak) \(RPMUnit) · \(evidence)"
         case .confirmedDTC, .pendingDTC:
-            return "\(title): \(Int(insight.primaryValue ?? 0)) · \(evidence)"
+            let count = Int(exactly: (insight.primaryValue ?? 0).rounded(.towardZero))
+            return "\(title): \(count.map(String.init) ?? "--") · \(evidence)"
         case .maintenance:
             let remaining = insight.primaryValue ?? 0
             guard remaining > 0 else {
@@ -691,11 +740,15 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         let titleLabel = UILabel()
         titleLabel.text = localizedTitle
         titleLabel.textColor = .lightGray
-        titleLabel.font = .appfont(size: 13)
+        titleLabel.font = .preferredFont(forTextStyle: .footnote)
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.numberOfLines = 0
         let valueLabel = UILabel()
         valueLabel.text = value
         valueLabel.textColor = .white
-        valueLabel.font = .appfont(size: 14, bold: true)
+        valueLabel.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .appfont(size: 14, bold: true))
+        valueLabel.adjustsFontForContentSizeCategory = true
+        valueLabel.numberOfLines = 0
         valueLabel.textAlignment = .right
         let row = UIStackView(arrangedSubviews: [titleLabel, valueLabel])
         row.axis = .horizontal
@@ -707,7 +760,8 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         row.backgroundColor = UIColor(white: 0.12, alpha: 1)
         row.layer.cornerRadius = 10
         valueLabel.setContentHuggingPriority(.required, for: .horizontal)
-        valueLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        valueLabel.setContentCompressionResistancePriority(.defaultHigh, for: .horizontal)
+        metricRows.append(row)
         metricLabels[title] = (titleLabel, valueLabel)
         metricsStack.addArrangedSubview(row)
     }
