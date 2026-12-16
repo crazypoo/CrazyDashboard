@@ -71,22 +71,31 @@ public final class PTMusicAuthorizationManager: ObservableObject {
             return authorizationStatus
         }
         let id = UUID()
-        let request = Task { await MusicAuthorization.request() }
+        // Share the complete authorization transaction, not just the OS
+        // prompt. A second page must not retry while subscription state
+        // from this same request is still being resolved.
+        let request = Task { @MainActor [weak self] () -> MusicAuthorization.Status in
+            _ = await MusicAuthorization.request()
+            guard let self else { return MusicAuthorization.currentStatus }
+            defer {
+                if self.authorizationRequestID == id {
+                    self.authorizationRequest = nil
+                    self.authorizationRequestID = nil
+                }
+            }
+            // The OS is authoritative, not the earlier request result.
+            self.refreshAuthorizationStatus()
+            if self.isAuthorized {
+                await self.refreshSubscription()
+                self.refreshAuthorizationStatus()
+                if self.isAuthorized { self.startObservingSubscriptionUpdates() }
+            }
+            return self.authorizationStatus
+        }
         authorizationRequestID = id
         authorizationRequest = request
         _ = await request.value
-        // The OS is authoritative, not the earlier request result. A
-        // settings change during an await must not restore revoked access.
         refreshAuthorizationStatus()
-        if isAuthorized {
-            await refreshSubscription()
-            refreshAuthorizationStatus()
-            if isAuthorized { startObservingSubscriptionUpdates() }
-        }
-        if authorizationRequestID == id {
-            authorizationRequest = nil
-            authorizationRequestID = nil
-        }
         return authorizationStatus
     }
 
