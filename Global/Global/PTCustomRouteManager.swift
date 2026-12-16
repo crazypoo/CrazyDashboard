@@ -331,6 +331,7 @@ public class PTCustomRouteManager: NSObject {
         let continuation: CheckedContinuation<Void, Error>
     }
     private var libraryWaiters: [LibraryWaiter] = []
+    private let maximumPendingLibraryOperations = 8
     private var libraryWriteRevision: Int64 = 0
     private var deletingRoadbookID: UUID?
 
@@ -347,6 +348,10 @@ public class PTCustomRouteManager: NSObject {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 guard !Task.isCancelled else {
                     continuation.resume(throwing: CancellationError())
+                    return
+                }
+                guard libraryWaiters.count < maximumPendingLibraryOperations else {
+                    continuation.resume(throwing: PTOrdinaryAttachmentIOError.busy)
                     return
                 }
                 libraryWaiters.append(LibraryWaiter(id: id, continuation: continuation))
