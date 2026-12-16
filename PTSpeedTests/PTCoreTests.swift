@@ -2571,6 +2571,39 @@ final class PTCoreTests: XCTestCase {
     // EN: Fleet points must clamp relay hops and reject points after their expiration time.
     // ES: Los puntos de grupo deben limitar los saltos de retransmisión y rechazar puntos caducados.
     // 中文：车队点位必须限制中继跳数，并拒绝超过有效期的点位。
+    func testSafetyExportSnapshotKeepsJSONAndCSVPayloadContract() async throws {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let id = try XCTUnwrap(UUID(uuidString: "10000000-0000-0000-0000-000000000001"))
+        let coordinate = PTRideCoordinate(latitude: 31.25, longitude: 121.5)
+        let event = PTRideSecurityEvent(id: id, kind: .connectionLost, severity: .warning,
+            message: "quoted \"message\", second line\nnext", coordinate: coordinate,
+            timestamp: date, isAcknowledged: true)
+        let point = PTRideSharedPoint(id: id, senderID: "synthetic", senderName: "Rider",
+            kind: .slippery, title: "wet, corner", note: "review",
+            coordinate: coordinate, address: "example", createdAt: date,
+            expiresAt: date.addingTimeInterval(300), ttl: 3)
+        let worker = Task.detached {
+            let eventJSON = try PTSecurityEventTimelineStore.exportJSONData(events: [event])
+            let eventCSV = PTSecurityEventTimelineStore.exportCSVData(events: [event])
+            let pointJSON = try PTRideSharedPointStore.exportJSONData(points: [point])
+            let pointCSV = PTRideSharedPointStore.exportCSVData(points: [point])
+            return [eventJSON, eventCSV, pointJSON, pointCSV]
+        }
+        let results = try await worker.value
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        XCTAssertEqual(try decoder.decode([PTRideSecurityEvent].self, from: results[0]), [event])
+        XCTAssertEqual(try decoder.decode([PTRideSharedPoint].self, from: results[2]), [point])
+        let eventCSV = try XCTUnwrap(String(data: results[1], encoding: .utf8))
+        let pointCSV = try XCTUnwrap(String(data: results[3], encoding: .utf8))
+        XCTAssertTrue(eventCSV.hasPrefix("id,kind,severity,message,latitude,longitude,timestamp,acknowledged\n"))
+        XCTAssertTrue(eventCSV.contains(#""quoted ""message"", second line"#))
+        XCTAssertTrue(eventCSV.hasSuffix(#","true""#))
+        XCTAssertTrue(pointCSV.hasPrefix("id,senderID,senderName,kind,title,note,latitude,longitude,address,createdAt,expiresAt,ttl\n"))
+        XCTAssertTrue(pointCSV.contains(#""wet, corner""#))
+        XCTAssertTrue(pointCSV.hasSuffix(#","3""#))
+    }
+
     func testSharedPointLimitsTTLAndExpiration() throws {
         let createdAt = Date(timeIntervalSince1970: 1_800_000_000)
         let point = PTRideSharedPoint(

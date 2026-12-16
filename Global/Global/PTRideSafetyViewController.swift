@@ -425,19 +425,31 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
             title: PTDashboardConfig.languageFunc(text: "safety_export_timeline"),
             style: .default
         ) { [weak self] _ in
-            self?.shareExport(prefix: "ride-security", format: .json) { try PTSecurityEventTimelineStore.shared.exportJSONData() }
+            guard let self, self.ownsPage else { return }
+            let events = PTSecurityEventTimelineStore.shared.events
+            self.shareExport(prefix: "ride-security", format: .json) {
+                try PTSecurityEventTimelineStore.exportJSONData(events: events)
+            }
         })
         alert.addAction(UIAlertAction(
             title: PTDashboardConfig.languageFunc(text: "safety_export_points"),
             style: .default
         ) { [weak self] _ in
-            self?.shareExport(prefix: "ride-shared-points", format: .json) { try PTRideSharedPointStore.shared.exportJSONData() }
+            guard let self, self.ownsPage else { return }
+            let points = PTRideSharedPointStore.shared.points
+            self.shareExport(prefix: "ride-shared-points", format: .json) {
+                try PTRideSharedPointStore.exportJSONData(points: points)
+            }
         })
         alert.addAction(UIAlertAction(
             title: PTDashboardConfig.languageFunc(text: "safety_export_csv"),
             style: .default
         ) { [weak self] _ in
-            self?.shareExport(prefix: "ride-security", format: .csv) { PTSecurityEventTimelineStore.shared.exportCSVData() }
+            guard let self, self.ownsPage else { return }
+            let events = PTSecurityEventTimelineStore.shared.events
+            self.shareExport(prefix: "ride-security", format: .csv) {
+                PTSecurityEventTimelineStore.exportCSVData(events: events)
+            }
         })
         alert.addAction(UIAlertAction(
             title: PTDashboardConfig.languageFunc(text: "button_cancel"),
@@ -450,17 +462,11 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
         present(alert, animated: true)
     }
 
-    private func shareExport(prefix: String, format: PTRideSafetyExportFormat, makeData: () throws -> Data) {
+    private func shareExport(prefix: String, format: PTRideSafetyExportFormat,
+                             makeData: @escaping @Sendable () throws -> Data) {
         guard ownsPage, exportTask == nil else { return }
-        let data: Data
-        do {
-            // Existing bounded local stores own the exact JSON/CSV format.
-            // Transfer only the resulting value to the filesystem worker.
-            data = try makeData()
-        } catch {
-            showMessage(error.localizedDescription)
-            return
-        }
+        // The action captured only the existing bounded, immutable local
+        // snapshot. Neither the store nor any UIKit object enters the worker.
         let id = UUID()
         exportID = id
         let url = FileManager.default.temporaryDirectory
@@ -476,6 +482,8 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
             defer { if !handedOff { try? FileManager.default.removeItem(at: url) } }
             do {
                 let worker = Task.detached(priority: .utility) {
+                    try Task.checkCancellation()
+                    let data = try makeData()
                     try Task.checkCancellation()
                     try data.write(to: url, options: .atomic)
                     try Task.checkCancellation()

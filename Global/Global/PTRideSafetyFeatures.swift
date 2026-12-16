@@ -138,12 +138,21 @@ public final class PTSecurityEventTimelineStore {
     }
 
     public func exportJSONData() throws -> Data {
+        try Self.exportJSONData(events: events)
+    }
+
+    nonisolated static func exportJSONData(events: [PTRideSecurityEvent]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(events)
     }
 
     public func exportCSVData() -> Data {
+        Self.exportCSVData(events: events)
+    }
+
+    nonisolated static func exportCSVData(events: [PTRideSecurityEvent]) -> Data {
+        let dateFormatter = ISO8601DateFormatter()
         var rows = ["id,kind,severity,message,latitude,longitude,timestamp,acknowledged"]
         rows.append(contentsOf: events.map { event in
             let latitude = event.coordinate.map { String($0.latitude) } ?? ""
@@ -155,7 +164,7 @@ public final class PTSecurityEventTimelineStore {
                 event.message,
                 latitude,
                 longitude,
-                ISO8601DateFormatter().string(from: event.timestamp),
+                dateFormatter.string(from: event.timestamp),
                 event.isAcknowledged ? "true" : "false"
             ].map(Self.csvField).joined(separator: ",")
         })
@@ -346,12 +355,21 @@ public final class PTRideSharedPointStore {
     }
 
     public func exportJSONData() throws -> Data {
+        try Self.exportJSONData(points: points)
+    }
+
+    nonisolated static func exportJSONData(points: [PTRideSharedPoint]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         return try encoder.encode(points)
     }
 
     public func exportCSVData() -> Data {
+        Self.exportCSVData(points: points)
+    }
+
+    nonisolated static func exportCSVData(points: [PTRideSharedPoint]) -> Data {
+        let dateFormatter = ISO8601DateFormatter()
         var rows = ["id,senderID,senderName,kind,title,note,latitude,longitude,address,createdAt,expiresAt,ttl"]
         rows.append(contentsOf: points.map { point in
             [
@@ -364,8 +382,8 @@ public final class PTRideSharedPointStore {
                 String(point.coordinate.latitude),
                 String(point.coordinate.longitude),
                 point.address,
-                ISO8601DateFormatter().string(from: point.createdAt),
-                ISO8601DateFormatter().string(from: point.expiresAt),
+                dateFormatter.string(from: point.createdAt),
+                dateFormatter.string(from: point.expiresAt),
                 String(point.ttl)
             ].map(Self.csvField).joined(separator: ",")
         })
@@ -387,7 +405,7 @@ private extension PTSecurityEventTimelineStore {
         userDefaults.set(data, forKey: Self.storageKey)
     }
 
-    static func csvField(_ value: String) -> String {
+    nonisolated static func csvField(_ value: String) -> String {
         let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
         return "\"\(escaped)\""
     }
@@ -435,7 +453,7 @@ private extension PTRideSharedPointStore {
         return record(point)
     }
 
-    static func csvField(_ value: String) -> String {
+    nonisolated static func csvField(_ value: String) -> String {
         let escaped = value.replacingOccurrences(of: "\"", with: "\"\"")
         return "\"\(escaped)\""
     }
