@@ -70,8 +70,16 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
                 self.refreshContent()
             }
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(alarmSceneDidActivate(_:)),
+                                               name: UIScene.didActivateNotification, object: nil)
         store.bootstrap()
         refreshContent()
+    }
+
+    @objc private func alarmSceneDidActivate(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene,
+              scene === viewIfLoaded?.window?.windowScene else { return }
+        presentPendingError()
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -83,6 +91,7 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
         super.viewWillDisappear(animated)
         pageVisible = false
         appearanceGeneration &+= 1
+        NotificationCenter.default.removeObserver(self, name: UIScene.didActivateNotification, object: nil)
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
@@ -99,6 +108,7 @@ final class PTMotoAlarmCenterViewController: PTMotoBaseViewController {
     }
 
     @MainActor deinit {
+        NotificationCenter.default.removeObserver(self, name: UIScene.didActivateNotification, object: nil)
         presentationTask?.cancel()
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
