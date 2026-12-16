@@ -9,7 +9,6 @@
 
 import Foundation
 import MediaPlayer
-import PooTools
 
 // EN: The engine consumes existing snapshots and notifications; it never talks to BLE, ELM327 or YMOBD.
 // ES: El motor consume instantáneas y notificaciones existentes; nunca habla con BLE, ELM327 ni YMOBD.

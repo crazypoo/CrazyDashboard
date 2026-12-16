@@ -6,7 +6,7 @@
 //
 
 import UIKit
-import PooTools
+import ptools
 
 @MainActor
 final class PTAppUpdatePresenter {
@@ -15,6 +15,7 @@ final class PTAppUpdatePresenter {
 
     private weak var activeAlert: UIAlertController?
     private var activeScope: PTSceneContext.Scope?
+    private var activePresentationID: UUID?
     private var lastOptionalAction: (buildID: String, date: Date)?
 
     private init() {}
@@ -27,6 +28,7 @@ final class PTAppUpdatePresenter {
            alert.presentingViewController != nil || alert.viewIfLoaded?.window != nil { return }
         activeAlert = nil
         activeScope = nil
+        activePresentationID = nil
 
         let manifest: PTAppUpdateManifest
         let required: Bool
@@ -47,21 +49,41 @@ final class PTAppUpdatePresenter {
               !(controller is UIAlertController),
               controller.presentedViewController == nil,
               !controller.isBeingDismissed, !controller.isBeingPresented else { return }
+        let presentationID = UUID()
         let alert = makeAlert(
             title: updateTitle(required: required),
             message: updateMessage(manifest: manifest, required: required),
-            required: required, manifest: manifest
+            required: required, manifest: manifest,
+            scope: scope, presentationID: presentationID
         )
         activeAlert = alert
         activeScope = scope
+        activePresentationID = presentationID
         controller.present(alert, animated: true)
     }
 
     func sceneDidDisconnect(_ scene: UIWindowScene) {
-        guard activeScope == PTSceneContext.scope(for: scene) else { return }
-        activeAlert?.dismiss(animated: false)
+        // The session identifier survives UIKit detaching all windows.
+        guard activeScope?.persistentIdentifier == scene.session.persistentIdentifier else { return }
+        let alert = activeAlert
+        clearPresentation()
+        alert?.dismiss(animated: false)
+    }
+
+    private func clearPresentation() {
         activeAlert = nil
         activeScope = nil
+        activePresentationID = nil
+    }
+
+    private func consumeAction(scope: PTSceneContext.Scope, presentationID: UUID) -> Bool {
+        guard activeScope == scope, activePresentationID == presentationID else { return false }
+        let scene = PTSceneContext.connectedWindowScenes().first {
+            $0.session.persistentIdentifier == scope.persistentIdentifier
+        }
+        let isActive = scene?.activationState == .foregroundActive
+        clearPresentation()
+        return isActive
     }
 
     // MARK: - Alert
@@ -70,7 +92,9 @@ final class PTAppUpdatePresenter {
         title: String,
         message: String,
         required: Bool,
-        manifest: PTAppUpdateManifest
+        manifest: PTAppUpdateManifest,
+        scope: PTSceneContext.Scope,
+        presentationID: UUID
     ) -> UIAlertController {
 
         let alert = UIAlertController(
@@ -86,9 +110,8 @@ final class PTAppUpdatePresenter {
                 style: .cancel
             ) { [weak self] _ in
 
-                self?.lastOptionalAction = (manifest.latest.buildId, Date())
-                self?.activeAlert = nil
-                self?.activeScope = nil
+                guard let self, self.consumeAction(scope: scope, presentationID: presentationID) else { return }
+                self.lastOptionalAction = (manifest.latest.buildId, Date())
             }
 
             alert.addAction(later)
@@ -99,11 +122,9 @@ final class PTAppUpdatePresenter {
             style: .default
         ) { [weak self] _ in
 
-            guard let self else { return }
+            guard let self, self.consumeAction(scope: scope, presentationID: presentationID) else { return }
 
             if !required { self.lastOptionalAction = (manifest.latest.buildId, Date()) }
-            self.activeAlert = nil
-            self.activeScope = nil
 
             self.openTestFlight(
                 manifest
