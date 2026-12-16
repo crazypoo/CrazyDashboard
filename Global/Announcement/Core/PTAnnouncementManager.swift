@@ -17,6 +17,11 @@ public actor PTAnnouncementManager {
     private let repository: PTAnnouncementRepository
     private let revisionStore: PTAnnouncementRevisionStore
     private var cache: [PTAnnouncement] = []
+    private var configured: PTCloudKitConfiguration?
+    private var configurationGeneration: UInt64 = 0
+    private var refreshTail: Task<[PTAnnouncement], Error>?
+    private var refreshID: UUID?
+    private var configuring = false
 
     public init(
         repository: PTAnnouncementRepository = .shared,
@@ -27,14 +32,48 @@ public actor PTAnnouncementManager {
     }
 
     public func configure(_ configuration: PTCloudKitConfiguration) async {
+        guard configured != configuration else { return }
+        configurationGeneration &+= 1
+        let generation = configurationGeneration
+        configuring = true
+        // Finish admitted revision operations before switching repositories.
+        let previous = refreshTail
+        _ = try? await previous?.value
+        guard generation == configurationGeneration else { return }
         await repository.configure(configuration)
+        guard generation == configurationGeneration else { return }
+        configured = configuration
+        cache = []
+        configuring = false
     }
 
     public func announcements() -> [PTAnnouncement] { cache }
 
     @discardableResult
     public func refresh(includeUnknownAsChange: Bool) async throws -> [PTAnnouncement] {
+        guard !configuring else { throw CancellationError() }
+        let generation = configurationGeneration
+        let previous = refreshTail
+        let id = UUID()
+        // Preserve each caller's includeUnknown semantics and invocation
+        // order; do not let a later remote response seed revisions first.
+        let task = Task { [weak self] () throws -> [PTAnnouncement] in
+            _ = try? await previous?.value
+            guard let self else { throw CancellationError() }
+            return try await self.performRefresh(includeUnknownAsChange: includeUnknownAsChange, generation: generation)
+        }
+        refreshTail = task
+        refreshID = id
+        defer {
+            if refreshID == id { refreshTail = nil; refreshID = nil }
+        }
+        return try await task.value
+    }
+
+    private func performRefresh(includeUnknownAsChange: Bool, generation: UInt64) async throws -> [PTAnnouncement] {
+        guard generation == configurationGeneration else { throw CancellationError() }
         let remote = try await repository.fetchActive()
+        guard generation == configurationGeneration else { throw CancellationError() }
         let currentBuild = Int(
             Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
         ) ?? 0
@@ -49,16 +88,19 @@ public actor PTAnnouncementManager {
             $0.publishedAtEpochMilliseconds > $1.publishedAtEpochMilliseconds
         }
 
+        let changedCache = cache != filtered
         cache = filtered
         let changes = await revisionStore.changedAnnouncements(
             from: filtered,
             includeUnknown: includeUnknownAsChange
         )
-        await MainActor.run {
-            NotificationCenter.default.post(
-                name: .ptAnnouncementsDidChange,
-                object: nil
-            )
+        if changedCache {
+            await MainActor.run {
+                NotificationCenter.default.post(
+                    name: .ptAnnouncementsDidChange,
+                    object: nil
+                )
+            }
         }
         return changes
     }
