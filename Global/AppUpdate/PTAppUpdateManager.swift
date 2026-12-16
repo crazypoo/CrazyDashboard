@@ -92,7 +92,7 @@ final class PTAppUpdateManager {
 
         // Enforce a bounded manifest, including chunked responses. The
         // foreground scenes share this one read, not one read per presenter.
-        let maximumBytes = 512 * 1024
+        let maximumBytes = PTAppUpdateManifestCodec.maximumBytes
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
         guard let httpResponse = response as? HTTPURLResponse,
               (200..<300).contains(httpResponse.statusCode) else {
@@ -120,8 +120,6 @@ final class PTAppUpdateManager {
             throw error
         }
         try Task.checkCancellation()
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(PTAppUpdateManifest.self, from: data)
+        return try PTAppUpdateManifestCodec.decode(data)
     }
 }

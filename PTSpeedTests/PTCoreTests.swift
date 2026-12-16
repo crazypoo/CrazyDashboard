@@ -38,6 +38,32 @@ final class PTCoreTests: XCTestCase {
         XCTAssertNil(queue.take())
     }
 
+    func testAppUpdateManifestCodecPreservesLegacyFoundationDateContract() throws {
+        let json = """
+        {"schemaVersion":1,"generatedAt":"2026-12-15T04:10:04Z",
+        "app":{"name":"CrazyDashboard","bundleId":"test.bundle"},
+        "betaGroup":{"name":"Test","isInternal":false,"state":"active"},
+        "latest":{"version":"1.0.0","build":"85","buildId":"85",
+        "uploadedAt":"2026-12-15T04:10:04Z","expiresAt":"2027-01-01T00:00:00Z"},
+        "testFlight":{"url":null},"releaseNotes":{"en":"Example"},
+        "policy":{"enabled":true,"minimumSupported":null}}
+        """
+        let data = Data(json.utf8)
+        let native = JSONDecoder()
+        native.dateDecodingStrategy = .iso8601
+        let expected = try native.decode(PTAppUpdateManifest.self, from: data)
+        let actual = try PTAppUpdateManifestCodec.decode(data)
+        XCTAssertEqual(actual.generatedAt, expected.generatedAt)
+        XCTAssertEqual(actual.latest.uploadedAt, expected.latest.uploadedAt)
+        XCTAssertEqual(actual.latest.expiresAt, expected.latest.expiresAt)
+        XCTAssertEqual(actual.latest.build, expected.latest.build)
+        XCTAssertEqual(actual.releaseNotes, expected.releaseNotes)
+        XCTAssertNil(actual.testFlight.url)
+        XCTAssertNil(actual.policy.minimumSupported)
+        XCTAssertThrowsError(try PTAppUpdateManifestCodec.decode(Data(json.replacingOccurrences(of: "\"build\":\"85\"", with: "\"build\":85").utf8)))
+        XCTAssertThrowsError(try PTAppUpdateManifestCodec.decode(Data(repeating: 32, count: PTAppUpdateManifestCodec.maximumBytes + 1)))
+    }
+
     func testAppUpdatePolicyReevaluatesCachedManifestAndRejectsExpiredEnforcement() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let current = PTAppVersion(version: "2.0.0", build: "80")

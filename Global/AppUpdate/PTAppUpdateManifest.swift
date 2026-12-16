@@ -6,6 +6,20 @@
 //
 
 import Foundation
+import PToolsModelCore
+
+// This public update manifest keeps Foundation Codable/ISO8601 semantics.
+// The pinned strict raw codec bounds bytes and does not coerce fields.
+nonisolated enum PTAppUpdateManifestCodec {
+    static let maximumBytes = 512 * 1024
+
+    static func decode(_ data: Data) throws -> PTAppUpdateManifest {
+        try PTModelDecoder(policy: .strict,
+                           limits: .init(maxInputBytes: maximumBytes),
+                           dateStrategy: .iso8601)
+            .decodeRaw(PTAppUpdateManifest.self, from: data)
+    }
+}
 
 nonisolated struct PTAppUpdateManifest: Decodable, Sendable {
 
