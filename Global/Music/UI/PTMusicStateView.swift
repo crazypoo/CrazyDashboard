@@ -8,6 +8,7 @@
 //
 
 import UIKit
+import PToolsContentState
 
 @MainActor
 final class PTOrdinaryContentStateView: UIView {
@@ -75,14 +76,26 @@ final class PTOrdinaryContentStateView: UIView {
     func renderList(hasContent: Bool, loading: Bool, failed: Bool,
                     emptyMessage: String, loadingMessage: String,
                     errorMessage: String, retryTitle: String) {
-        if hasContent {
+        // Share PTools' typed state contract while retaining the localized,
+        // bounded UIKit renderer. The pinned PTContentStateView hides its
+        // content host on loading and has hard-coded retry/error copy.
+        let state: PTContentState<Bool>
+        if hasContent { state = .content(true) }
+        else if loading { state = .loading(previous: nil) }
+        else if failed { state = .error(PTContentError(message: errorMessage, retryable: true)) }
+        else { state = .empty(PTEmptyState(title: emptyMessage)) }
+
+        switch state.display {
+        case .content, .idle:
             render(message: nil, showsRetry: false, showsLoading: false)
-        } else if loading {
+        case .loading:
             render(message: loadingMessage, showsRetry: false, showsLoading: true, showsSkeleton: true)
-        } else if failed {
+        case .error(let error):
+            render(message: error.message, showsRetry: error.retryable, showsLoading: false, actionTitle: retryTitle)
+        case .empty(let empty):
+            render(message: empty.title, showsRetry: false, showsLoading: false)
+        case .offline:
             render(message: errorMessage, showsRetry: true, showsLoading: false, actionTitle: retryTitle)
-        } else {
-            render(message: emptyMessage, showsRetry: false, showsLoading: false)
         }
     }
 
