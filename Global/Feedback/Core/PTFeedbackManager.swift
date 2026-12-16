@@ -26,7 +26,9 @@ public actor PTFeedbackManager {
     private var localHistoryGeneration: UInt64 = 0
     private var purgingLocalHistory = false
     private var historyRecoveryFailureCount = 0
-    public private(set) var localHistoryPurgeFailed = false
+    public var localHistoryPurgeFailed: Bool {
+        PTLocalAppFlags.feedbackHistoryPurgeRequired.isEnabled(in: defaults) && !purgingLocalHistory
+    }
 
     public init(
         queue: PTFeedbackUploadQueue = .shared,
@@ -423,14 +425,16 @@ public actor PTFeedbackManager {
 
     public func purgeLocalFeedbackHistory() async {
         guard !purgingLocalHistory else { return }
+        PTLocalAppFlags.feedbackHistoryPurgeRequired.set(true, in: defaults)
         purgingLocalHistory = true
         localHistoryGeneration &+= 1
         defer { purgingLocalHistory = false }
         do {
             try await statusStore.removeAllPersisted()
-            localHistoryPurgeFailed = false
+            PTLocalAppFlags.feedbackHistoryPurgeRequired.set(false, in: defaults)
         } catch {
-            localHistoryPurgeFailed = true
+            // Retain intent on disk for an explicit, confirmed retry.
+            // Never automatically delete newly added records on restart.
         }
     }
 }
