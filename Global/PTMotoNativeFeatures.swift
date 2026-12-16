@@ -67,9 +67,47 @@ public final class PTMotoCalendarManager: NSObject, EKEventEditViewDelegate {
     public static let shared = PTMotoCalendarManager()
 
     private let eventStore = EKEventStore()
+    private var permissionRequestID: UUID?
+    private var pendingPresentation: CalendarPresentation?
+
+    private struct CalendarPresentation {
+        let id: UUID
+        weak var presenter: UIViewController?
+        weak var scene: UIWindowScene?
+        let title: String
+        let startDate: Date
+        let duration: TimeInterval
+        let notes: String
+        var granted: Bool?
+    }
 
     private override init() {
         super.init()
+        NotificationCenter.default.addObserver(self, selector: #selector(sceneActivated(_:)),
+                                               name: UIScene.didActivateNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(sceneDeparted(_:)),
+                                               name: UIScene.didEnterBackgroundNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(sceneDeparted(_:)),
+                                               name: UIScene.didDisconnectNotification, object: nil)
+    }
+
+    @objc private func sceneActivated(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene,
+              pendingPresentation?.scene === scene else { return }
+        finishPendingPresentation()
+    }
+
+    @objc private func sceneDeparted(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene,
+              pendingPresentation?.scene === scene else { return }
+        pendingPresentation = nil
+    }
+
+    private func ownsPresentation(_ presenter: UIViewController, scene: UIWindowScene) -> Bool {
+        guard presenter.viewIfLoaded?.window?.windowScene === scene,
+              !presenter.isBeingDismissed, !presenter.isMovingFromParent,
+              presenter.navigationController?.isBeingDismissed != true else { return false }
+        return presenter.navigationController == nil || presenter.navigationController?.topViewController === presenter
     }
 
     public func presentMaintenanceReminder(
@@ -111,34 +149,67 @@ public final class PTMotoCalendarManager: NSObject, EKEventEditViewDelegate {
         notes: String,
         from presenter: UIViewController
     ) {
-        requestWriteAccess { [weak self, weak presenter] granted in
-            guard let self, let presenter else { return }
-            guard granted else {
-                self.presentAccessAlert(from: presenter)
-                return
-            }
-
-            guard let calendar = self.eventStore.defaultCalendarForNewEvents else {
-                self.presentMessage(
-                    PTDashboardConfig.languageFunc(text: "calendar_no_calendar"),
-                    from: presenter
-                )
-                return
-            }
-
-            let event = EKEvent(eventStore: self.eventStore)
-            event.title = title
-            event.startDate = startDate
-            event.endDate = startDate.addingTimeInterval(duration)
-            event.notes = notes.isEmpty ? nil : notes
-            event.calendar = calendar
-
-            let editor = EKEventEditViewController()
-            editor.eventStore = self.eventStore
-            editor.event = event
-            editor.editViewDelegate = self
-            presenter.present(editor, animated: true)
+        guard let scene = presenter.viewIfLoaded?.window?.windowScene,
+              scene.activationState == .foregroundActive,
+              ownsPresentation(presenter, scene: scene),
+              presenter.presentedViewController == nil || presenter.presentedViewController?.isBeingDismissed == true else { return }
+        let id = UUID()
+        pendingPresentation = CalendarPresentation(id: id, presenter: presenter, scene: scene,
+                                                   title: title, startDate: startDate,
+                                                   duration: duration, notes: notes, granted: nil)
+        // A system permission prompt is shared. The latest deliberate
+        // presentation replaces the old UI intent, not the OS request.
+        guard permissionRequestID == nil else { return }
+        let requestID = UUID()
+        permissionRequestID = requestID
+        requestWriteAccess { [weak self] granted in
+            guard let self, self.permissionRequestID == requestID else { return }
+            self.permissionRequestID = nil
+            self.pendingPresentation?.granted = granted
+            self.finishPendingPresentation()
         }
+    }
+
+    private func finishPendingPresentation() {
+        guard let pending = pendingPresentation, let granted = pending.granted else { return }
+        guard let presenter = pending.presenter, let scene = pending.scene,
+              ownsPresentation(presenter, scene: scene) else {
+            pendingPresentation = nil
+            return
+        }
+        // System permission UI can resolve while this scene is inactive.
+        guard scene.activationState == .foregroundActive else { return }
+        if let covering = presenter.presentedViewController {
+            if covering.isBeingDismissed, let transition = covering.transitionCoordinator {
+                let id = pending.id
+                if transition.animate(alongsideTransition: nil, completion: { [weak self] _ in
+                    guard self?.pendingPresentation?.id == id else { return }
+                    self?.finishPendingPresentation()
+                }) { return }
+            }
+            pendingPresentation = nil
+            return
+        }
+        pendingPresentation = nil
+        guard granted else {
+            presentAccessAlert(from: presenter)
+            return
+        }
+        guard let calendar = eventStore.defaultCalendarForNewEvents else {
+            presentMessage(PTDashboardConfig.languageFunc(text: "calendar_no_calendar"), from: presenter)
+            return
+        }
+        let event = EKEvent(eventStore: eventStore)
+        event.title = pending.title
+        event.startDate = pending.startDate
+        event.endDate = pending.startDate.addingTimeInterval(pending.duration)
+        event.notes = pending.notes.isEmpty ? nil : pending.notes
+        event.calendar = calendar
+        let editor = EKEventEditViewController()
+        editor.eventStore = eventStore
+        editor.event = event
+        editor.editViewDelegate = self
+        presenter.present(editor, animated: true)
     }
 
     private func requestWriteAccess(completion: @escaping @MainActor (Bool) -> Void) {
