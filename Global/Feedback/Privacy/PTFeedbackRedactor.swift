@@ -13,6 +13,12 @@ nonisolated public enum PTFeedbackRedactor {
 
     private static let rules: [Rule] = [
         .init(
+            // Handle labelled secrets before other rules mutate their values.
+            // JSON-quoted keys and quoted values can contain whitespace.
+            pattern: #"(?i)(?:\b(?:authorization|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password)["']?\s*[:=：]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|(?:(?:bearer|basic)\s+)?[^\s,;]+)|\bbearer\s+[^\s,;]+)"#,
+            replacement: "[REDACTED_SECRET]"
+        ),
+        .init(
             pattern: #"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b"#,
             replacement: "[REDACTED_EMAIL]"
         ),
@@ -27,12 +33,6 @@ nonisolated public enum PTFeedbackRedactor {
         .init(
             pattern: #"(?i)\b(?=[A-HJ-NPR-Z0-9]{17}\b)(?=[A-HJ-NPR-Z0-9]*[0-9])(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b"#,
             replacement: "[REDACTED_VIN]"
-        ),
-        .init(
-            // Match explicitly labelled credentials before generic number
-            // rules so bearer/API secrets cannot leave partial values.
-            pattern: #"(?i)\b(?:authorization\s*[:=]\s*bearer\s+|bearer\s+|(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password)\s*[:=]\s*)[^\s,;]+"#,
-            replacement: "[REDACTED_SECRET]"
         ),
         .init(
             // Explicit latitude/longitude fields need not be adjacent;

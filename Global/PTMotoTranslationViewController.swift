@@ -173,7 +173,8 @@ private struct PTMotoTranslationCard: View {
                       sourceText.trimmingCharacters(in: .whitespacesAndNewlines) == submitted.text else { return }
                 translatedText = response.targetText
             } catch {
-                guard !Task.isCancelled, request?.id == submitted.id else { return }
+                guard !Task.isCancelled, request?.id == submitted.id,
+                      sourceText.trimmingCharacters(in: .whitespacesAndNewlines) == submitted.text else { return }
                 errorMessage = PTDashboardConfig.languageFunc(text: "translation_failed")
             }
         }

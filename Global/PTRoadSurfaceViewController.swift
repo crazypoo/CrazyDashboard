@@ -61,6 +61,9 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
         pt_Title = localized("road_surface_intelligence", fallback: "Road Surface")
         view.backgroundColor = .black
         configureView()
+        // Preserve the original shared collector startup boundary. Only
+        // presentation observation is scoped to visible appearances.
+        repository.start()
     }
 
     override func viewWillAppear(_ animated: Bool) {

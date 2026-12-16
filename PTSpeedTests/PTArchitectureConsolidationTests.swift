@@ -144,9 +144,9 @@ final class PTFeedbackPrivacyBoundaryTests: XCTestCase {
         XCTAssertEqual(PTFeedbackPrivacySanitizer.safeDiagnosticValue(key: "preferredLanguage", value: "zh_Hans_CN@calendar=private"), "zh_Hans_CN")
         XCTAssertEqual(PTFeedbackPrivacySanitizer.safeDiagnosticValue(key: "preferredLanguage", value: "en-US-x-private"), "en-US")
         XCTAssertNil(PTFeedbackPrivacySanitizer.safeDiagnosticValue(key: "preferredLanguage", value: "private-identifier"))
-        let text = #"latitude": 1.23e1, "longitude": 1.04e2, 經度：103.5432, Authorization: Bearer test-secret, api_key=example-secret"#
+        let text = #"latitude": 1.23e1, "longitude": 1.04e2, 經度：103.5432, Authorization: Bearer test-secret, api_key=example-secret, "password": "private words", authorization: Basic sample-basic"#
         let redacted = PTFeedbackRedactor.redact(text)
-        for value in ["1.23e1", "1.04e2", "103.5432", "test-secret", "example-secret"] {
+        for value in ["1.23e1", "1.04e2", "103.5432", "test-secret", "example-secret", "private words", "sample-basic"] {
             XCTAssertFalse(redacted.contains(value))
         }
     }

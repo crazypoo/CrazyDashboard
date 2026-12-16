@@ -51,6 +51,9 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
         pt_Title = localized("vehicle_health_timeline", fallback: "Vehicle Health")
         view.backgroundColor = .black
         configureView()
+        // Preserve the original shared collector startup boundary. Only
+        // presentation observation is scoped to visible appearances.
+        repository.start()
     }
 
     override func viewWillAppear(_ animated: Bool) {
