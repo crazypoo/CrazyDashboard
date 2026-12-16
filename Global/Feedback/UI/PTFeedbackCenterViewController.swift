@@ -118,6 +118,7 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        PTOrdinaryPageTheme.apply(to: view)
         pt_Title = PTFeedbackPresentation.text("feedback_center_title", fallback: "用户反馈")
         scrollView.alwaysBounceVertical = true
         contentStack.axis = .vertical
