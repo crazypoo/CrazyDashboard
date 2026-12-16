@@ -32,7 +32,7 @@ final class PTMotoTranslationViewController: PTMotoBaseViewController {
                 host.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
                 host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
                 host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-                host.view.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+                host.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
             ])
             host.didMove(toParent: self)
         } else {
@@ -41,6 +41,8 @@ final class PTMotoTranslationViewController: PTMotoBaseViewController {
             label.textColor = .systemGray
             label.numberOfLines = 0
             label.textAlignment = .center
+            label.font = .preferredFont(forTextStyle: .body)
+            label.adjustsFontForContentSizeCategory = true
             view.addSubview(label)
             label.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([
@@ -62,6 +64,35 @@ private struct PTMotoTranslationCard: View {
     @State private var translatedText = ""
     @State private var errorMessage = ""
     @State private var configuration: TranslationSession.Configuration?
+    @State private var request: TranslationRequest?
+
+    private struct TranslationRequest: Equatable, Sendable {
+        let id = UUID()
+        let text: String
+    }
+
+    private func cancelTranslation() {
+        request = nil
+        configuration = nil
+        translatedText = ""
+        errorMessage = ""
+    }
+
+    private func startTranslation() {
+        let text = sourceText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, request == nil else { return }
+        errorMessage = ""
+        translatedText = ""
+        request = TranslationRequest(text: text)
+        if configuration == nil {
+            configuration = TranslationSession.Configuration(
+                source: nil, target: Locale.Language(identifier: targetLanguageIdentifier)
+            )
+        } else {
+            // The same language pair is a new explicit request, too.
+            configuration?.invalidate()
+        }
+    }
 
     init(targetLanguageIdentifier: String) {
         self.targetLanguageIdentifier = targetLanguageIdentifier
@@ -80,23 +111,23 @@ private struct PTMotoTranslationCard: View {
                     .padding(8)
                     .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
                     .foregroundStyle(.white)
+                    .accessibilityLabel(LocalizedStringResource("translation_hint", table: "Localizable"))
 
                 Button {
-                    errorMessage = ""
-                    translatedText = ""
-                    configuration = TranslationSession.Configuration(
-                        source: nil,
-                        target: Locale.Language(identifier: targetLanguageIdentifier)
-                    )
+                    startTranslation()
                 } label: {
                     Label(
                         LocalizedStringResource("translation_start", table: "Localizable"),
                         systemImage: "character.bubble"
                     )
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(request != nil || sourceText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                if request != nil {
+                    ProgressView()
+                        .accessibilityLabel(LocalizedStringResource("translation_start", table: "Localizable"))
+                }
 
                 if !translatedText.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -129,13 +160,20 @@ private struct PTMotoTranslationCard: View {
             .padding(16)
         }
         .background(Color.black.ignoresSafeArea())
-        .translationTask(configuration) { session in
-            let text = sourceText.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { return }
+        .onChange(of: sourceText) { _, _ in cancelTranslation() }
+        .onDisappear { cancelTranslation() }
+        .translationTask(configuration) { [submitted = request] session in
+            guard let submitted, request?.id == submitted.id, !Task.isCancelled else { return }
+            defer {
+                if request?.id == submitted.id { request = nil }
+            }
             do {
-                let response = try await session.translate(text)
+                let response = try await session.translate(submitted.text)
+                guard !Task.isCancelled, request?.id == submitted.id,
+                      sourceText.trimmingCharacters(in: .whitespacesAndNewlines) == submitted.text else { return }
                 translatedText = response.targetText
             } catch {
+                guard !Task.isCancelled, request?.id == submitted.id else { return }
                 errorMessage = PTDashboardConfig.languageFunc(text: "translation_failed")
             }
         }

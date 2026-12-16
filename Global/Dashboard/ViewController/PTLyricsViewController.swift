@@ -28,7 +28,8 @@ final class PTLyricsViewController: PTMotoBaseViewController {
     private var lyricLabels: [UILabel] = []
     private var playbackTimer: Timer?
     private var activeLineIndex = -1
-    private var observingPlayback = false
+    private var playbackObserver: NSObjectProtocol?
+    private var playbackObservationGeneration: UInt64 = 0
     private var hasStyledLyrics = false
     // Prefix maximum preserves the previous lastIndex(where:) rule even
     // for a decoded document with unsorted or equal timestamps.
@@ -85,21 +86,28 @@ final class PTLyricsViewController: PTMotoBaseViewController {
     }
 
     private func beginPlaybackObservation() {
-        guard !observingPlayback else { return }
-        observingPlayback = true
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(nowPlayingItemDidChange),
-            name: .MPMusicPlayerControllerNowPlayingItemDidChange,
-            object: musicPlayer
-        )
+        guard playbackObserver == nil else { return }
+        playbackObservationGeneration &+= 1
+        let generation = playbackObservationGeneration
+        playbackObserver = NotificationCenter.default.addObserver(
+            forName: .MPMusicPlayerControllerNowPlayingItemDidChange,
+            object: musicPlayer,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.playbackObserver != nil,
+                      self.playbackObservationGeneration == generation else { return }
+                self.nowPlayingItemDidChange()
+            }
+        }
         musicPlayer.beginGeneratingPlaybackNotifications()
     }
 
     private func endPlaybackObservation() {
-        guard observingPlayback else { return }
-        observingPlayback = false
-        NotificationCenter.default.removeObserver(self, name: .MPMusicPlayerControllerNowPlayingItemDidChange, object: musicPlayer)
+        guard let observer = playbackObserver else { return }
+        playbackObservationGeneration &+= 1
+        playbackObserver = nil
+        NotificationCenter.default.removeObserver(observer)
         musicPlayer.endGeneratingPlaybackNotifications()
     }
 
@@ -116,6 +124,11 @@ final class PTLyricsViewController: PTMotoBaseViewController {
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        stopPlaybackTimer()
+        endPlaybackObservation()
+    }
+
+    @MainActor deinit {
         stopPlaybackTimer()
         endPlaybackObservation()
     }
@@ -146,13 +159,15 @@ final class PTLyricsViewController: PTMotoBaseViewController {
 
         titleLabel.text = snapshot.title
         titleLabel.textColor = .white
-        titleLabel.font = .systemFont(ofSize: 22, weight: .bold)
+        titleLabel.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: .systemFont(ofSize: 22, weight: .bold))
+        titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.textAlignment = .center
         titleLabel.numberOfLines = 2
 
         artistLabel.text = snapshot.artist
         artistLabel.textColor = .lightGray
-        artistLabel.font = .systemFont(ofSize: 15, weight: .medium)
+        artistLabel.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15, weight: .medium))
+        artistLabel.adjustsFontForContentSizeCategory = true
         artistLabel.textAlignment = .center
         artistLabel.numberOfLines = 1
 
@@ -160,7 +175,9 @@ final class PTLyricsViewController: PTMotoBaseViewController {
             ? PTDashboardConfig.languageFunc(text: "lyrics_source_lrclib")
             : PTDashboardConfig.languageFunc(text: "lyrics_source_embedded")
         sourceLabel.textColor = UIColor.white.withAlphaComponent(0.5)
-        sourceLabel.font = .systemFont(ofSize: 11, weight: .regular)
+        sourceLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: .systemFont(ofSize: 11, weight: .regular))
+        sourceLabel.adjustsFontForContentSizeCategory = true
+        sourceLabel.numberOfLines = 0
         sourceLabel.textAlignment = .center
 
         lyricsStack.axis = .vertical
@@ -211,7 +228,8 @@ final class PTLyricsViewController: PTMotoBaseViewController {
         }
         scrollView.snp.makeConstraints { make in
             make.top.equalTo(sourceLabel.snp.bottom).offset(12)
-            make.leading.trailing.bottom.equalToSuperview()
+            make.leading.trailing.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom)
         }
         lyricsStack.snp.makeConstraints { make in
             make.edges.equalTo(scrollView.contentLayoutGuide)
@@ -264,6 +282,7 @@ final class PTLyricsViewController: PTMotoBaseViewController {
     // ES: UIKit invoca el temporizador en el bucle principal y conserva el aislamiento de la vista.
     // 中文：UIKit 会在主运行循环中调用定时器，保持页面状态的主线程隔离。
     @objc private func playbackTimerFired(_ timer: Timer) {
+        guard playbackTimer === timer else { timer.invalidate(); return }
         guard canDisplayDocument else {
             stopPlaybackTimer()
             endPlaybackObservation()
