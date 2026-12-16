@@ -32,7 +32,7 @@ public actor PTAnnouncementManager {
     }
 
     public func configure(_ configuration: PTCloudKitConfiguration) async {
-        guard configured != configuration else { return }
+        guard configuring || configured != configuration else { return }
         configurationGeneration &+= 1
         let generation = configurationGeneration
         configuring = true
