@@ -8,7 +8,7 @@
 //
 
 import Foundation
-import PooTools
+import ptools
 import PToolsLogging
 
 #if canImport(FoundationModels)
