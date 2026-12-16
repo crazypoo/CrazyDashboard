@@ -41,6 +41,7 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        PTOrdinaryPageTheme.apply(to: view)
         pt_Title = PTFeedbackPresentation.text("feedback_announcements", fallback: "公告")
         tableView.delegate = self
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "announcement")
@@ -50,6 +51,7 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
         var initial = NSDiffableDataSourceSnapshot<Int, String>()
         initial.appendSections([0])
         dataSource.apply(initial, animatingDifferences: false)
+        PTOrdinaryPageTheme.apply(to: tableView)
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
             topConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
