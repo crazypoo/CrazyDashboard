@@ -22,6 +22,17 @@ public class PTLeanAngleView: UIView {
     private let progressLayer = CAShapeLayer()
     private let centerTickLayer = CAShapeLayer()
     private var renderedSize: CGSize?
+    private var accessibleLean: Int?
+    private var accessibleLeftPeak = 0
+    private var accessibleRightPeak = 0
+
+    public override var accessibilityValue: String? {
+        get {
+            guard let accessibleLean else { return nil }
+            return "\(accessibleLean)°, \(PTDashboardConfig.languageFunc(text: "ride_analysis_left_lean")): \(accessibleLeftPeak)°, \(PTDashboardConfig.languageFunc(text: "ride_analysis_right_lean")): \(accessibleRightPeak)°"
+        }
+        set { super.accessibilityValue = newValue }
+    }
     
     // 设定仪表的物理极限压弯角度 (比如 Moto GP 级别是 65 度，ADV 一般 50 度就极限了)
     private let maxDisplayAngle: Double = 60.0
@@ -108,6 +119,9 @@ public class PTLeanAngleView: UIView {
         maxRightLabel.text = "MAX R: 0°"
         
         addSubviews([currentAngleLabel, maxLeftLabel, maxRightLabel])
+        isAccessibilityElement = true
+        accessibilityTraits = .staticText
+        accessibilityLabel = PTDashboardConfig.languageFunc(text: "ride_replay_lean")
         
         // MARK: - SnapKit 布局
         currentAngleLabel.snp.makeConstraints { make in
@@ -138,6 +152,9 @@ public class PTLeanAngleView: UIView {
         guard [current, leftMax, rightMax].allSatisfy({
             $0.isFinite && $0 > Double(Int.min) && $0 < Double(Int.max)
         }) else { return }
+        accessibleLean = Int(current)
+        accessibleLeftPeak = Int(leftMax)
+        accessibleRightPeak = Int(rightMax)
         let currentText = "\(Int(abs(current)))°"
         let leftText = "MAX L: \(Int(leftMax))°"
         let rightText = "MAX R: \(Int(rightMax))°"
