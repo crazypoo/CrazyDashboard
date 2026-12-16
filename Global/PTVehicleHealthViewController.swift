@@ -27,7 +27,10 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
     private let chartDetailLabel = UILabel()
     private let refreshButton = UIButton(type: .system)
     private let exportButton = UIButton(type: .system)
-    private var isObservingRepository = false
+    private var repositoryObserver: NSObjectProtocol?
+    private var observationGeneration: UInt64 = 0
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
     private var summaryLabels: [(title: UILabel, value: UILabel)] = []
 
     init(
@@ -48,9 +51,6 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
         pt_Title = localized("vehicle_health_timeline", fallback: "Vehicle Health")
         view.backgroundColor = .black
         configureView()
-        repository.start()
-        startObservingRepository()
-        refreshView()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -65,15 +65,34 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
         stopObservingRepository()
     }
 
+    @MainActor deinit { stopObservingRepository() }
+
+    private var ownsPresentation: Bool {
+        navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+              lastNavigationTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = inset
+        navigationTopConstraint?.update(inset: inset)
+    }
+
     private func configureView() {
-        vehicleLabel.font = .systemFont(ofSize: 22, weight: .bold)
+        vehicleLabel.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: .systemFont(ofSize: 22, weight: .bold))
+        vehicleLabel.adjustsFontForContentSizeCategory = true
         vehicleLabel.textColor = .white
         vehicleLabel.numberOfLines = 0
 
         stateLabel.font = .systemFont(ofSize: 15, weight: .semibold)
         stateLabel.numberOfLines = 0
 
-        sourceLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        sourceLabel.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedSystemFont(ofSize: 12, weight: .regular))
+        sourceLabel.adjustsFontForContentSizeCategory = true
         sourceLabel.textColor = .systemGray2
         sourceLabel.numberOfLines = 0
 
@@ -132,11 +151,13 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
         scrollView.addSubview(contentStack)
 
         scrollView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
+            make.leading.trailing.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom)
+            navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
         }
         contentStack.snp.makeConstraints { make in
-            make.edges.equalToSuperview().inset(16)
-            make.width.equalTo(scrollView.snp.width).offset(-32)
+            make.edges.equalTo(scrollView.contentLayoutGuide).inset(16)
+            make.width.equalTo(scrollView.frameLayoutGuide).offset(-32)
         }
         chartView.snp.makeConstraints { make in
             make.height.equalTo(190)
@@ -145,10 +166,10 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
             make.height.equalTo(34)
         }
         refreshButton.snp.makeConstraints { make in
-            make.height.equalTo(44)
+            make.height.greaterThanOrEqualTo(44)
         }
         exportButton.snp.makeConstraints { make in
-            make.height.equalTo(44)
+            make.height.greaterThanOrEqualTo(44)
         }
     }
 
@@ -157,32 +178,32 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
         button.setTitleColor(.white, for: .normal)
         button.backgroundColor = PTDashboardConfig.shared.appMainColor.withAlphaComponent(0.85)
         button.layer.cornerRadius = 10
-        button.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
-    }
-
-    @objc private func repositoryDidChange() {
-        refreshView()
+        button.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        button.titleLabel?.numberOfLines = 0
+        button.titleLabel?.textAlignment = .center
     }
 
     private func startObservingRepository() {
-        guard !isObservingRepository else { return }
-        isObservingRepository = true
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(repositoryDidChange),
-            name: PTVehicleHealthRepository.didChange,
-            object: repository
-        )
+        guard repositoryObserver == nil else { return }
+        observationGeneration &+= 1
+        let generation = observationGeneration
+        repositoryObserver = NotificationCenter.default.addObserver(
+            forName: PTVehicleHealthRepository.didChange, object: repository, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.repositoryObserver != nil,
+                      self.observationGeneration == generation else { return }
+                self.refreshView()
+            }
+        }
     }
 
     private func stopObservingRepository() {
-        guard isObservingRepository else { return }
-        isObservingRepository = false
-        NotificationCenter.default.removeObserver(
-            self,
-            name: PTVehicleHealthRepository.didChange,
-            object: repository
-        )
+        guard let observer = repositoryObserver else { return }
+        observationGeneration &+= 1
+        repositoryObserver = nil
+        NotificationCenter.default.removeObserver(observer)
     }
 
     @objc private func chartMetricChanged() {
@@ -194,6 +215,7 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
     }
 
     @objc private func exportTapped() {
+        guard ownsPresentation else { return }
         do {
             guard let url = try repository.exportURL(for: vehicleID) else {
                 showMessage(localized("empty_data_normal", fallback: "No health data"))
@@ -214,6 +236,7 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
         guard let vehicle = PTMotorcycleGarageStore.shared.vehicle(id: vehicleID) else {
             vehicleLabel.text = localized("garage_no_vehicle", fallback: "Vehicle unavailable")
             stateLabel.text = localized("empty_data_normal", fallback: "No health data")
+            stateLabel.textColor = .systemGray2
             sourceLabel.text = nil
             clearSummaryCards()
             chartView.samples = []
@@ -296,14 +319,16 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
         let titleLabel = UILabel()
         titleLabel.text = title
         titleLabel.textColor = .systemGray2
-        titleLabel.font = .systemFont(ofSize: 12, weight: .regular)
-        titleLabel.numberOfLines = 2
+        titleLabel.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12, weight: .regular))
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.numberOfLines = 0
 
         let valueLabel = UILabel()
         valueLabel.text = value
         valueLabel.textColor = .white
-        valueLabel.font = .systemFont(ofSize: 15, weight: .semibold)
-        valueLabel.numberOfLines = 2
+        valueLabel.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+        valueLabel.adjustsFontForContentSizeCategory = true
+        valueLabel.numberOfLines = 0
 
         card.addArrangedSubview(titleLabel)
         card.addArrangedSubview(valueLabel)
@@ -379,6 +404,7 @@ final class PTVehicleHealthViewController: PTMotoBaseViewController {
     }
 
     private func showMessage(_ message: String) {
+        guard ownsPresentation else { return }
         let alert = UIAlertController(
             title: localized("vehicle_health_timeline", fallback: "Vehicle Health"),
             message: message,

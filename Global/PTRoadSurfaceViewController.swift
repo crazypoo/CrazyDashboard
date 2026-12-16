@@ -29,7 +29,10 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
     private let refreshButton = UIButton(type: .system)
     private let exportButton = UIButton(type: .system)
     private let calibrationButton = UIButton(type: .system)
-    private var isObservingRepository = false
+    private var repositoryObserver: NSObjectProtocol?
+    private var observationGeneration: UInt64 = 0
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
 
     init(vehicleID: UUID, repository: PTRoadSurfaceRepository? = nil) {
         self.vehicleID = vehicleID
@@ -46,9 +49,6 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
         pt_Title = localized("road_surface_intelligence", fallback: "Road Surface")
         view.backgroundColor = .black
         configureView()
-        repository.start()
-        startObservingRepository()
-        refreshView()
     }
 
     override func viewWillAppear(_ animated: Bool) {
@@ -63,15 +63,34 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
         stopObservingRepository()
     }
 
+    @MainActor deinit { stopObservingRepository() }
+
+    private var ownsPresentation: Bool {
+        navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+              lastNavigationTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = inset
+        navigationTopConstraint?.update(inset: inset)
+    }
+
     private func configureView() {
-        vehicleLabel.font = .systemFont(ofSize: 22, weight: .bold)
+        vehicleLabel.font = UIFontMetrics(forTextStyle: .title2).scaledFont(for: .systemFont(ofSize: 22, weight: .bold))
+        vehicleLabel.adjustsFontForContentSizeCategory = true
         vehicleLabel.textColor = .white
         vehicleLabel.numberOfLines = 0
 
         qualityLabel.font = .systemFont(ofSize: 18, weight: .semibold)
         qualityLabel.numberOfLines = 0
 
-        sourceLabel.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+        sourceLabel.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .monospacedSystemFont(ofSize: 12, weight: .regular))
+        sourceLabel.adjustsFontForContentSizeCategory = true
         sourceLabel.textColor = .systemGray2
         sourceLabel.numberOfLines = 0
 
@@ -124,23 +143,25 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
         scrollView.addSubview(contentStack)
 
         scrollView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
+            make.leading.trailing.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom)
+            navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
         }
         contentStack.snp.makeConstraints { make in
-            make.edges.equalToSuperview().inset(16)
-            make.width.equalTo(scrollView.snp.width).offset(-32)
+            make.edges.equalTo(scrollView.contentLayoutGuide).inset(16)
+            make.width.equalTo(scrollView.frameLayoutGuide).offset(-32)
         }
         mapView.snp.makeConstraints { make in
             make.height.equalTo(220)
         }
         refreshButton.snp.makeConstraints { make in
-            make.height.equalTo(44)
+            make.height.greaterThanOrEqualTo(44)
         }
         exportButton.snp.makeConstraints { make in
-            make.height.equalTo(44)
+            make.height.greaterThanOrEqualTo(44)
         }
         calibrationButton.snp.makeConstraints { make in
-            make.height.equalTo(44)
+            make.height.greaterThanOrEqualTo(44)
         }
     }
 
@@ -149,32 +170,32 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
         button.setTitleColor(.white, for: .normal)
         button.backgroundColor = PTDashboardConfig.shared.appMainColor.withAlphaComponent(0.85)
         button.layer.cornerRadius = 10
-        button.titleLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        button.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        button.titleLabel?.numberOfLines = 0
+        button.titleLabel?.textAlignment = .center
     }
 
     private func startObservingRepository() {
-        guard !isObservingRepository else { return }
-        isObservingRepository = true
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(repositoryDidChange),
-            name: PTRoadSurfaceRepository.didChange,
-            object: repository
-        )
+        guard repositoryObserver == nil else { return }
+        observationGeneration &+= 1
+        let generation = observationGeneration
+        repositoryObserver = NotificationCenter.default.addObserver(
+            forName: PTRoadSurfaceRepository.didChange, object: repository, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.repositoryObserver != nil,
+                      self.observationGeneration == generation else { return }
+                self.refreshView()
+            }
+        }
     }
 
     private func stopObservingRepository() {
-        guard isObservingRepository else { return }
-        isObservingRepository = false
-        NotificationCenter.default.removeObserver(
-            self,
-            name: PTRoadSurfaceRepository.didChange,
-            object: repository
-        )
-    }
-
-    @objc private func repositoryDidChange() {
-        refreshView()
+        guard let observer = repositoryObserver else { return }
+        observationGeneration &+= 1
+        repositoryObserver = nil
+        NotificationCenter.default.removeObserver(observer)
     }
 
     @objc private func refreshTapped() {
@@ -185,6 +206,7 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
     // ES: La calibración solo se permite estando estacionado y nunca envía un comando al vehículo.
     // 中文：只有停车状态才能校准，而且校准绝不会向车辆发送指令。
     @objc private func calibrateTapped() {
+        guard ownsPresentation else { return }
         let success = repository.calibrateCurrentMount(for: vehicleID)
         showMessage(localized(
             success ? "road_surface_calibration_success" : "road_surface_calibration_unavailable",
@@ -193,6 +215,7 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
     }
 
     @objc private func exportTapped() {
+        guard ownsPresentation else { return }
         do {
             guard let url = try repository.exportURL(for: vehicleID) else {
                 showMessage(localized("road_surface_no_data", fallback: "No road-surface data"))
@@ -295,14 +318,16 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
         let titleLabel = UILabel()
         titleLabel.text = title
         titleLabel.textColor = .systemGray2
-        titleLabel.font = .systemFont(ofSize: 12, weight: .regular)
-        titleLabel.numberOfLines = 2
+        titleLabel.font = UIFontMetrics(forTextStyle: .caption1).scaledFont(for: .systemFont(ofSize: 12, weight: .regular))
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.numberOfLines = 0
 
         let valueLabel = UILabel()
         valueLabel.text = value
         valueLabel.textColor = .white
-        valueLabel.font = .systemFont(ofSize: 15, weight: .semibold)
-        valueLabel.numberOfLines = 3
+        valueLabel.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
+        valueLabel.adjustsFontForContentSizeCategory = true
+        valueLabel.numberOfLines = 0
 
         card.addArrangedSubview(titleLabel)
         card.addArrangedSubview(valueLabel)
@@ -396,6 +421,7 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
     }
 
     private func showMessage(_ message: String) {
+        guard ownsPresentation else { return }
         let alert = UIAlertController(
             title: localized("road_surface_intelligence", fallback: "Road Surface"),
             message: message,
