@@ -19,6 +19,10 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     private var isSubmitting = false
     private var didSubmit = false
     private var pendingSuccessMessage: String?
+    private var pendingFailureMessage: String?
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
+    private weak var activeScreenshotPicker: PHPickerViewController?
     private var acceptsAttachmentResults = true
     private var draftSaveTask: Task<Void, Never>?
     private var attachmentDrafts: [PTFeedbackAttachmentDraft] = []
@@ -47,6 +51,9 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
             "feedback_title_placeholder",
             fallback: "简要描述问题"
         )
+        view.accessibilityLabel = view.placeholder
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
         view.backgroundColor = .secondarySystemBackground
         view.textColor = .label
         view.clearButtonMode = .whileEditing
@@ -62,7 +69,9 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         let view = UITextView()
         view.backgroundColor = .secondarySystemBackground
         view.textColor = .label
-        view.font = .systemFont(ofSize: 16)
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.accessibilityLabel = PTFeedbackPresentation.text("feedback_compose_title", fallback: "提交反馈")
         view.layer.cornerRadius = 10
         view.textContainerInset = .init(top: 12, left: 8, bottom: 12, right: 8)
         view.delegate = self
@@ -79,6 +88,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     private lazy var diagnosticsSwitch: UISwitch = {
         let view = UISwitch()
         view.isOn = true
+        view.accessibilityLabel = diagnosticsLabel.text
         view.onTintColor = PTDashboardConfig.shared.appMainColor
         view.addTarget(self, action: #selector(markDraftEdited), for: .valueChanged)
         return view
@@ -94,6 +104,8 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     private lazy var telemetrySwitch: UISwitch = {
         let view = UISwitch()
         view.isOn = false
+        view.isEnabled = false
+        view.accessibilityLabel = telemetryLabel.text
         view.onTintColor = PTDashboardConfig.shared.appMainColor
         view.addTarget(self, action: #selector(markDraftEdited), for: .valueChanged)
         return view
@@ -112,7 +124,8 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     private lazy var attachmentLabel: UILabel = {
         let view = UILabel()
         view.numberOfLines = 0
-        view.font = .systemFont(ofSize: 12)
+        view.font = .preferredFont(forTextStyle: .footnote)
+        view.adjustsFontForContentSizeCategory = true
         view.textColor = .secondaryLabel
         return view
     }()
@@ -120,7 +133,8 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     private lazy var privacyLabel: UILabel = {
         let view = UILabel()
         view.numberOfLines = 0
-        view.font = .systemFont(ofSize: 12)
+        view.font = .preferredFont(forTextStyle: .footnote)
+        view.adjustsFontForContentSizeCategory = true
         view.textColor = .secondaryLabel
         view.text = PTFeedbackPresentation.text(
             "feedback_privacy_detail_build74",
@@ -191,13 +205,23 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        showPendingSuccessIfPossible()
+        showPendingResultIfPossible()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+              lastNavigationTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = inset
+        navigationTopConstraint?.update(inset: inset)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
             acceptsAttachmentResults = false
+            activeScreenshotPicker = nil
             draftLoadTask?.cancel()
             draftLoadTask = nil
             attachmentTask?.cancel()
@@ -224,15 +248,15 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         view.addSubview(scrollView)
         scrollView.addSubview(contentView)
 
+        let diagnosticsRow = makeSwitchRow(label: diagnosticsLabel, control: diagnosticsSwitch)
+        let telemetryRow = makeSwitchRow(label: telemetryLabel, control: telemetrySwitch)
         [
             categoryButton,
             moduleButton,
             titleField,
             bodyTextView,
-            diagnosticsLabel,
-            diagnosticsSwitch,
-            telemetryLabel,
-            telemetrySwitch,
+            diagnosticsRow,
+            telemetryRow,
             attachmentButton,
             attachmentLabel,
             privacyLabel,
@@ -240,12 +264,13 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         ].forEach(contentView.addSubview)
 
         scrollView.snp.makeConstraints { make in
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
-            make.left.right.bottom.equalToSuperview()
+            navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
+            make.left.right.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide)
         }
         contentView.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
-            make.width.equalTo(scrollView)
+            make.edges.equalTo(scrollView.contentLayoutGuide)
+            make.width.equalTo(scrollView.frameLayoutGuide)
         }
         categoryButton.snp.makeConstraints { make in
             make.top.equalToSuperview().offset(20)
@@ -266,28 +291,16 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
             make.left.right.equalTo(categoryButton)
             make.height.equalTo(190)
         }
-        diagnosticsLabel.snp.makeConstraints { make in
-            make.top.equalTo(bodyTextView.snp.bottom).offset(22)
-            make.left.equalTo(categoryButton)
-            make.right.lessThanOrEqualTo(diagnosticsSwitch.snp.left).offset(-12)
-            make.centerY.equalTo(diagnosticsSwitch)
-        }
-        diagnosticsSwitch.snp.makeConstraints { make in
-            make.right.equalTo(categoryButton)
+        diagnosticsRow.snp.makeConstraints { make in
             make.top.equalTo(bodyTextView.snp.bottom).offset(18)
+            make.left.right.equalTo(categoryButton)
         }
-        telemetryLabel.snp.makeConstraints { make in
-            make.top.equalTo(diagnosticsSwitch.snp.bottom).offset(18)
-            make.left.equalTo(categoryButton)
-            make.right.lessThanOrEqualTo(telemetrySwitch.snp.left).offset(-12)
-            make.centerY.equalTo(telemetrySwitch)
-        }
-        telemetrySwitch.snp.makeConstraints { make in
-            make.right.equalTo(categoryButton)
-            make.top.equalTo(diagnosticsSwitch.snp.bottom).offset(14)
+        telemetryRow.snp.makeConstraints { make in
+            make.top.equalTo(diagnosticsRow.snp.bottom).offset(14)
+            make.left.right.equalTo(categoryButton)
         }
         attachmentButton.snp.makeConstraints { make in
-            make.top.equalTo(telemetrySwitch.snp.bottom).offset(20)
+            make.top.equalTo(telemetryRow.snp.bottom).offset(20)
             make.left.right.equalTo(categoryButton)
             make.height.equalTo(44)
         }
@@ -322,11 +335,22 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
         return view
     }
 
+    private func makeSwitchRow(label: UILabel, control: UISwitch) -> UIStackView {
+        label.isAccessibilityElement = false
+        control.setContentCompressionResistancePriority(.required, for: .horizontal)
+        let row = UIStackView(arrangedSubviews: [label, control])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = 12
+        return row
+    }
+
     private func makeSwitchTitle(_ text: String) -> UILabel {
         let view = UILabel()
         view.numberOfLines = 0
         view.textColor = PTOrdinaryPageTheme.primaryText
-        view.font = .systemFont(ofSize: 15)
+        view.font = .preferredFont(forTextStyle: .subheadline)
+        view.adjustsFontForContentSizeCategory = true
         view.text = text
         return view
     }
@@ -413,17 +437,20 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
 
     private func presentScreenshotPicker() {
         guard !isSubmitting, !didSubmit, !isLoadingAttachments, acceptsAttachmentResults,
-              presentedViewController == nil else { return }
+              canPresentResult, activeScreenshotPicker == nil else { return }
         var configuration = PHPickerConfiguration(photoLibrary: .shared())
         configuration.filter = .images
         configuration.selectionLimit = 3
         let picker = PHPickerViewController(configuration: configuration)
         picker.delegate = self
+        activeScreenshotPicker = picker
         present(picker, animated: true)
     }
 
     private func submit() {
-        guard didResolveInitialDraft, !isSubmitting, !didSubmit, !isLoadingAttachments else { return }
+        guard didResolveInitialDraft, !isSubmitting, !didSubmit, !isLoadingAttachments,
+              activeScreenshotPicker == nil, canPresentResult else { return }
+        pendingFailureMessage = nil
         // Direct routes and already-open compose pages also respect the
         // persisted purge gate, before building diagnostics or telemetry links.
         if PTLocalAppFlags.feedbackPendingPurge.isEnabled() {
@@ -463,9 +490,8 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
                 isSubmitting = false
                 refreshAttachmentUI()
                 submitButton.setTitle(PTFeedbackPresentation.text("feedback_submit", fallback: "提交反馈"), for: .normal)
-                showResult(title: PTFeedbackPresentation.text("feedback_submit_failed", fallback: "提交失败"),
-                           message: PTFeedbackPresentation.text("feedback_compose_stale_owner", fallback: "另一反馈页面已接管草稿，请返回后重新打开反馈页面。"),
-                           popAfterDismiss: false)
+                pendingFailureMessage = PTFeedbackPresentation.text("feedback_compose_stale_owner", fallback: "另一反馈页面已接管草稿，请返回后重新打开反馈页面。")
+                showPendingResultIfPossible()
                 return
             }
             let telemetryLink: PTFeedbackTelemetryLinkSnapshot?
@@ -509,15 +535,13 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
                         fallback: "反馈已安全保存在本地队列，网络或 iCloud 恢复后会重试。"
                     )
 
+                pendingFailureMessage = nil
                 pendingSuccessMessage = message
-                showPendingSuccessIfPossible()
+                showPendingResultIfPossible()
             } catch {
                 await PTFeedbackDraftStore.shared.finishSubmission(owner: draftOwnerID, succeeded: false)
-                showResult(
-                    title: PTFeedbackPresentation.text("feedback_submit_failed", fallback: "提交失败"),
-                    message: error.localizedDescription,
-                    popAfterDismiss: false
-                )
+                pendingFailureMessage = error.localizedDescription
+                showPendingResultIfPossible()
             }
 
             isSubmitting = false
@@ -539,17 +563,26 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
     @objc private func sceneDidActivate(_ notification: Notification) {
         guard let scene = notification.object as? UIScene,
               viewIfLoaded?.window?.windowScene === scene else { return }
-        showPendingSuccessIfPossible()
+        showPendingResultIfPossible()
     }
 
-    private func showPendingSuccessIfPossible() {
-        guard canPresentResult, let message = pendingSuccessMessage else { return }
-        pendingSuccessMessage = nil
-        showResult(
-            title: PTFeedbackPresentation.text("feedback_submit_success", fallback: "已收到"),
-            message: message,
-            popAfterDismiss: true
-        )
+    private func showPendingResultIfPossible() {
+        guard canPresentResult else { return }
+        if let message = pendingSuccessMessage {
+            pendingSuccessMessage = nil
+            showResult(
+                title: PTFeedbackPresentation.text("feedback_submit_success", fallback: "已收到"),
+                message: message,
+                popAfterDismiss: true
+            )
+        } else if let message = pendingFailureMessage {
+            pendingFailureMessage = nil
+            showResult(
+                title: PTFeedbackPresentation.text("feedback_submit_failed", fallback: "提交失败"),
+                message: message,
+                popAfterDismiss: false
+            )
+        }
     }
 
     private func showResult(title: String, message: String, popAfterDismiss: Bool) {
@@ -573,8 +606,10 @@ extension PTFeedbackComposeViewController: PHPickerViewControllerDelegate {
         didFinishPicking results: [PHPickerResult]
     ) {
         Task { @MainActor [weak self] in
+            guard let self, self.activeScreenshotPicker === picker else { return }
+            self.activeScreenshotPicker = nil
             picker.dismiss(animated: true)
-            guard let self, self.acceptsAttachmentResults, !self.isSubmitting, !self.didSubmit,
+            guard self.acceptsAttachmentResults, !self.isSubmitting, !self.didSubmit,
                   !results.isEmpty else { return }
             self.attachmentTask?.cancel()
             self.attachmentGeneration &+= 1
