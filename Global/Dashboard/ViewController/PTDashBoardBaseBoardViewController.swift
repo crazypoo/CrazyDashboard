@@ -116,7 +116,16 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
         }
     }
 
+    private var canPresentLyricsUI: Bool {
+        guard let scene = viewIfLoaded?.window?.windowScene,
+              scene.activationState == .foregroundActive,
+              presentedViewController == nil,
+              !isBeingDismissed, !isMovingFromParent else { return false }
+        return navigationController == nil || navigationController?.topViewController === self
+    }
+
     private func requestOnlineLyricsConsent() {
+        guard canPresentLyricsUI else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "lyrics_online_title"),
             message: PTDashboardConfig.languageFunc(text: "lyrics_online_consent"),
@@ -139,6 +148,7 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
     }
 
     private func presentLyricsIfAllowed() {
+        guard canPresentLyricsUI else { return }
         guard let snapshot = dashBoard.musicNowPlaying.currentTrackSnapshot else {
             presentLyricsMessage(key: "lyrics_no_match")
             return
@@ -180,6 +190,7 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
     }
 
     private func presentLyricsMessage(key: String) {
+        guard canPresentLyricsUI else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "lyrics_title"),
             message: PTDashboardConfig.languageFunc(text: key),
@@ -221,9 +232,13 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
             owner.updateWeatherOverlayLayout(in: windowScene)
         }
         
-        view.addSubviews([dashBoard])
-        dashBoard.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
+        // Orientation callbacks can repeat for the same view. Install its
+        // root constraints once; only the orientation-specific children reflow.
+        if dashBoard.superview !== view {
+            view.addSubviews([dashBoard])
+            dashBoard.snp.makeConstraints { make in
+                make.edges.equalToSuperview()
+            }
         }
         PTGCDManager.shared.delayOnMain(time: 0.35) {
             self.updateMapModeForCarPlayConnection(isActive: PTCarPlayManager.isCarPlayActive)
@@ -231,7 +246,7 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
         switch orientationMask {
         case .landscapeRight:
             dashBoard.speedometer.snp.remakeConstraints { make in
-                make.left.equalToSuperview().inset(CGFloat.statusBarHeight())
+                make.left.equalTo(self.view.safeAreaLayoutGuide.snp.left)
                 make.top.equalTo(self.dashBoard.mapView.snp.top).offset(44)
                 make.bottom.equalTo(self.dashBoard.mapView.snp.bottom).offset(-64)
                 make.width.equalTo(self.dashBoard.speedometer.snp.height)
