@@ -29,6 +29,8 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
     private var currentEventIndex: Int?
     private let eventPageSize = 100
     private var displayedEventCount = 0
+    private var eventPageTask: Task<Void, Never>?
+    private var eventPageID: UUID?
     private var routeOverlay: MAPolyline?
     private var ghostRouteOverlay: MAPolyline?
     private var eventAnnotations: [MAPointAnnotation] = []
@@ -99,6 +101,13 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         else { player?.pause() }
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if let row = eventsTableView.indexPathsForVisibleRows?.map(\.row).max() {
+            scheduleEventPage(near: row)
+        }
+    }
+
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         player?.pause()
@@ -106,10 +115,16 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         loadGeneration &+= 1
         loadTask?.cancel()
         loadTask = nil
+        eventPageTask?.cancel()
+        eventPageTask = nil
+        eventPageID = nil
         activityIndicator.stopAnimating()
     }
 
-    deinit { loadTask?.cancel() }
+    deinit {
+        loadTask?.cancel()
+        eventPageTask?.cancel()
+    }
 
     private func configureLabels() {
         summaryLabel.textColor = .lightGray
@@ -744,17 +759,34 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
 
     func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell,
                    forRowAt indexPath: IndexPath) {
-        guard pageVisible, tableView === eventsTableView,
-              let session, displayedEventCount < session.events.count,
-              indexPath.row >= displayedEventCount - 10 else { return }
+        guard tableView === eventsTableView else { return }
+        scheduleEventPage(near: indexPath.row)
+    }
+
+    private func scheduleEventPage(near row: Int) {
+        guard pageVisible, eventPageTask == nil,
+              let count = session?.events.count, displayedEventCount < count,
+              row >= displayedEventCount - 10 else { return }
         let generation = loadGeneration
-        // Defer table mutation out of the current layout callback.
-        Task { @MainActor [weak self] in
-            guard let self, self.pageVisible, self.loadGeneration == generation,
-                  indexPath.row >= self.displayedEventCount - 10,
-                  self.displayedEventCount < session.events.count else { return }
+        let id = UUID()
+        eventPageID = id
+        // One pending mutation per page. Do not capture the full replay
+        // session once for every visible cell during layout.
+        eventPageTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.eventPageID == id {
+                    self?.eventPageID = nil
+                    self?.eventPageTask = nil
+                }
+            }
+            guard !Task.isCancelled, let self, self.pageVisible,
+                  self.loadGeneration == generation,
+                  self.eventPageID == id,
+                  let count = self.session?.events.count,
+                  row >= self.displayedEventCount - 10,
+                  self.displayedEventCount < count else { return }
             let old = self.displayedEventCount
-            let next = min(old + self.eventPageSize, session.events.count)
+            let next = min(old + self.eventPageSize, count)
             self.displayedEventCount = next
             UIView.performWithoutAnimation {
                 self.eventsTableView.insertRows(at: (old..<next).map { IndexPath(row: $0, section: 0) }, with: .none)
