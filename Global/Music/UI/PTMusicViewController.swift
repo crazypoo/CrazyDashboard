@@ -333,8 +333,9 @@ class PTMusicViewController: PTMotoBaseViewController {
         // Once issued, playback is owned by the shared player, not this page.
         // Only stale UI completion is suppressed when the page disappears.
         Task { @MainActor [weak self] in
-            guard self?.ownerGeneration == owner, self?.ownsPresentation == true,
-                  self?.actionGeneration == action else { return }
+            // Admission was checked synchronously at the explicit tap.
+            // Do not discard an issued playback command merely because
+            // another tap or a navigation transition followed it.
             do {
                 try await operation()
             } catch is CancellationError {

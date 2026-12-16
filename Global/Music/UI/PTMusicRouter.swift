@@ -68,6 +68,11 @@ public enum PTMusicRouter {
     }
 
     private static func visibleHost(from controller: UIViewController) -> UIViewController? {
+        // An alert or unrelated modal is not a music navigation host.
+        guard !(controller is UIAlertController),
+              !controller.isBeingDismissed, !controller.isMovingFromParent else { return nil }
+        if let navigation = controller.navigationController,
+           navigation.topViewController !== controller { return nil }
         // A stale leaf may not redirect into a different page's navigation stack.
         if let presented = controller.presentedViewController {
             guard !presented.isBeingDismissed, !presented.isBeingPresented else { return nil }

@@ -4,6 +4,7 @@
 //
 
 import UIKit
+import MusicKit
 
 @MainActor
 public final class PTMusicMiniPlayerView: UIView {
@@ -54,6 +55,7 @@ public final class PTMusicMiniPlayerView: UIView {
     }
 
     private func updateArtwork(_ track: PTMusicTrack?) {
+        guard window != nil else { return }
         let url = track?.artwork?.url(width: 64, height: 64)
         guard representedTrackID != track?.id || representedArtworkURL != url else { return }
         representedTrackID = track?.id
@@ -72,6 +74,7 @@ public final class PTMusicMiniPlayerView: UIView {
                 targetSize: CGSize(width: 64, height: 64)
             )
             guard !Task.isCancelled, let self,
+                  self.window != nil,
                   self.artworkRequestID == requestID,
                   self.representedTrackID == track.id,
                   self.representedArtworkURL == url else { return }

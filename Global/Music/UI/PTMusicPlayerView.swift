@@ -4,6 +4,7 @@
 //
 
 import UIKit
+import MusicKit
 
 @MainActor
 public final class PTMusicPlayerView: UIView {
@@ -41,6 +42,7 @@ public final class PTMusicPlayerView: UIView {
     private var renderedRepeatSymbol: String?
     private var currentDuration: TimeInterval = 0
     private var isUserSeeking = false
+    private var suppressSeekUntilTouchEnds = false
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -60,11 +62,17 @@ public final class PTMusicPlayerView: UIView {
         if artistLabel.text != track?.artist { artistLabel.text = track?.artist }
         if albumLabel.text != track?.albumTitle { albumLabel.text = track?.albumTitle }
 
-        if isUserSeeking, seekTrackID != track?.id { isUserSeeking = false; seekTrackID = nil }
+        if isUserSeeking, seekTrackID != track?.id || !snapshot.duration.isFinite || snapshot.duration <= 0 {
+            // The original finger gesture belongs to the old track. Its
+            // remaining valueChanged events are not accessibility actions.
+            suppressSeekUntilTouchEnds = true
+            isUserSeeking = false
+            seekTrackID = nil
+        }
         latestTrack = track
-        currentDuration = snapshot.duration
-        latestPlaybackTime = snapshot.currentTime
-        latestProgress = Float(snapshot.progress)
+        currentDuration = snapshot.duration.isFinite ? max(0, snapshot.duration) : 0
+        latestPlaybackTime = snapshot.currentTime.isFinite ? max(0, snapshot.currentTime) : 0
+        latestProgress = snapshot.progress.isFinite ? Float(min(1, max(0, snapshot.progress))) : 0
         progressSlider.isEnabled = track != nil && currentDuration > 0
 
         if !isUserSeeking {
@@ -116,6 +124,7 @@ public final class PTMusicPlayerView: UIView {
     }
 
     private func updateArtwork(_ track: PTMusicTrack?) {
+        guard window != nil else { return }
         let url = track?.artwork?.url(width: 600, height: 600)
         guard representedTrackID != track?.id || representedArtworkURL != url else { return }
 
@@ -135,6 +144,7 @@ public final class PTMusicPlayerView: UIView {
                 targetSize: CGSize(width: 600, height: 600)
             )
             guard !Task.isCancelled, let self,
+                  self.window != nil,
                   self.artworkRequestID == requestID,
                   self.representedTrackID == track.id,
                   self.representedArtworkURL == url else { return }
@@ -151,6 +161,7 @@ public final class PTMusicPlayerView: UIView {
             artworkRequestID = nil
             representedTrackID = nil
             representedArtworkURL = nil
+            if isUserSeeking || progressSlider.isTracking { suppressSeekUntilTouchEnds = true }
             isUserSeeking = false
             seekTrackID = nil
         } else {
@@ -328,13 +339,15 @@ public final class PTMusicPlayerView: UIView {
     }
 
     @objc private func sliderTouchDown() {
-        guard progressSlider.isEnabled else { return }
+        guard progressSlider.isEnabled, latestTrack != nil else { return }
+        suppressSeekUntilTouchEnds = false
         isUserSeeking = true
         seekTrackID = latestTrack?.id
     }
 
     @objc private func sliderChanged() {
-        guard progressSlider.isEnabled else { return }
+        guard window != nil, progressSlider.isEnabled, !suppressSeekUntilTouchEnds else { return }
+        if progressSlider.isTracking && !isUserSeeking { return }
         let proposedTime = TimeInterval(progressSlider.value) * currentDuration
         guard proposedTime.isFinite else { return }
         currentTimeLabel.text = Self.timeString(proposedTime)
@@ -344,7 +357,8 @@ public final class PTMusicPlayerView: UIView {
     }
 
     @objc private func sliderTouchEnded() {
-        guard isUserSeeking, seekTrackID == latestTrack?.id else {
+        guard window != nil, progressSlider.isEnabled, !suppressSeekUntilTouchEnds,
+              isUserSeeking, seekTrackID == latestTrack?.id else {
             sliderTouchCancelled()
             return
         }
@@ -355,6 +369,7 @@ public final class PTMusicPlayerView: UIView {
     }
 
     @objc private func sliderTouchCancelled() {
+        suppressSeekUntilTouchEnds = false
         isUserSeeking = false
         seekTrackID = nil
         progressSlider.value = latestProgress
@@ -367,6 +382,6 @@ public final class PTMusicPlayerView: UIView {
         let minutes = total / 60
         let remainder = total % 60
 
-        return String(format: "%d:%02d", minutes, remainder)
+        return "\(minutes):\(String(format: "%02d", remainder))"
     }
 }
