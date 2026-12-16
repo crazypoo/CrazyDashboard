@@ -573,8 +573,10 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
                 if let sourceFileName = roadbook.sourceFileName {
                     fileName = sourceFileName
                 } else {
-                    fileName = try await PTGPXRecorder.shared.exportRoadbookAsync(from: roadbook)
-                        ?? "Roadbook.gpx"
+                    guard let exported = try await PTGPXRecorder.shared.exportRoadbookAsync(from: roadbook) else {
+                        throw PTRoadbookError.emptyRoute
+                    }
+                    fileName = exported
                 }
                 try Task.checkCancellation()
                 let fileURL = try await PTDataPersistenceActor.shared.ensureLocalFileURL(fileName: fileName)
