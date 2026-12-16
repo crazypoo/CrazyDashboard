@@ -472,6 +472,12 @@
 		CD9100000000000000000015 /* PToolsConstraintLayout in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000014 /* PToolsConstraintLayout */; };
 		CD9100000000000000000017 /* PToolsContentState in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000016 /* PToolsContentState */; };
 		CD9100000000000000000019 /* PToolsObservabilityCore in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000018 /* PToolsObservabilityCore */; };
+		CD9100000000000000000031 /* ptools in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000030 /* ptools */; };
+		CD9100000000000000000033 /* PToolsLogging in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000032 /* PToolsLogging */; };
+		CD9100000000000000000035 /* PToolsStorageCore in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000034 /* PToolsStorageCore */; };
+		CD9100000000000000000037 /* PToolsRouteCore in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000036 /* PToolsRouteCore */; };
+		CD9100000000000000000039 /* PToolsNotifications in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000038 /* PToolsNotifications */; };
+		CD9100000000000000000041 /* PToolsConnectivity in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000040 /* PToolsConnectivity */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1072,6 +1078,12 @@
 				5A200D40EF300920887AD052 /* Pods_PTSpeed.framework in Frameworks */,
 				55E61692301B45B50075F883 /* QWeatherSDK in Frameworks */,
 				CD9000000000000000000003 /* CrazyDashboardPToolsCompatibility in Frameworks */,
+				CD9100000000000000000031 /* ptools in Frameworks */,
+				CD9100000000000000000033 /* PToolsLogging in Frameworks */,
+				CD9100000000000000000035 /* PToolsStorageCore in Frameworks */,
+				CD9100000000000000000037 /* PToolsRouteCore in Frameworks */,
+				CD9100000000000000000039 /* PToolsNotifications in Frameworks */,
+				CD9100000000000000000041 /* PToolsConnectivity in Frameworks */,
 				CD9100000000000000000011 /* PToolsTheme in Frameworks */,
 				CD9100000000000000000013 /* PToolsConfiguration in Frameworks */,
 				CD9100000000000000000015 /* PToolsConstraintLayout in Frameworks */,
@@ -2359,6 +2371,12 @@
 			packageProductDependencies = (
 				55E61691301B45B50075F883 /* QWeatherSDK */,
 				CD9000000000000000000002 /* CrazyDashboardPToolsCompatibility */,
+				CD9100000000000000000030 /* ptools */,
+				CD9100000000000000000032 /* PToolsLogging */,
+				CD9100000000000000000034 /* PToolsStorageCore */,
+				CD9100000000000000000036 /* PToolsRouteCore */,
+				CD9100000000000000000038 /* PToolsNotifications */,
+				CD9100000000000000000040 /* PToolsConnectivity */,
 				CD9100000000000000000010 /* PToolsTheme */,
 				CD9100000000000000000012 /* PToolsConfiguration */,
 				CD9100000000000000000014 /* PToolsConstraintLayout */,
@@ -3785,6 +3803,36 @@
 			isa = XCSwiftPackageProductDependency;
 			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
 			productName = PToolsObservabilityCore;
+		};
+		CD9100000000000000000030 /* ptools */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
+			productName = ptools;
+		};
+		CD9100000000000000000032 /* PToolsLogging */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
+			productName = PToolsLogging;
+		};
+		CD9100000000000000000034 /* PToolsStorageCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
+			productName = PToolsStorageCore;
+		};
+		CD9100000000000000000036 /* PToolsRouteCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
+			productName = PToolsRouteCore;
+		};
+		CD9100000000000000000038 /* PToolsNotifications */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
+			productName = PToolsNotifications;
+		};
+		CD9100000000000000000040 /* PToolsConnectivity */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
+			productName = PToolsConnectivity;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
