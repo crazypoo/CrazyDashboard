@@ -37,7 +37,9 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     private var shareID: UUID?
     private var loadTask: Task<Void, Never>?
     private var weatherTask: Task<Void, Never>?
+    private var weatherID: UUID?
     private var lookAroundRequest: MKLookAroundSceneRequest?
+    private var lookAroundID: UUID?
     private var navigationTop: Constraint?
     private var lastNavigationInset: CGFloat?
     private var libraryLoadID: UUID?
@@ -144,6 +146,15 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
         shareID = nil
         shareTask?.cancel()
         shareTask = nil
+        if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true ||
+            (navigationController != nil && navigationController?.topViewController !== self) {
+            weatherID = nil
+            weatherTask?.cancel()
+            weatherTask = nil
+            lookAroundID = nil
+            lookAroundRequest?.cancel()
+            lookAroundRequest = nil
+        }
         listView.endRefresh()
     }
 
@@ -465,6 +476,8 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     // 中文：每次只请求一个全景场景，取消或完成后立即释放请求。
     private func requestLookAround(at coordinate: CLLocationCoordinate2D) {
         lookAroundRequest?.cancel()
+        let id = UUID()
+        lookAroundID = id
         let request = MKLookAroundSceneRequest(coordinate: coordinate)
         lookAroundRequest = request
 
@@ -477,16 +490,25 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
             title: PTDashboardConfig.languageFunc(text: "button_cancel"),
             style: .cancel
         ) { [weak self] _ in
-            self?.lookAroundRequest?.cancel()
-            self?.lookAroundRequest = nil
+            guard let self, self.lookAroundID == id else { return }
+            self.lookAroundID = nil
+            self.lookAroundRequest?.cancel()
+            self.lookAroundRequest = nil
         })
         present(loadingAlert, animated: true)
 
         request.getSceneWithCompletionHandler { [weak self, weak loadingAlert] scene, _ in
             Task { @MainActor [weak self] in
-                guard let self, self.lookAroundRequest === request else { return }
+                guard let self, self.lookAroundID == id, self.lookAroundRequest === request else { return }
                 self.lookAroundRequest = nil
-                loadingAlert?.dismiss(animated: true) {
+                guard let loadingAlert, self.presentedViewController === loadingAlert else {
+                    self.lookAroundID = nil
+                    return
+                }
+                loadingAlert.dismiss(animated: true) { [weak self] in
+                    guard let self, self.lookAroundID == id else { return }
+                    self.lookAroundID = nil
+                    guard self.canPresentLibraryResult else { return }
                     guard let scene else {
                         self.showLookAroundUnavailable()
                         return
@@ -579,6 +601,8 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     // 中文：天气分析支持取消，离开 Roadbook 页面后不会继续占用请求。
     private func showWeatherRisk(for roadbook: PTRoadbook) {
         weatherTask?.cancel()
+        let id = UUID()
+        weatherID = id
 
         let loadingAlert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "route_weather_risk"),
@@ -588,23 +612,39 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
         loadingAlert.addAction(UIAlertAction(
             title: PTDashboardConfig.languageFunc(text: "button_cancel"),
             style: .cancel
-        ) { [weak self, weak loadingAlert] _ in
-            self?.weatherTask?.cancel()
-            loadingAlert?.dismiss(animated: true)
+        ) { [weak self] _ in
+            guard let self, self.weatherID == id else { return }
+            self.weatherID = nil
+            self.weatherTask?.cancel()
+            self.weatherTask = nil
         })
         present(loadingAlert, animated: true)
 
         weatherTask = Task { @MainActor [weak self, weak loadingAlert] in
-            guard let self else { return }
             do {
                 let report = try await PTRouteWeatherRiskService.shared.analyzeRiding(roadbook: roadbook)
-                guard !Task.isCancelled else { return }
-                loadingAlert?.dismiss(animated: true) {
+                guard !Task.isCancelled, let self, self.weatherID == id else { return }
+                self.weatherTask = nil
+                guard let loadingAlert, self.presentedViewController === loadingAlert else {
+                    self.weatherID = nil
+                    return
+                }
+                loadingAlert.dismiss(animated: true) { [weak self] in
+                    guard let self, self.weatherID == id else { return }
+                    self.weatherID = nil
+                    guard self.canPresentLibraryResult else { return }
                     self.showRidingRiskReport(report)
                 }
             } catch {
-                guard !Task.isCancelled else { return }
-                loadingAlert?.dismiss(animated: true) {
+                guard !Task.isCancelled, let self, self.weatherID == id else { return }
+                self.weatherTask = nil
+                guard let loadingAlert, self.presentedViewController === loadingAlert else {
+                    self.weatherID = nil
+                    return
+                }
+                loadingAlert.dismiss(animated: true) { [weak self] in
+                    guard let self, self.weatherID == id else { return }
+                    self.weatherID = nil
                     self.showError(error)
                 }
             }
