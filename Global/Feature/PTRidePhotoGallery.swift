@@ -516,6 +516,8 @@ nonisolated enum PTOrdinaryAttachmentIOError: LocalizedError, Sendable {
 actor PTOrdinaryAttachmentIO {
     static let shared = PTOrdinaryAttachmentIO()
     static let reports = PTOrdinaryAttachmentIO()
+    // Decorative palette work never queues behind durable report exports.
+    static let decoration = PTOrdinaryAttachmentIO()
 
     private struct Job: Sendable {
         let id: UUID
@@ -1171,13 +1173,12 @@ private extension PTRidePhotoGalleryViewController {
                 else { finish(.failure(PTRidePhotoError.emptyFile)) }
             }
         }
-        let worker = Task.detached(priority: .utility) {
+        let normalized = try await PTOrdinaryAttachmentIO.shared.perform {
             try Task.checkCancellation()
             return try PTRidePhotoCodec.normalizedJPEG(data: data)
         }
-        return try await withTaskCancellationHandler {
-            try await worker.value
-        } onCancel: { worker.cancel() }
+        try Task.checkCancellation()
+        return normalized
     }
 
     static func byteText(_ value: Int) -> String {
