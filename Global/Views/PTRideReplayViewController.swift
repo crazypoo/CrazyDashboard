@@ -528,27 +528,31 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
                         elapsed: TimeInterval,
                         progress: Float,
                         isPlaying: Bool) {
-        progressSlider.setValue(progress, animated: false)
-        playButton.setTitle(isPlaying ? "❚❚" : "▶︎", for: .normal)
-        stateLabel.text = isPlaying
-            ? PTDashboardConfig.languageFunc(text: "ride_replay_playing")
-            : PTDashboardConfig.languageFunc(text: "ride_replay_paused")
-        timeLabel.text = "\(formatDuration(elapsed)) / \(formatDuration(session?.duration ?? 0))"
+        if progressSlider.value != progress { progressSlider.setValue(progress, animated: false) }
+        let playTitle = isPlaying ? "❚❚" : "▶︎"
+        if playButton.title(for: .normal) != playTitle { playButton.setTitle(playTitle, for: .normal) }
+        let playbackState = PTDashboardConfig.languageFunc(text: isPlaying ? "ride_replay_playing" : "ride_replay_paused")
+        setText(playbackState, on: stateLabel)
+        if playButton.accessibilityValue != playbackState { playButton.accessibilityValue = playbackState }
+        setText("\(formatDuration(elapsed)) / \(formatDuration(session?.duration ?? 0))", on: timeLabel)
 
         guard let sample else {
-            speedValueLabel.text = "-"
-            rpmValueLabel.text = "-"
-            leanValueLabel.text = "-"
-            gValueLabel.text = "-"
+            for label in [speedValueLabel, rpmValueLabel, leanValueLabel, gValueLabel] {
+                setText("-", on: label)
+            }
             return
         }
 
         let unit = PTDashboardConfig.shared.appShowUniLabel
-        speedValueLabel.text = "\(PTDashboardConfig.shared.appShowMileageValueString(sample.speedKmh)) \(unit)/h"
-        rpmValueLabel.text = "\(sample.rpm)"
-        leanValueLabel.text = String(format: "%.1f°", sample.leanAngle)
-        gValueLabel.text = String(format: "X %.2f · Y %.2f · Z %.2f", sample.gForceX, sample.gForceY, sample.gForceZ)
-        replayAnnotation.coordinate = sample.coordinate
+        setText("\(PTDashboardConfig.shared.appShowMileageValueString(sample.speedKmh)) \(unit)/h", on: speedValueLabel)
+        setText("\(sample.rpm)", on: rpmValueLabel)
+        setText(String(format: "%.1f°", sample.leanAngle), on: leanValueLabel)
+        setText(String(format: "X %.2f · Y %.2f · Z %.2f", sample.gForceX, sample.gForceY, sample.gForceZ), on: gValueLabel)
+        let coordinate = sample.coordinate
+        if replayAnnotation.coordinate.latitude != coordinate.latitude ||
+            replayAnnotation.coordinate.longitude != coordinate.longitude {
+            replayAnnotation.coordinate = coordinate
+        }
 
         renderGhost(at: elapsed)
 
@@ -577,6 +581,10 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         if hasConfiguredMap, !MAMapRectContainsPoint(mapView.visibleMapRect, samplePoint) {
             mapView.setCenter(sample.coordinate, animated: true)
         }
+    }
+
+    private func setText(_ text: String, on label: UILabel) {
+        if label.text != text { label.text = text }
     }
 
     private func summary(for session: PTRideReplaySession) -> String {
@@ -611,21 +619,27 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
 
     private func renderGhost(at elapsed: TimeInterval) {
         guard let ghostSession, comparisonReport != nil else {
-            ghostStatusLabel.text = ""
+            setText("", on: ghostStatusLabel)
             return
         }
         let comparison = ghostSession.comparison(at: elapsed)
         let status = ghostStatusText(for: comparison.availability)
         guard isGhostVisible, comparison.availability == .ready,
               let historicalSample = comparison.historicalSample else {
-            ghostStatusLabel.text = status
-            ghostStatusLabel.textColor = .systemOrange
-            mapView.removeAnnotation(ghostAnnotation)
-            twinCompareStack.isHidden = true
+            setText(status, on: ghostStatusLabel)
+            if ghostStatusLabel.textColor != .systemOrange { ghostStatusLabel.textColor = .systemOrange }
+            if mapView.annotations.contains(where: { ($0 as AnyObject) === ghostAnnotation }) {
+                mapView.removeAnnotation(ghostAnnotation)
+            }
+            if !twinCompareStack.isHidden { twinCompareStack.isHidden = true }
             return
         }
 
-        ghostAnnotation.coordinate = historicalSample.coordinate
+        let coordinate = historicalSample.coordinate
+        if ghostAnnotation.coordinate.latitude != coordinate.latitude ||
+            ghostAnnotation.coordinate.longitude != coordinate.longitude {
+            ghostAnnotation.coordinate = coordinate
+        }
         if !mapView.annotations.contains(where: { ($0 as AnyObject) === ghostAnnotation }) {
             mapView.addAnnotation(ghostAnnotation)
         }
@@ -648,8 +662,8 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
            roadQuality != .unknown {
             statusParts.append(PTRideGhostCopy.roadSurfaceText(roadQuality))
         }
-        ghostStatusLabel.text = statusParts.joined(separator: " · ")
-        ghostStatusLabel.textColor = .systemGreen
+        setText(statusParts.joined(separator: " · "), on: ghostStatusLabel)
+        if ghostStatusLabel.textColor != .systemGreen { ghostStatusLabel.textColor = .systemGreen }
     }
 
     private func sampleForTwin(at elapsed: TimeInterval) -> PTRideReplaySample {
@@ -687,13 +701,15 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
     }
 
     private func formatDuration(_ duration: TimeInterval) -> String {
-        let totalSeconds = max(Int(duration.rounded()), 0)
+        let rounded = duration.rounded()
+        guard rounded.isFinite, rounded < Double(Int64.max) else { return "--:--" }
+        let totalSeconds = Int64(max(rounded, 0))
         let hours = totalSeconds / 3_600
         let minutes = (totalSeconds % 3_600) / 60
         let seconds = totalSeconds % 60
         return hours > 0
-            ? String(format: "%02d:%02d:%02d", hours, minutes, seconds)
-            : String(format: "%02d:%02d", minutes, seconds)
+            ? String(format: "%02lld:%02lld:%02lld", hours, minutes, seconds)
+            : String(format: "%02lld:%02lld", minutes, seconds)
     }
 
     @objc private func sliderChanged() {
