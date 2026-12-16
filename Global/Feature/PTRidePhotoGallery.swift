@@ -184,19 +184,15 @@ public final class PTRidePhotoAttachmentStore {
         let staging = PTLocalAttachmentStaging.url(in: directory, id: id, kind: .ridePhoto)
         let attachment = PTRidePhotoAttachment(id: id, tripID: tripID, fileName: cleanedName,
                                                localFileName: localFileName, byteCount: data.count)
-        let worker = Task.detached(priority: .utility) {
-            try Task.checkCancellation()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: staging, options: .withoutOverwriting)
-        }
         var ownsStaging = false
         var ownsJournal = false
         var ownsFinal = false
         defer { if ownsStaging { try? fileManager.removeItem(at: staging) } }
         do {
-            try await withTaskCancellationHandler {
-                try await worker.value
-            } onCancel: { worker.cancel() }
+            try await PTOrdinaryAttachmentIO.shared.perform {
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try data.write(to: staging, options: .withoutOverwriting)
+            }
             ownsStaging = true
             try Task.checkCancellation()
             guard try !PTLocalAttachmentStaging.regularFileExists(at: url, manager: fileManager) else {
@@ -500,6 +496,20 @@ nonisolated enum PTLocalAttachmentStaging {
                   let modified = values.contentModificationDate, modified < cutoff else { continue }
             try? manager.removeItem(at: entry)
         }
+    }
+}
+
+// Serial physical IO for user-selected ordinary attachments. The work is
+// synchronous inside this independent actor, so it cannot release its slot
+// while the file operation is still running. Cancellation is checked before
+// admission; callers own cleanup once an exclusive staging write succeeds.
+// Never use this executor for vehicle recording or a provider-scoped URL.
+actor PTOrdinaryAttachmentIO {
+    static let shared = PTOrdinaryAttachmentIO()
+
+    func perform<Value: Sendable>(_ operation: @Sendable () throws -> Value) throws -> Value {
+        try Task.checkCancellation()
+        return try operation()
     }
 }
 
