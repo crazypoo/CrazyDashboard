@@ -49,6 +49,16 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
     private var navigationTopConstraint: Constraint?
     private var lastNavigationTopInset: CGFloat?
     private var focusPreferenceObserver: NSObjectProtocol?
+    private var introductionTask: Task<Void, Never>?
+    private var introductionID: UUID?
+    private var introductionStarted = false
+    private var introductionNewsPending = true
+
+    private var ownsIntroduction: Bool {
+        isViewVisible && navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil && !isMovingFromParent && !isBeingDismissed
+    }
     private var infoState = PTMotoInfoViewState()
     private let dashboardThemeEngine = PTDashboardThemeEngine.shared
 
@@ -496,6 +506,7 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        scheduleIntroductionIfNeeded()
         self.bleConnectStatusLabel.isSelected = PTDashboardConfig.shared.blueConnected
         if !vcDidLoad {
             speedometer.playStartupSweep(duration: 1.5)
@@ -507,6 +518,14 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isViewVisible = false
+        // Do not interrupt the library-owned tour after presentation; only
+        // cancel an unstarted delay. Its eventual result cannot present news
+        // from an offscreen owner.
+        if !introductionStarted {
+            introductionID = nil
+            introductionTask?.cancel()
+            introductionTask = nil
+        }
         lightControl.isActive = false
         PTMotoTelemetryManager.shared.removeDelegate(self)
         PTVehicleTelemetryConsumerHub.shared.unregister(self)
@@ -515,6 +534,8 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
     }
 
     @MainActor deinit {
+        introductionTask?.cancel()
+        NotificationCenter.default.removeObserver(self)
         if let focusPreferenceObserver { NotificationCenter.default.removeObserver(focusPreferenceObserver) }
         PTMotoTelemetryManager.shared.removeDelegate(self)
         PTVehicleTelemetryConsumerHub.shared.unregister(self)
@@ -541,20 +562,7 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
             }
         }
         
-        if PTMotoUserDefaultStruct.CoachFirst {
-            PTGCDManager.shared.delayOnMain(time: 0.5) { [weak self] in
-                guard let self else { return }
-                Task { @MainActor [weak self] in
-                    self?.presentFirstUseInstruction()
-                }
-            }
-        } else {
-            PTGCDManager.shared.delayOnMain(time: 0.5) { [weak self] in
-                self?.showWahtsnews()
-            }
-        }
-        
-        PTMotion.shared.addDelegate(self)
+         PTMotion.shared.addDelegate(self)
         NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(garageDidChange), name: PTMotorcycleGarageStore.didChangeNotification, object: nil)
         NotificationCenter.default.addObserver(
@@ -569,8 +577,34 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
     // EN: Keep the first-use hint on PTools' current async instruction surface.
     // ES: Mantiene la ayuda inicial en la API asíncrona actual de instrucciones de PTools.
     // 中文：首次使用提示统一迁移到 PTools 当前的异步引导 API。
+    private func scheduleIntroductionIfNeeded() {
+        guard introductionNewsPending, introductionTask == nil, ownsIntroduction else { return }
+        let id = UUID()
+        introductionID = id
+        introductionTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.introductionID == id {
+                    self?.introductionID = nil
+                    self?.introductionTask = nil
+                    self?.introductionStarted = false
+                }
+            }
+            do { try await Task.sleep(nanoseconds: 500_000_000) }
+            catch { return }
+            guard !Task.isCancelled, let self, self.introductionID == id,
+                  self.ownsIntroduction else { return }
+            self.introductionStarted = true
+            if PTMotoUserDefaultStruct.CoachFirst {
+                await self.presentFirstUseInstruction()
+            }
+            guard !Task.isCancelled, self.introductionID == id, self.ownsIntroduction else { return }
+            self.introductionNewsPending = false
+            self.showWahtsnews()
+        }
+    }
+
     @MainActor
-    private func presentFirstUseInstruction() {
+    private func presentFirstUseInstruction() async {
         let step = PTInstructionStep(
             id: "moto_info_first_use_connection",
             target: .view(bleConnectStatusLabel),
@@ -596,20 +630,23 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
             presentationPolicy: .always
         )
 
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            do {
-                _ = try await presentInstructions(tour)
-            } catch {
-                PTLogger.warning("onboarding.tour.failed", category: .general)
-            }
-            PTMotoUserDefaultStruct.CoachFirst = false
-            showWahtsnews()
+        do {
+            _ = try await presentInstructions(tour)
+        } catch {
+            PTLogger.warning("onboarding.tour.failed", category: .general)
         }
+        PTMotoUserDefaultStruct.CoachFirst = false
     }
 
     @objc private func dashboardThemeDidChange(_ notification: Notification) {
-        guard let tokens = notification.userInfo?["tokens"] as? PTDashboardThemeTokens else { return }
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.isViewVisible else { return }
+                self.vehicleTwinCard.applyDashboardTheme(self.dashboardThemeEngine.tokens)
+            }
+            return
+        }
+        guard isViewVisible, let tokens = notification.userInfo?["tokens"] as? PTDashboardThemeTokens else { return }
         vehicleTwinCard.applyDashboardTheme(tokens)
     }
 
@@ -664,6 +701,11 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
     }
 
     @objc private func garageDidChange() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.garageDidChange() }
+            return
+        }
+        guard isViewVisible else { return }
         updateVehicleSummary()
     }
 
