@@ -436,13 +436,24 @@ public class PTGPXRecorder: NSObject {
     public func exportRoadbookAsync(from roadbook: PTRoadbook,
                                     fileName: String? = nil) async throws -> String? {
         guard roadbook.waypoints.count >= 2 else { return nil }
-        let resolvedFileName = fileName ?? "Roadbook_\(makeGPXFileName().replacingOccurrences(of: "MotoRide_", with: ""))"
-        let xmlData = try await Task.detached(priority: .utility) {
+        try Task.checkCancellation()
+        let timestamp = makeGPXFileName().replacingOccurrences(of: "MotoRide_", with: "")
+        let suffix = UUID().uuidString.lowercased()
+        let resolvedFileName = fileName ?? "Roadbook_\(timestamp.dropLast(4))_\(suffix).gpx"
+        let worker = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
             guard let data = Self.generateRoadbookGPXString(from: roadbook).data(using: .utf8) else {
                 throw PTDataPersistenceError.localWriteFailed("Roadbook GPX 编码失败")
             }
+            try Task.checkCancellation()
             return data
-        }.value
+        }
+        let xmlData = try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+        try Task.checkCancellation()
 
         let result = try await PTDataPersistenceActor.shared.writeData(
             xmlData,
@@ -450,6 +461,9 @@ public class PTGPXRecorder: NSObject {
             revision: Int64(Date().timeIntervalSince1970 * 1_000),
             syncToICloud: true
         )
+        guard result.didWriteLocal, !result.didSkipStaleWrite else {
+            throw PTDataPersistenceError.localWriteFailed("Roadbook GPX revision rejected")
+        }
         if result.cloudErrorDescription != nil {
             PTLogger.warning("roadbook.export.cloud_sync_failed", category: .general)
         }
