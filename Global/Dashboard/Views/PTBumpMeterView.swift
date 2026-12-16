@@ -37,6 +37,10 @@ public class PTBumpMeterView: UIView {
         valueLabel.textColor = .white
         valueLabel.font = .appfont(size: 12,bold:true)
         valueLabel.textAlignment = .right
+        isAccessibilityElement = true
+        accessibilityTraits = .staticText
+        accessibilityLabel = titleLabel.text
+        accessibilityValue = valueLabel.text.map { $0 + " g" }
         
         progressBar.trackTintColor = UIColor.darkGray.withAlphaComponent(0.5)
         progressBar.progressTintColor = .systemGreen
@@ -70,7 +74,11 @@ public class PTBumpMeterView: UIView {
         guard zForce.isFinite else { return }
         let absForce = abs(zForce)
         let text = String(format: "%.2f", absForce)
-        if valueLabel.text != text { valueLabel.text = text }
+        if valueLabel.text != text {
+            valueLabel.text = text
+            accessibilityValue = text + " g"
+        }
+        if accessibilityLabel != titleLabel.text { accessibilityLabel = titleLabel.text }
         
         let progress = Float(min(absForce / maxBumpGForce, 1.0))
         if progressBar.progress != progress {
