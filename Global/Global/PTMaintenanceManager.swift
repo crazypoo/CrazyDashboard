@@ -10,6 +10,7 @@
 import Foundation
 import UserNotifications
 import PooTools
+import PToolsLogging
 
 private enum PTMaintenanceDashboardSample: Sendable {
     case maintenanceFlag(Int)
@@ -127,7 +128,7 @@ public final class PTMaintenanceManager: NSObject {
                 userInfo: ["pt_notification_kind": PTAppNotificationKind.maintenance.rawValue]
             )
         )
-        PTNSLogConsole("🚨 [保养管家] 触发 \(state.rawValue) 通知：\(title)")
+        PTLogger.debug("maintenance.notification.requested", category: .general)
     }
 
     /// EN: Clear stale values after the dashboard disconnects so an old reading cannot trigger a new reminder.

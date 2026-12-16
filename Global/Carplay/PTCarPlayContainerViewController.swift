@@ -7,6 +7,7 @@
 
 import UIKit
 import PooTools
+import PToolsLogging
 import SnapKit
 
 class PTCarPlayPassThroughView: UIView {
@@ -111,7 +112,7 @@ final class PTCarPlayContainerViewController: UIViewController {
                 oldVC.endAppearanceTransition()
             }
             currentChildVC = nil
-            PTNSLogConsole("🧹 [CarPlay] 底层容器已清空。")
+            PTLogger.debug("carplay.container.cleared", category: .ui)
         }
     }
 }

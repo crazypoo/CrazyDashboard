@@ -7,6 +7,7 @@
 
 import Foundation
 import PooTools
+import PToolsLogging
 
 /// 深度车辆健康与环境诊断矩阵
 @objcMembers
@@ -87,7 +88,7 @@ extension PTDiagnosticManager:PTBLEDashboardDelegate {
                         title: "⚠️" + PTDashboardConfig.languageFunc(text: "batt_warning_title"),
                         body: PTDashboardConfig.language(key: "batt_warning_msg", data2.batteryVolt)
                     )
-                    PTNSLogConsole("🔋 [健康诊断] 检测到真实的电瓶低电压: \(data2.batteryVolt)V")
+                    PTLogger.debug("diagnostics.low_voltage.detected", category: .general)
                 }
             }
             
@@ -108,7 +109,7 @@ extension PTDiagnosticManager:PTBLEDashboardDelegate {
                     title: "❄️" + PTDashboardConfig.languageFunc(text: "freeze_warning_title"),
                     body: PTDashboardConfig.language(key: "freeze_warning_msg", data2.outsideTempC)
                 )
-                PTNSLogConsole("🌡️ [环境诊断] 检测到真实的极寒天气: \(data2.outsideTempC)°C")
+                PTLogger.debug("diagnostics.cold_environment.detected", category: .general)
             }
         }
     }

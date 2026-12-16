@@ -9,6 +9,7 @@ import Foundation
 import CoreLocation
 import AMapSearchKit
 import PooTools
+import PToolsLogging
 
 // 🚨 新增：定义一个新的广播通知，专门用于唤起 UI 的手动确认
 public let MotorcycleStartRealNavigation = NSNotification.Name("MotorcycleStartRealNavigation")
@@ -56,7 +57,7 @@ public class PTFuelRoutingManager: NSObject, AMapSearchDelegate {
         
         if data1.fuelLevelPct <= lowFuelThreshold && !hasTriggeredLowFuel {
             hasTriggeredLowFuel = true
-            PTNSLogConsole("⚠️ [加油管家] 检测到低油量 (\(data1.fuelLevelPct)%)，启动后台搜寻...")
+            PTLogger.debug("fuel.search.low_fuel", category: .location)
             startSearchingNearbyGasStation()
         }
     }
@@ -103,10 +104,10 @@ public class PTFuelRoutingManager: NSObject, AMapSearchDelegate {
         
         let _ = "油量告急，点击导航至: \(stationName) (\(Int(distanceMeters))米)"
         
-        PTNSLogConsole("⛽️ [加油管家] 已找到加油站，正在等待骑手手动确认...")
+        PTLogger.debug("fuel.search.awaiting_confirmation", category: .location)
         if findFuelStationSelf {
             guard let coordinate = pendingGasStationCoordinate, let name = pendingGasStationName else {
-                PTNSLogConsole("⚠️ [加油管家] 没有缓存的救援坐标可发送")
+                PTLogger.warning("fuel.search.destination_unavailable", category: .location)
                 return
             }
             
@@ -124,12 +125,12 @@ public class PTFuelRoutingManager: NSObject, AMapSearchDelegate {
             pendingGasStationCoordinate = nil
             pendingGasStationName = nil
             findFuelStationSelf = false
-            PTNSLogConsole("🚀 [加油管家] 骑手已确认！已唤醒高德地图真实导航引擎！")
+            PTLogger.debug("fuel.navigation.confirmed", category: .location)
         }
     }
     
     public func aMapSearchRequest(_ request: Any!, didFailWithError error: Error!) {
-        PTNSLogConsole("❌ [加油管家] 搜索失败: \(error.localizedDescription)")
+        PTLogger.warning("fuel.search.failed", category: .location)
     }
     
     // MARK: - 🚨 暴露给 UI 调用的确认接口
@@ -152,7 +153,7 @@ extension PTFuelRoutingManager:PTBLEDashboardDelegate {
            data1.fuelLevelAvailability.isAvailable {
             if data1.fuelLevelPct <= lowFuelThreshold && !hasTriggeredLowFuel {
                 hasTriggeredLowFuel = true
-                PTNSLogConsole("⚠️ [加油管家] 检测到低油量 (\(data1.fuelLevelPct)%)，启动后台搜寻...")
+                PTLogger.debug("fuel.search.low_fuel", category: .location)
                 startSearchingNearbyGasStation()
             }
         }

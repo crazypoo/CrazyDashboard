@@ -8,6 +8,7 @@
 import Foundation
 import AMapLocationKit
 import PooTools
+import PToolsLogging
 import AMapSearchKit
 import AMapNaviKit
 
@@ -144,11 +145,11 @@ public class PTLocationEngine: NSObject, AMapLocationManagerDelegate { // 🌟 �
         case .riding:
             // 骑行时：允许系统在感知不到移动时自动挂起 GPS 硬件，保护手机电量
             locationManager.pausesLocationUpdatesAutomatically = true
-            PTNSLogConsole("📍 [全局定位引擎] 切换至【骑行模式】，已开启智能省电")
+            PTLogger.debug("location.mode.ride", category: .location)
         case .antiTheft:
             // 停车/防盗时：死死咬住后台，绝不允许系统挂起定位，确保防盗警报随时可查
             locationManager.pausesLocationUpdatesAutomatically = false
-            PTNSLogConsole("📍 [全局定位引擎] 切换至【防盗保活模式】，已禁止系统休眠")
+            PTLogger.debug("location.mode.anti_theft", category: .location)
         }
     }
 
@@ -187,7 +188,7 @@ public class PTLocationEngine: NSObject, AMapLocationManagerDelegate { // 🌟 �
         self.searchAPI?.delegate = self
         self.searchAPI?.aMapReGoecodeSearch(request)
         
-        PTNSLogConsole("🅿️ [停车打卡] 成功在后台/锁屏状态保存车辆位置: 纬度 \(lat), 经度 \(lon)")
+        PTLogger.debug("location.parking.saved", category: .location)
     }
     
     public func getLastParkedLocation() -> CLLocationCoordinate2D? {
@@ -202,25 +203,25 @@ public class PTLocationEngine: NSObject, AMapLocationManagerDelegate { // 🌟 �
     public func clearParkingSpot() {
         UserDefaults.standard.removeObject(forKey: parkingLatKey)
         UserDefaults.standard.removeObject(forKey: parkingLonKey)
-        PTNSLogConsole("♻️ [停车打卡] 已清除旧的停车记录")
+        PTLogger.debug("location.parking.cleared", category: .location)
     }
     
     /// 专供防盗系统使用的后台单次快速定位
     public func requestSingleLocationForAntiTheft(completion: @escaping (CLLocation?) -> Void) {
         // 高德单次定位 API
         if isTracking, let recentLocation = self.lastLocation {
-            PTNSLogConsole("⚡️ [单次定位] 当前正在连续定位，直接返回最新缓存位置")
+            PTLogger.debug("location.single.cached", category: .location)
             completion(recentLocation)
             return
         }
-        PTNSLogConsole("📡 [单次定位] 正在唤醒 GPS 硬件获取最新单次位置...")
+        PTLogger.debug("location.single.requested", category: .location)
         locationManager.requestLocation(withReGeocode: false, completionBlock: { (location, reGeocode, error) in
             if let error = error {
-                PTNSLogConsole("❌ [单次定位] 获取防盗位置失败: \(error.localizedDescription)")
+                PTLogger.warning("location.single.failed", category: .location)
                 completion(nil)
             } else {
                 if let validLocation = location {
-                    PTNSLogConsole("✅ [单次定位] 获取成功: 纬度 \(validLocation.coordinate.latitude), 经度 \(validLocation.coordinate.longitude)")
+                    PTLogger.debug("location.single.completed", category: .location)
                     // 顺手更新一下全局缓存
                     self.lastLocation = validLocation
                     completion(validLocation)
@@ -240,7 +241,7 @@ public class PTLocationEngine: NSObject, AMapLocationManagerDelegate { // 🌟 �
         
         locationManager.startUpdatingLocation()
         locationManager.startUpdatingHeading()
-        PTNSLogConsole("🚀 [PTLocationEngine] 高德行程引擎已启动")
+        PTLogger.debug("location.engine.started", category: .location)
     }
     
     public func stopTracking() {
@@ -248,7 +249,7 @@ public class PTLocationEngine: NSObject, AMapLocationManagerDelegate { // 🌟 �
         isTracking = false
         locationManager.stopUpdatingLocation()
         locationManager.stopUpdatingHeading()
-        PTNSLogConsole("🛑 [PTLocationEngine] 高德行程引擎已停止")
+        PTLogger.debug("location.engine.stopped", category: .location)
     }
     
     public func resetTrip() {
@@ -310,7 +311,7 @@ public class PTLocationEngine: NSObject, AMapLocationManagerDelegate { // 🌟 �
                     address: safeAddress
                 )
 
-                PTNSLogConsole("⏱️ [小组件同步] 10分钟定时刷新触发成功，当前位置：\(safeAddress)")
+                PTLogger.debug("location.widget.scheduled_update", category: .location)
             }
         }
 
@@ -372,7 +373,7 @@ public class PTLocationEngine: NSObject, AMapLocationManagerDelegate { // 🌟 �
     
     // MARK: - 错误处理
     public func amapLocationManager(_ manager: AMapLocationManager!, didFailWithError error: Error!) {
-        PTNSLogConsole("❌ [PTLocationEngine] 引擎定位失败: \(error.localizedDescription)")
+        PTLogger.warning("location.engine.failed", category: .location)
     }
     
     // MARK: - 小组件状态补救

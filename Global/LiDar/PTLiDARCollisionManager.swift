@@ -11,6 +11,7 @@ import ARKit
 import AVFoundation
 import Foundation
 import PooTools
+import PToolsLogging
 import UIKit
 
 // MARK: - Public models
@@ -559,7 +560,7 @@ private final class PTLiDARSessionProxy: NSObject, ARSessionDelegate, @unchecked
     }
 
     func session(_ session: ARSession, didFailWithError error: Error) {
-        PTNSLogConsole("❌ [LiDAR] ARSession 失败: \(error.localizedDescription)")
+        PTLogger.warning("lidar.session.failed", category: .general)
         processingQueue.async { [eventHandler] in eventHandler(.failed) }
     }
 
@@ -707,7 +708,7 @@ public final class PTLiDARCollisionManager: NSObject {
         releaseLocationLease()
         clearRuntimeState()
         setState(.idle, reason: .none)
-        PTNSLogConsole("🔴 [LiDAR] 已关闭")
+        PTLogger.debug("lidar.session.stopped", category: .general)
     }
 
     public func stopScanning() {
@@ -736,7 +737,7 @@ public final class PTLiDARCollisionManager: NSObject {
         } else {
             setState(.running, reason: .none)
         }
-        PTNSLogConsole("🟢 [LiDAR] \(mode.rawValue) 已启动")
+        PTLogger.debug("lidar.session.started", category: .general)
     }
 
     private func consume(_ frame: PTLiDARRawFrame) {

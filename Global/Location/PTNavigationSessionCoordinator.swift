@@ -11,6 +11,7 @@ import Foundation
 import UIKit
 import CoreLocation
 import PooTools
+import PToolsLogging
 import AMapNaviKit
 
 public enum PTNavigationSessionState: Equatable, Sendable {
@@ -210,7 +211,7 @@ public final class PTNavigationSessionCoordinator: NSObject,
         setState(.idle)
         observer?.navigationSessionDidStop(self)
         isStopping = false
-        PTNSLogConsole("Navigation session stopped: %@", reason)
+        PTLogger.debug("navigation.session.stopped", category: .location)
     }
 
     public func attach(surface: PTNavigationSurface, driveView: AMapNaviDriveView) {
