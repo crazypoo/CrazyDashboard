@@ -440,18 +440,13 @@ public class PTGPXRecorder: NSObject {
         let timestamp = makeGPXFileName().replacingOccurrences(of: "MotoRide_", with: "")
         let suffix = UUID().uuidString.lowercased()
         let resolvedFileName = fileName ?? "Roadbook_\(timestamp.dropLast(4))_\(suffix).gpx"
-        let worker = Task.detached(priority: .utility) {
+        let xmlData = try await PTOrdinaryAttachmentIO.reports.perform {
             try Task.checkCancellation()
             guard let data = Self.generateRoadbookGPXString(from: roadbook).data(using: .utf8) else {
                 throw PTDataPersistenceError.localWriteFailed("Roadbook GPX 编码失败")
             }
             try Task.checkCancellation()
             return data
-        }
-        let xmlData = try await withTaskCancellationHandler {
-            try await worker.value
-        } onCancel: {
-            worker.cancel()
         }
         try Task.checkCancellation()
 
