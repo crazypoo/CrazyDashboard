@@ -12,6 +12,7 @@ public actor PTFeedbackStatusStore {
     private let fileManager: FileManager
     private let fileURL: URL
     private var cache: [UUID: PTFeedbackLocalRecord]?
+    private var historyEpoch: UInt64 = 0
 
     // Local history recovery journal. Contains only the same sanitized
     // title/preview already stored in status.json, never raw feedback,
@@ -63,8 +64,13 @@ public actor PTFeedbackStatusStore {
         try fileManager.removeItem(at: url)
     }
 
-    func stagedHistoryIDs() -> [UUID] {
-        guard let urls = try? fileManager.contentsOfDirectory(at: journalDirectory, includingPropertiesForKeys: nil) else { return [] }
+    func stagedHistoryIDs() throws -> [UUID] {
+        let urls: [URL]
+        do {
+            urls = try fileManager.contentsOfDirectory(at: journalDirectory, includingPropertiesForKeys: nil)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return []
+        }
         return urls.compactMap { url in
             guard url.pathExtension == "json", let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
                   url.lastPathComponent == id.uuidString.lowercased() + ".json" else { return nil }
@@ -115,6 +121,23 @@ public actor PTFeedbackStatusStore {
 
     public func feedbackIDs() throws -> [UUID] {
         Array(try load().keys)
+    }
+
+    // Snapshot and validation live inside the storage actor, so a queued
+    // commit cannot cross a local history deletion that already executed.
+    struct RefreshScope: Sendable {
+        let ids: [UUID]
+        let epoch: UInt64
+    }
+
+    func refreshScope() throws -> RefreshScope {
+        RefreshScope(ids: try feedbackIDs().sorted { $0.uuidString < $1.uuidString }, epoch: historyEpoch)
+    }
+
+    func apply(_ remote: [PTFeedbackRemoteStatus], scope: RefreshScope) throws -> [PTFeedbackStatusChange] {
+        guard historyEpoch == scope.epoch else { throw CancellationError() }
+        let allowed = Set(scope.ids)
+        return try applyAndCollectChanges(remote.filter { allowed.contains($0.feedbackID) })
     }
 
     public func apply(_ remote: [PTFeedbackRemoteStatus]) throws {
@@ -187,6 +210,7 @@ public actor PTFeedbackStatusStore {
     }
 
     func removeAllPersisted() throws {
+        historyEpoch &+= 1
         // Invalidate cached state even if an intermediate deletion fails.
         cache = nil
         try discardAllStagedHistory()
