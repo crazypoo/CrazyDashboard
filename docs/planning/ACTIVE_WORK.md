@@ -32,6 +32,16 @@ superseded_by:
 
 快照日期：2026-09-20。当前工程版本为 `2.0.8 (Build 85)`。本文件只保留仍需要完成或验收的工作；已完成 Build 的完整实施正文进入 [`history/BUILD_HISTORY_2026.md`](../history/BUILD_HISTORY_2026.md) 或对应的验收记录。
 
+## CD-MODERN-001～120：主线现代化（2026-12-16 源码检查点） 🟨
+
+当前实际工程配置声明 App/Widget/Watch Marketing Version 1.0.0 / Build 85，Tests Build 69；下面原有 2026-09-20 Build 记录为历史快照，不作为本轮发布版本或构建通过依据。PTools 固定 revision `bb0fdadbfe61a9daa467e9703c235b665685e908`；保留 PooTools compatibility 和 AMap CocoaPods。本轮只实施业务源码/交付文档，用户独立进行编译、真机、实车和性能验收。
+
+- 唯一逐项实施账本：[CD_MODERN_PROGRESS.md](CD_MODERN_PROGRESS.md)，后续以最新累计检查点为准，不累计已经完成的历史工作包。
+- 冻结范围：[CD_MODERN_FREEZE_BASELINE.json](CD_MODERN_FREEZE_BASELINE.json) 内 111 个 blob 及 BLE/OBD 全目录；禁止为 UI 或编译通过而修改协议源码/夹具。
+- 继续实施：普通 UI Scene/导航及可访问性全覆盖、显式模块归属、仪表剩余展示更新、反馈存储故障边界、隐私/日志、并发/IO、普通模型日期边界。
+- 验收待用户：同一基线回放等价、构建/依赖解析、真机/车辆/平台矩阵、性能测量和回滚验收。未取得证据不标记发布通过。
+- 现场交接与回滚步骤见 [CD_MODERN_PROGRESS.md](CD_MODERN_PROGRESS.md) 的 AZ 批次交接段。历史 Build 记录中的构建通过不适用于当前主线。
+
 ## Build 85：Vehicle Intelligence 🟨
 
 代码实现已完成：新增只读 `PTVehicleIntelligence` 分析层，把既有 Health、Ride DNA、Road Surface、Trip、DTC、Maintenance 和已确认的 XP400 Semantic State 组合成带 `source`、时间窗口、样本数、质量和 evidence note 的结构化摘要。规则首版覆盖六次真实启动电压趋势、发动机怠速基线、确认/待定 DTC、保养剩余里程、最近行程、道路体验摘要和新鲜的 XP400 ABS 语义状态；Unknown Candidate、Probable Protocol Field、Raw Hex Guess、Mock/Replay synthetic 数据不会升级为可通知故障。

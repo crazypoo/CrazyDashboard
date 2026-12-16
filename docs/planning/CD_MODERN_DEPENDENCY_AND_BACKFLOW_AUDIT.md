@@ -45,3 +45,12 @@ Pinned evidence:
 - [TabBar selection configuration](https://github.com/crazypoo/PTools/blob/bb0fdadbfe61a9daa467e9703c235b665685e908/PooToolsSource/Base/PTTabBarSelectionCoordinator.swift)
 
 Scope: candidate list and isolated proposal document delivered (109/110); not upstream implementation, complete API audit, or HTTP transport equivalence proof. 099 remains pending. 
+
+
+## AZ — current direct product and lock inventory (source-only)
+
+Project inspection at `71b88f58b916421e95be3f0ae637a36de8f6de1e`: PTSpeed declares QWeatherSDK and CrazyDashboardPToolsCompatibility plus ptools, PToolsLogging, PToolsStorageCore, PToolsRouteCore, PToolsNotifications, PToolsConnectivity, PToolsTheme, PToolsConfiguration, PToolsConstraintLayout, PToolsContentState, PToolsObservabilityCore and PToolsDate. Existing compatibility Exports.swift has 41 re-export declarations, including the product/module spelling distinction PooToolsNetwork / PooToolsNetWork. Preserve every export until protected callers and resources are resolved and compiled. Tests, Watch and Widget products are not changed by AZ. Source/import membership audit and resolution are still incomplete.
+
+Workspace lock 29 identities; project lock 30 (extra swift-protobuf 1.37.0). Both retain the same PTools revision and QWeatherSDK 5.2.2. Pods: AMapFoundation 1.9.5, AMapLocation 2.12.2, AMapNavi 11.3.300, AMapSearch 9.8.1, Bugly 2.6.1, FlagKit 2.2, LookinServer 1.2.8. Lock inventory is not proof of third-party notice compliance. Pinned PToolsAcknowledgements is an optional UIKit renderer depending on AcknowledgementsCore, SnapKit, PooToolsSearch and ptools. No new product is added until complete third-party license/notice evidence and compatibility review; do not infer license terms from a package name. CD-MODERN-100 remains partial.
+
+Project settings declare App/Widget/Watch marketing version 1.0.0 / Build 85, test build 69. Old product documents record a historical 2.0.8; this is not a change to build settings or evidence of a distributed version.

@@ -810,7 +810,7 @@ Start checkpoint `33e3912ceee4b90f8b2471c46168516e92289c60`. Original CD-MODERN-
 | CD-MODERN-067 | PENDING |
 | CD-MODERN-068 | CODE IMPLEMENTED — prior bounded offline inspection/export, ride event incremental pagination and scalar BlackBox preflight; coalesce page mutation to one pending owner-scoped task, cancel on departure, recheck visible tail on appearance; legacy full replay/redaction still materialize documents, summary pages rescan package. Raw sampling, protocol and replay semantics unchanged; acceptance delegated |
 | CD-MODERN-069 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-070 | PARTIAL — prior attachment journals and persisted feedback purge intents; feedback storage actor now invalidates status refresh scopes on local history deletion and recovery scopes on journal purge; journal enumeration distinguishes missing directory from access failure. Physical durability, same-ID concurrent producer/recovery identity, and fault-injection gates remain |
+| CD-MODERN-070 | PARTIAL — prior durable attachment/journal/purge barriers plus manager per-ID recovery/flush admission, exact journal-byte identity guard, storage actor history/journal mutation scope for producer and flush. New stale-recovery and stale-producer fixtures authored; broader storage fault matrix and physical durability remain delegated |
 | CD-MODERN-071 | CODE IMPLEMENTED — in-memory throttle state and nearby in-flight admission before provider task creation; verification delegated |
 | CD-MODERN-072 | CODE IMPLEMENTED — prior accepted-weather decoration fan-out; explicit window attachment, emitter geometry updates on bounds changes, typed live condition supersedes cached heuristic despite matching description; provider throttle, GPS/nav/anti-theft and risk semantics unchanged; verification delegated |
 | CD-MODERN-073 | CODE IMPLEMENTED — independent phone/CarPlay annotations keyed by peer ID; no hidden map creation from peer updates; verification delegated |
@@ -840,7 +840,7 @@ Start checkpoint `33e3912ceee4b90f8b2471c46168516e92289c60`. Original CD-MODERN-
 | CD-MODERN-097 | CODE IMPLEMENTED — actual PToolsConfiguration PTConfigKey and PTFeatureFlagDefinition adopted in local Bool/raw-string preference adapter, legacy PTStorageKey and native UserDefaults representations/keys/defaults retained; typed ordinary appearance added, no remote provider/actor persistence migration or protected settings change; compatibility acceptance delegated |
 | CD-MODERN-098 | RETAINED — pinned PToolsFeedback is semantic haptics, not the encrypted feedback subsystem; no new haptic policy |
 | CD-MODERN-099 | RETAINED — pinned PTHTTPServer public configuration exposes loopback/localNetwork only, and makeParameters does not set requiredInterfaceType; existing Pit Wall requires Wi-Fi-specific listener. Retain native bounded HTTP server and token/CSP/stop semantics; no adapter or runtime comparison claimed |
-| CD-MODERN-100 | PENDING |
+| CD-MODERN-100 | PARTIAL — current Pod/SwiftPM inventory and pinned acknowledgement product dependency reviewed; third-party notices/license evidence and compatible renderer decision still pending |
 | CD-MODERN-101 | PARTIAL — target Swift language/isolation settings recorded; compiler diagnostics pending |
 | CD-MODERN-102 | PARTIAL — prior MainActor UI and lifecycle plus nonisolated Spotlight selector bridges notification invalidation signal to MainActor without passing notification payload; broader audit remains |
 | CD-MODERN-103 | PARTIAL — prior lifecycle/cancellation gates and bounded community/notification refresh queues; feedback status manager serializes all status refresh calls with eight-admission limit, 30-second queue eligibility, cancellation and configuration/history generation, storage actor checks purge epoch. My Feedback uses same notification coordinator as foreground/push; manual trigger does not deliver local push alerts. Shared history recovery and journal epoch guard. Running network timeout, direct compatibility caller delivery semantics, cross-trigger notification acceptance and wider audit remain |
@@ -857,9 +857,9 @@ Start checkpoint `33e3912ceee4b90f8b2471c46168516e92289c60`. Original CD-MODERN-
 | CD-MODERN-114 | PENDING |
 | CD-MODERN-115 | PENDING |
 | CD-MODERN-116 | PARTIAL |
-| CD-MODERN-117 | PENDING |
-| CD-MODERN-118 | PENDING |
-| CD-MODERN-119 | PENDING |
+| CD-MODERN-117 | DOCUMENTED — user field acceptance checklist delivered below; all results pending |
+| CD-MODERN-118 | DOCUMENTED — README, ACTIVE_WORK, APP_FEATURE_BLUEPRINT and dependency/actual project version checkpoint updated; no build number change |
+| CD-MODERN-119 | PARTIAL — independent source-batch rollback and data compatibility procedure documented; actual rollback/reopen validation delegated |
 | CD-MODERN-120 | PARTIAL |
 
 
@@ -879,3 +879,43 @@ Start checkpoint `33e3912ceee4b90f8b2471c46168516e92289c60`. Original CD-MODERN-
 - 065: use actual production history codec for additional v3/nonfinite/vehicle-ID/tombstone/trace round-trip and unsupported future schema fixtures. Existing legacy-array and merged tombstone fixtures retained. Future local schema produces a load failure without making a corruption backup or replacing the file; existing merge transaction still rejects unsupported versions. No change to schema, filenames, cloud format or capture lifecycle. Source/fixture implementation complete, verification delegated.
 - Code checkpoints `f685e1fca2e2b9adf5bde25d7726810c3c6870ce`, `4a0d6d7f33cdcdcc63c3ead7b14f09458341441d`, `e17584359c8ea92045a42aa94b99fbf719637a71`. Exact compare from AX: 3 source commits, 14 changed source/test paths. Full recursive tree at final source checkpoint: 111/111 protected blobs match baseline; no unlisted BLE/OBD blobs. No project/target membership, signing, entitlement, dependency, lockfile, compatibility package, telemetry upload automation or PTools repository changes.
 - Cumulative source accounting: **70/120 code/fixture implemented (58.33%), 25 partial, 8 retained, 2 documented, 15 pending**. Code + retained + documented = **80/120 (66.67%)**. 065 advances from partial to source implementation; 043/094/095/103 strengthened within existing partial; 044 not double-counted. 40 remain not fully closed including explicit validation and governance gates. No Xcode compilation, XCTest execution, package resolution, Actions, device, vehicle or performance measurements performed. User owns verification. No claim of measured improvement, full-plan closure or total privacy coverage.
+
+
+## Continuation batch AZ — Music UI, feedback ownership and governance
+
+- 031/032/038/103: Music main page binds visible observers only, re-reads shared playback and authorization on appearance, owns permission completion by page epoch/UUID, rejects stale alert/action completion, weak navigation actions; shared system playback is not stopped when leaving. Music router resolves within the supplied active scene and visible navigation host, rejects invalid transitions. Search/library/detail lists apply active owner selection and error admission, safe-area bottom and self-sizing multiline Dynamic Type cells. Artwork cell requests are weak until completion, gated by request identity, cancelled on reuse/deinit.
+- 043/044/054/079/103: player and mini-player artwork request identity includes track ID and actual artwork URL, weak delivery, detach/deinit cancellation and reattach reload. Distinct player/mini-player metadata and controls reduce repeated presentation writes. Play button no longer optimistically toggles shared state. Seek cancellation restores actual playback progress, track changes invalidate old drag, nonfinite/out-of-range time is guarded, VoiceOver adjustments submit through existing playback action. Dashboard card avoids repeated hide/show writes. Existing MusicKit mode/queue/service and instrument safety/transport remain unchanged; visual/authorization/interaction acceptance delegated.
+- 070/093/094/103: reserve feedback UUID while manager performs recovery/flush, disallow same-ID producer overlap, snapshot exactly the current single journal before reading queue hash and compare bytes within storage actor before reconcile/discard. Producer and flush mutations carry history/journal epoch scope, invalidated by purge, including when a queued storage call arrives after deletion. Two deterministic XCTest fixtures authored for replacement-journal and stale-producer deletion ordering; not run. No persisted schema, encryption, upload consent/default or CloudKit container changes. Broader fault-injection and privacy/research audit remain open.
+- 004/005/100/108: refreshed direct product and lock inventory in dependency audit; no graph or compatibility export changes. Acknowledgements renderer not integrated without verified notice/license material. 100 moves to partial; remaining import/resources/compile work stays open.
+- 117/118/119: source version, README, ACTIVE_WORK, product blueprint and dependency record updated. Field checklist and rollback procedure below; actual acceptance and rollback validation not performed.
+- Code checkpoints `a64a63b3db02651e688c9af9ed274b665097e159`, `ec791a0f56c1c95245f9b5edb00bfb36b339036f`, `71b88f58b916421e95be3f0ae637a36de8f6de1e`. Exact compare from AY: 3 code commits, 13 unique source/test paths. Recursive tree at final code checkpoint complete; 111/111 protected blob SHAs unchanged, no additional BLE/OBD blobs. No project, membership, signing, entitlements, dependency/lock, protocol, automation or PTools repository edit.
+
+### User verification handoff (117; all results pending)
+
+Record device model, iOS/watchOS, app version/build, tested commit, fixture identity, configuration, observed outcome, and sanitized evidence for each row. Do not label a failed/unrun case passed.
+
+| Scenario | Acceptance target | Result |
+|---|---|---|
+| XP400 / XP400 GT original instrument | Connect/disconnect, RPM, speed, legal zero, TCS/ABS, indicators, stale/unavailable, no protocol/command/timing regression | Pending |
+| ELM327 / YMOBD and GPS source changes | Existing priority/freshness, synthetic isolation, sample and warning order equivalence; existing read-only safety gates | Pending |
+| Navigation / AMap / CarPlay | Route/map coordinates, guidance, scene switching, alert priority, navigation completion, no new vehicle calls | Pending |
+| Dashboard / Twin / Ghost / theme | Normal and warning overlays, rapid media A-B-A, rotation, detach, night mode, large text, no stale animation | Pending |
+| MusicKit | Permission denied/allowed/restricted, no subscription, system/application mode, quick navigation, same-ID artwork URL changes, slider cancel/VoiceOver, no stale alert | Pending |
+| History / BlackBox / media | Legacy/v3/future schema, multi-vehicle, tombstones, NaN/INF, long lists, concurrent save/clear/restore, disk/full/offline/cloud failure, picker cancellation | Pending |
+| Feedback | Opt-in and diagnostic omission, replacement journal, purge during submit/restore, retry, encrypted queue, no new sensitive logs | Pending |
+| Pit Wall | Explicit Wi-Fi LAN token, fragmented request, limits, stop/revoke, two scene/consumer owners | Pending |
+| PTT / Watch / Widget / Live Activity / Intents | Existing session and wire formats, reconnect, stop, shared state, no additional permissions or data scope | Pending |
+| Build / dependencies | Workspace Debug/Release, hosted tests, Watch/Widget, package resolve, exact PTools pin, resource and duplicate-symbol checks | Pending |
+| Performance | Same hardware/configuration and replay: >=5 startup runs, >=3 sustained 15–30 minute sessions, CPU/GPU/frames/memory/energy/thermal/IO; use original baseline and report median/P95 | Pending |
+
+### Rollback boundaries (119, procedure only)
+
+- Before any rollback, save the current main SHA and local user-data backup using the existing authorized export/backup flow; never delete or rewrite user history, encrypted queue, or protected files to make an old build run.
+- AZ is three independent source batches. Revert only the affected commit after inspecting later dependencies, latest-first if reverting all AZ code: `71b88f58b916421e95be3f0ae637a36de8f6de1e`, `ec791a0f56c1c95245f9b5edb00bfb36b339036f`, `a64a63b3db02651e688c9af9ed274b665097e159`. Update this ledger after any revert. Do not reset/force-push main or revert unrelated user changes.
+- PTools direct-product graph changes belong to their original AW work package. If dependency resolution fails, revert the direct declarations and dependent imports together; keep app-local compatibility module, original fixed PTools revision, both prior lockfiles and AMap Pods. Do not switch to master or upgrade all packages to hide errors.
+- Local history schema v3 and existing cloud/app-group formats retained; future schema must not be overwritten by downgrade. Test reopening legacy/current data in a separate copied sandbox before release; never test with the only original copy. Queue purge recovery and old-version read compatibility still need actual verification.
+- Static protection check: compare manifest and complete Git tree and run existing freeze gate in a full checkout. Any protected change requires explicit separate authorization; do not bypass or edit the freeze baseline.
+
+### AZ cumulative accounting
+
+70/120 code/fixture implemented (58.33%), 27 partial, 8 retained, 4 documented, 11 pending; **82/120 code + retained + documented (68.33%)**. 117/118 documented, 100/119 advance pending to partial. No new fully closed source item claimed for broad tasks; 38 still not fully closed including gates. No Xcode compilation, XCTest execution, package resolution, Actions, device, vehicle, performance or rollback run. The user owns verification; document delivery is not validation.

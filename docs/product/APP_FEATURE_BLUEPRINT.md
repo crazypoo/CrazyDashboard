@@ -32,11 +32,15 @@ superseded_by:
 >
 > 仓库基线：当前工作区已进入 Build 85 Vehicle Intelligence；Build 57–69 的 OBD、统一遥测、Instruments、Evidence/CAN/Passport、持久化、CrazyTrace 回放、协议研究、XP400 电子身份、Swift 6 Release Hardening、统一车速、仪表协议纠偏、OBD 深诊断和协议语义证据能力继续保留，Build 78 的长期健康趋势、Build 79 的 IMU + GPS 道路体验层、Build 80 的骑行数据 DNA、Build 81 的历史路线 Ghost 对比、Build 82 的动态 Dashboard 上下文、Build 83 的音乐封面装饰主题、Build 84 的局域网只读 Pit Wall 第二屏和 Build 85 的车辆智能摘要已接入，真实设备、车辆、浏览器、OTA 和完整发布验证仍待补
 >
-> 发布版本：`MARKETING_VERSION = 2.0.8`，主 App / Widget / Watch `CURRENT_PROJECT_VERSION = 85`；Tests / UI Tests 保持各自测试版本
+> 历史快照中的发布版本记录：`2.0.8 (Build 85)`。2026-12-16 主线工程配置实际声明 `MARKETING_VERSION = 1.0.0`、App / Widget / Watch `CURRENT_PROJECT_VERSION = 85`，Tests / UI Tests Build 69；不据此推断 App Store/TestFlight 上的发布版本。
 >
 > 最低系统：iOS 17.0+，watchOS 10.6+
 >
 > 发布渠道：仅维护 `PTSpeed` TestFlight 公开版本，不建立第二套 App、Scheme 或 Bundle ID。
+
+## CD-MODERN 当前源码状态（2026-12-16）
+
+主线现代化在保留现有入口、车辆通讯、告警与本地/云端数据契约的前提下，升级普通仪表展示、共享服务生命周期、列表媒体、行程存储、反馈、MusicKit 及系统平台外围。PTools SwiftPM 使用固定开发 revision `bb0fdadbfe61a9daa467e9703c235b665685e908`；compatibility 模块仍供旧调用方及冻结源码使用。此轮未增加车辆写入、实验功能或自动数据上传。受保护范围已扩展到 BLE/OBD 全目录及 111 个已登记 blob；不是只有历史三个稳定文件。逐项源码/保留/验收状态见 [CD_MODERN_PROGRESS.md](../planning/CD_MODERN_PROGRESS.md)，本总纲现有历史状态不因现代化源码提交而升级为已验收。
 
 ## 1. 文档职责
 
