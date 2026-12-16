@@ -148,6 +148,7 @@ final class PTFeedbackComposeViewController: PTMotoBaseViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        PTOrdinaryPageTheme.apply(to: view)
         pt_Title = PTFeedbackPresentation.text(
             "feedback_compose_title",
             fallback: "提交反馈"
