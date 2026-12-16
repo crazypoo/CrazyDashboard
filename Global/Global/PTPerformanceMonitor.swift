@@ -96,7 +96,7 @@ final class PTOrdinaryPerformanceMetrics {
         self.enabled = enabled
         PTLocalAppFlags.localPerformanceMetrics.set(enabled)
         reset()
-        if enabled { breadcrumbs.append(.init(message: "recording.enabled", category: "ordinary.performance")) }
+        if enabled { breadcrumbs = [.init(message: "recording.enabled", category: "ordinary.performance")] }
     }
 
     func reset() {
@@ -159,7 +159,7 @@ final class PTOrdinaryPerformanceMetrics {
         }
     }
 
-    private static func milliseconds(_ record: PTObservabilityRecord) -> Double? {
+    nonisolated private static func milliseconds(_ record: PTObservabilityRecord) -> Double? {
         switch record {
         case .metric(let metric): return metric.unit == "ms" ? metric.value : nil
         case .span(let span): return span.duration * 1000
