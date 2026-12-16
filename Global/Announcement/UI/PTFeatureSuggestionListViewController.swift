@@ -147,6 +147,9 @@ final class PTFeatureSuggestionListViewController: PTMotoBaseViewController {
     }
 
     private func apply(_ input: [PTFeatureSuggestion]) {
+        let metrics = PTOrdinaryPerformanceMetrics.shared
+        let token = metrics.begin(.suggestionList)
+        defer { metrics.end(token) }
         var seen = Set<String>()
         let next = input.filter { seen.insert($0.id).inserted }
         let language = PTDashboardConfig.selectedLanguageIdentifier
