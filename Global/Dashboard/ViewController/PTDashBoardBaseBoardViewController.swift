@@ -78,8 +78,16 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
         super.viewDidLoad()
         view.backgroundColor = .black
                 
-        NotificationCenter.default.addObserver(self, selector: #selector(carplayIsInBackground), name: PTCarPlayDidEnterBackgroundNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(carplayIsNotInBackground), name: PTCarPlayDidBecomeActiveNotification, object: nil)
+        blockObserverTokens.append(NotificationCenter.default.addObserver(
+            forName: PTCarPlayDidEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.carplayIsInBackground() }
+        })
+        blockObserverTokens.append(NotificationCenter.default.addObserver(
+            forName: PTCarPlayDidBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.carplayIsNotInBackground() }
+        })
 
         blockObserverTokens.append(NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { [weak self] notification in
             guard let scene = notification.object as? UIScene,
