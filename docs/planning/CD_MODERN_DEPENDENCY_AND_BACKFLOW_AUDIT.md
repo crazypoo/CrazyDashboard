@@ -64,3 +64,18 @@ At `55f83a14f67bf5f1eff285759401dabfecd13200`, PTSpeed directly declares 14 pinn
 ## BB — exact project membership review
 
 The freeze baseline project blob is `da2a7f63681b3da39e27dd64193a1ad23e9c9b0d`; reviewed current project is `433d8957ed5346b05fa047cb3679dc2919e1f69b`. Full source line comparison showed exactly 121 additions and zero removed/reordered baseline lines, all fixed PTools package/product declarations and PTSpeed framework/package product references (14 products). No PBXSourcesBuildPhase, synchronized group, membership exception, other target, signing or build-setting delta. The freeze gate allows only these exact blobs, independently checking HEAD/index/worktree. Future project changes require a new review, not a broad exception. Package resolution, full import inventory, compiler and resource behavior remain unverified. No project or dependency edit in BB.
+
+
+## BC — compatibility declaration matching and inventory source
+
+Source review at `849c415c35d438019bb785a886c247cf7c308863` mapped every PTools product named by the unchanged compatibility manifest against the actual upstream Package.swift at `bb0fdadbfe61a9daa467e9703c235b665685e908`. All 41 products exist, their target/module names match all 41 `@_exported import` declarations, and there are zero missing or unmatched entries. PooToolsNetwork / PooToolsNetWork is the explicit spelling distinction. Frozen blob equality and unchanged compatibility files are additional static evidence; not proof of symbol/link compatibility.
+
+| Xcode native target | Direct SwiftPM declarations |
+|---|---|
+| PTSpeed | 14 pinned PTools products + QWeatherSDK + CrazyDashboardPToolsCompatibility |
+| PTSpeedTests | CrazyDashboardPToolsCompatibility |
+| PTSpeedUITests | None |
+| xp400WidgetExtension | None (synchronized group xp400Widget) |
+| xp400watch Watch App | None (synchronized group xp400watch Watch App) |
+
+`Scripts/cd_modern_source_inventory.py` and synthetic parser fixture source added. It reports the committed-source lexical imports, conditional branches included, frozen versus ordinary paths, project product/resource declarations, lock blobs and pins. Run from a full checkout; do not infer compiler-resolved symbols or target membership from folder grouping. Actual inventory output, resource bundles, duplicate symbols, compiler diagnostics and dependency resolution are still delegated. No compatibility export may be removed while protected source needs it. Repository tree contains no explicit top-level/nested LICENSE/NOTICE/ACKNOWLEDGEMENTS-named file at this checkpoint; do not claim complete third-party license evidence or integrate an acknowledgements renderer without verified license material.
