@@ -163,6 +163,15 @@ public class PTLocalIntercomManager: NSObject {
     private var audioInterruptionObserver: NSObjectProtocol?
     private var mediaServicesResetObserver: NSObjectProtocol?
 
+    // This lock protects only outstanding OS permission intents. It is
+    // independent of the audio graph, audio queue and Multipeer session.
+    private enum MicrophoneIntent: Equatable {
+        case pushToTalk
+        case handsFree
+    }
+    private let microphoneIntentLock = NSLock()
+    private var pendingMicrophoneIntent: (id: UUID, purpose: MicrophoneIntent)?
+
     private var pingTimer: Timer?
     
     public private(set) var otherMemberTalking: Bool = false {
@@ -648,6 +657,7 @@ public class PTLocalIntercomManager: NSObject {
     }
     
     public func stopOfflineIntercom() {
+        cancelMicrophoneIntent()
         let wasRunning = isRunning
         isRunning = false
 
@@ -842,6 +852,7 @@ public class PTLocalIntercomManager: NSObject {
 
         switch type {
         case .began:
+            cancelMicrophoneIntent()
             audioResumeRequired = wasRunning
             isAudioOperational = false
             isHandsFreeMode = false
@@ -883,6 +894,7 @@ public class PTLocalIntercomManager: NSObject {
 
     private func applyMediaServicesReset() {
         guard isRunning else { return }
+        cancelMicrophoneIntent()
         audioResumeRequired = true
         isAudioOperational = false
         isHandsFreeMode = false
@@ -922,24 +934,47 @@ public class PTLocalIntercomManager: NSObject {
 
     public func startTalking() {
         guard isRunning, hasConnectedPeers, !isTalking, !audioResumeRequired else { return }
-        micRequest {
-            self.internalStartTalking()
+        micRequest(purpose: .pushToTalk) { [weak self] in
+            self?.internalStartTalking()
         }
     }
-    
-    func micRequest(authorized:PTActionTask? = nil) {
-        PTPermission.microphone.request {
-            PTGCDManager.shared.runOnMain {
+
+    @nonobjc private func cancelMicrophoneIntent(purpose: MicrophoneIntent? = nil) {
+        microphoneIntentLock.withLock {
+            if purpose == nil || pendingMicrophoneIntent?.purpose == purpose {
+                pendingMicrophoneIntent = nil
+            }
+        }
+    }
+
+    @nonobjc private func micRequest(purpose: MicrophoneIntent, authorized: @escaping PTActionTask) {
+        let id = UUID()
+        microphoneIntentLock.withLock {
+            pendingMicrophoneIntent = (id, purpose)
+        }
+        // The pinned PTools helper already guarantees a one-shot callback.
+        // Consume only the latest still-owned explicit microphone intent.
+        PTPermission.microphone.request { [weak self] in
+            PTGCDManager.shared.runOnMain { [weak self] in
+                guard let self else { return }
+                let ownsIntent = self.microphoneIntentLock.withLock {
+                    guard self.pendingMicrophoneIntent?.id == id else { return false }
+                    self.pendingMicrophoneIntent = nil
+                    return true
+                }
+                guard ownsIntent, self.isRunning, self.hasConnectedPeers,
+                      !self.audioResumeRequired,
+                      purpose != .handsFree || self.isHandsFreeMode else { return }
                 switch PTPermission.microphone.status {
                 case .authorized:
                     self.isMicrophoneUnavailable = false
-                    authorized?()
-                case .notDetermined:
-                    self.micRequest(authorized: authorized)
+                    authorized()
                 default:
+                    // An unresolved status is terminal for this gesture.
+                    // Never recursively request permission or start recording.
                     self.isMicrophoneUnavailable = true
-                    PTNSLogConsole("❌ [音频引擎] 麦克风权限被拒绝，无法开启对讲！")
-                    self.updateStatusAndBroadcast(PTDashboardConfig.languageFunc(text: "ptt_mic_denied")) // 你可以在语言包里加个提示
+                    PTNSLogConsole("❌ [音频引擎] 麦克风权限未获授权，无法开启对讲！")
+                    self.updateStatusAndBroadcast(PTDashboardConfig.languageFunc(text: "ptt_mic_denied"))
                 }
             }
         }
@@ -991,6 +1026,7 @@ public class PTLocalIntercomManager: NSObject {
     }
 
     public func stopTalking() {
+        cancelMicrophoneIntent(purpose: .pushToTalk)
         guard isTalking else { return }
         // 立即在主线程切断状态，阻断 UI 滞后感
         isTalking = false
@@ -1069,6 +1105,7 @@ public class PTLocalIntercomManager: NSObject {
     
     public func toggleHandsFreeMode(isOn: Bool) {
         guard !audioResumeRequired, (!isOn || (isRunning && hasConnectedPeers)) else { return }
+        cancelMicrophoneIntent()
         isHandsFreeMode = isOn
         
         if isOn {
@@ -1082,7 +1119,7 @@ public class PTLocalIntercomManager: NSObject {
     
     private func startContinuousListening() {
         // 同样加入权限校验
-        micRequest { [weak self] in
+        micRequest(purpose: .handsFree) { [weak self] in
             guard let self = self else { return }
             guard self.isRunning, self.hasConnectedPeers, !self.audioResumeRequired else { return }
             
