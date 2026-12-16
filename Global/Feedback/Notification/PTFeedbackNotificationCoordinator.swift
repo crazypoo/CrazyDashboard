@@ -19,15 +19,23 @@ public actor PTFeedbackNotificationCoordinator {
     private init() {}
     private var refreshTail: Task<UIBackgroundFetchResult, Never>?
     private var refreshID: UUID?
+    private let maximumAdmittedRefreshes = 8
+    private let maximumQueueWait: TimeInterval = 30
+    private var admittedRefreshes = 0
 
     public func refresh(
         trigger: PTFeedbackRefreshTrigger
     ) async -> UIBackgroundFetchResult {
+        guard !Task.isCancelled, admittedRefreshes < maximumAdmittedRefreshes else { return .failed }
+        admittedRefreshes += 1
+        defer { admittedRefreshes -= 1 }
+        let deadline = ProcessInfo.processInfo.systemUptime + maximumQueueWait
         let predecessor = refreshTail
         let id = UUID()
         let task = Task { [weak self] in
             _ = await predecessor?.value
-            guard let self else { return UIBackgroundFetchResult.failed }
+            guard !Task.isCancelled, ProcessInfo.processInfo.systemUptime <= deadline,
+                  let self else { return UIBackgroundFetchResult.failed }
             return await self.performRefresh(trigger: trigger)
         }
         refreshTail = task
