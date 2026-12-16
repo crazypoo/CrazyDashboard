@@ -24,10 +24,11 @@ final class PTAnnouncementDetailViewController: PTMotoBaseViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        PTOrdinaryPageTheme.apply(to: view)
         textView.isSelectable = true
         textView.isEditable = false
         textView.backgroundColor = .clear
-        textView.textColor = .white
+        textView.textColor = .label
         textView.font = .preferredFont(forTextStyle: .body)
         textView.adjustsFontForContentSizeCategory = true
         textView.accessibilityIdentifier = "announcement.body"
