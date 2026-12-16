@@ -8,6 +8,7 @@
 import UIKit
 import PooTools
 import PToolsStorageCore
+import PToolsConfiguration
 
 struct PTMotoUserDefaultStruct {
     @PTUserDefault(withKey: PTLocalAppFlags.appFirst.key.rawValue, defaultValue: PTLocalAppFlags.appFirst.defaultValue) public static var appFirst:Bool
@@ -58,19 +59,22 @@ struct PTMotoUserDefaultStruct {
 /// PTStorage's namespaced Codable Data would not be readable by older builds.
 nonisolated struct PTLocalAppFlag: Sendable {
     let key: PTStorageKey<Bool>
-    let defaultValue: Bool
+    let configurationKey: PTConfigKey<Bool>
+    let definition: PTFeatureFlagDefinition
+    var defaultValue: Bool { configurationKey.defaultValue }
 
     init(_ key: String, defaultValue: Bool) {
         self.key = PTStorageKey<Bool>(key)
-        self.defaultValue = defaultValue
+        self.configurationKey = PTConfigKey(name: key, defaultValue: defaultValue)
+        self.definition = PTFeatureFlagDefinition(name: key, defaultState: defaultValue ? .enabled : .disabled)
     }
 
     func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: key.rawValue) == nil ? defaultValue : defaults.bool(forKey: key.rawValue)
+        defaults.object(forKey: configurationKey.name) == nil ? definition.defaultState == .enabled : defaults.bool(forKey: configurationKey.name)
     }
 
     func set(_ enabled: Bool, in defaults: UserDefaults = .standard) {
-        defaults.set(enabled, forKey: key.rawValue)
+        defaults.set(enabled, forKey: configurationKey.name)
     }
 }
 
@@ -94,20 +98,22 @@ nonisolated enum PTLocalAppFlags {
 // String representation. No Codable migration, remote source or App Group.
 nonisolated struct PTLocalRawStringPreference<Value: RawRepresentable & Sendable>: Sendable where Value.RawValue == String {
     let key: PTStorageKey<String>
+    let configurationKey: PTConfigKey<String>
     let defaultValue: Value
 
     init(_ name: String, defaultValue: Value) {
         key = PTStorageKey<String>(name)
+        configurationKey = PTConfigKey(name: name, defaultValue: defaultValue.rawValue)
         self.defaultValue = defaultValue
     }
 
     func value(in defaults: UserDefaults) -> Value {
-        guard let raw = defaults.string(forKey: key.rawValue),
+        guard let raw = defaults.string(forKey: configurationKey.name),
               let result = Value(rawValue: raw) else { return defaultValue }
         return result
     }
 
     func set(_ value: Value, in defaults: UserDefaults) {
-        defaults.set(value.rawValue, forKey: key.rawValue)
+        defaults.set(value.rawValue, forKey: configurationKey.name)
     }
 }
