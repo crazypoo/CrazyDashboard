@@ -26,12 +26,18 @@ class PTMusicViewController: PTMotoBaseViewController {
     private let authorizationManager = PTMusicAuthorizationManager.shared
 
     private var cancellables = Set<AnyCancellable>()
+    private var pageVisible = false
+    private var ownerGeneration: UInt64 = 0
+    private var actionGeneration: UInt64 = 0
+    private var authorizationTask: Task<Void, Never>?
+    private var authorizationRequestID: UUID?
 
     lazy var searchButton:PTBaseButton = {
         let view = PTBaseButton(type: .custom)
         view.setImage(UIImage(.magnifyingglass), for: .normal)
-        view.addActionHandlers(handler: { _ in
-            self.openSearch()
+        view.accessibilityLabel = NSLocalizedString("搜索 Apple Music", comment: "")
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.openSearch()
         })
         view.bounds = .init(x: 0, y: 0, width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize)
         return view
@@ -40,8 +46,9 @@ class PTMusicViewController: PTMotoBaseViewController {
     lazy var libButton:PTBaseButton = {
         let view = PTBaseButton(type: .custom)
         view.setImage(UIImage(systemName: "music.note.list"), for: .normal)
-        view.addActionHandlers(handler: { _ in
-            self.openLibrary()
+        view.accessibilityLabel = NSLocalizedString("我的音乐", comment: "")
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.openLibrary()
         })
         view.bounds = .init(x: 0, y: 0, width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize)
         return view
@@ -50,8 +57,40 @@ class PTMusicViewController: PTMotoBaseViewController {
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         setCustomRightButtons(buttons: [searchButton,libButton], buttonSpacing: CGFloat.GlobalItemSpacing)
+        pageVisible = true
+        ownerGeneration &+= 1
+        authorizeButton.isEnabled = authorizationTask == nil
+        bindState()
+        playerView.render(playbackManager.snapshot)
+        updateAuthorizationUI()
     }
-    
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        beginAuthorization(explicit: false)
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        pageVisible = false
+        ownerGeneration &+= 1
+        actionGeneration &+= 1
+        cancellables.removeAll()
+        authorizationRequestID = nil
+        authorizationTask?.cancel()
+        authorizationTask = nil
+    }
+
+    @MainActor deinit {
+        authorizationTask?.cancel()
+    }
+
+    private var ownsPresentation: Bool {
+        pageVisible && navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil
+    }
+
     public override func viewDidLoad() {
         super.viewDidLoad()
 
@@ -59,15 +98,7 @@ class PTMusicViewController: PTMotoBaseViewController {
         view.backgroundColor = .black
 
         setupUI()
-        bindState()
         bindActions()
-
-        Task { @MainActor [weak self] in
-            await PTMusicCoordinator.shared.bootstrap(
-                requestAuthorizationIfNeeded: true
-            )
-            self?.updateAuthorizationUI()
-        }
     }
 
     private func setupUI() {
@@ -79,6 +110,8 @@ class PTMusicViewController: PTMotoBaseViewController {
         permissionLabel.textAlignment = .center
         permissionLabel.textColor = .secondaryLabel
         permissionLabel.numberOfLines = 0
+        permissionLabel.font = .preferredFont(forTextStyle: .body)
+        permissionLabel.adjustsFontForContentSizeCategory = true
         permissionLabel.isHidden = true
 
         authorizeButton.translatesAutoresizingMaskIntoConstraints = false
@@ -86,6 +119,7 @@ class PTMusicViewController: PTMotoBaseViewController {
         authorizeButton.configuration?.title = NSLocalizedString("允许访问 Apple Music", comment: "")
         authorizeButton.addTarget(self, action: #selector(authorizeTapped), for: .touchUpInside)
         authorizeButton.isHidden = true
+        authorizeButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
 
         let authorizationStack = UIStackView(
             arrangedSubviews: [permissionLabel, authorizeButton]
@@ -121,18 +155,22 @@ class PTMusicViewController: PTMotoBaseViewController {
     }
 
     private func bindState() {
+        guard cancellables.isEmpty else { return }
         playbackManager.$snapshot
             .receive(on: RunLoop.main)
             .sink { [weak self] snapshot in
-                self?.playerView.render(snapshot)
-                self?.modeControl.selectedSegmentIndex = snapshot.mode == .system ? 0 : 1
+                guard let self, self.pageVisible else { return }
+                self.playerView.render(snapshot)
+                let index = snapshot.mode == .system ? 0 : 1
+                if self.modeControl.selectedSegmentIndex != index { self.modeControl.selectedSegmentIndex = index }
             }
             .store(in: &cancellables)
 
         authorizationManager.$authorizationStatus
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                self?.updateAuthorizationUI()
+                guard let self, self.pageVisible else { return }
+                self.updateAuthorizationUI()
             }
             .store(in: &cancellables)
     }
@@ -181,6 +219,7 @@ class PTMusicViewController: PTMotoBaseViewController {
             navigationItem.rightBarButtonItems?.forEach { $0.isEnabled = true }
 
         case .notDetermined:
+            authorizeButton.configuration?.title = NSLocalizedString("允许访问 Apple Music", comment: "")
             permissionLabel.text = NSLocalizedString(
                 "需要 Apple Music 权限才能访问音乐资料库和目录。",
                 comment: ""
@@ -224,6 +263,7 @@ class PTMusicViewController: PTMotoBaseViewController {
     }
 
     @objc private func authorizeTapped() {
+        guard ownsPresentation, authorizationTask == nil else { return }
         if authorizationManager.authorizationStatus == .denied {
             guard let settingsURL = URL(string: UIApplication.openSettingsURLString) else {
                 return
@@ -233,13 +273,39 @@ class PTMusicViewController: PTMotoBaseViewController {
             return
         }
 
-        Task { @MainActor [weak self] in
-            _ = await self?.authorizationManager.requestAuthorization()
-            self?.updateAuthorizationUI()
+        beginAuthorization(explicit: true)
+    }
+
+    private func beginAuthorization(explicit: Bool) {
+        guard ownsPresentation, authorizationTask == nil else { return }
+        let generation = ownerGeneration
+        let requestID = UUID()
+        authorizationRequestID = requestID
+        authorizeButton.isEnabled = false
+        authorizationTask = Task { @MainActor [weak self] in
+            defer {
+                if let self, self.authorizationRequestID == requestID {
+                    self.authorizationTask = nil
+                    self.authorizationRequestID = nil
+                    self.authorizeButton.isEnabled = true
+                }
+            }
+            guard !Task.isCancelled, self?.ownerGeneration == generation,
+                  self?.ownsPresentation == true else { return }
+            if explicit {
+                _ = await PTMusicAuthorizationManager.shared.requestAuthorization()
+            } else {
+                await PTMusicCoordinator.shared.bootstrap(requestAuthorizationIfNeeded: true)
+            }
+            guard !Task.isCancelled, let self, self.pageVisible,
+                  self.ownerGeneration == generation else { return }
+            self.updateAuthorizationUI()
         }
     }
 
     @objc private func modeChanged() {
+        guard ownsPresentation else { return }
+        actionGeneration &+= 1
         let mode: PTMusicPlayerMode = modeControl.selectedSegmentIndex == 0
             ? .system
             : .application
@@ -248,35 +314,42 @@ class PTMusicViewController: PTMotoBaseViewController {
     }
 
     @objc private func openSearch() {
-        navigationController?.pushViewController(
-            PTMusicSearchViewController(),
-            animated: true
-        )
+        guard ownsPresentation, authorizationManager.isAuthorized else { return }
+        PTMusicRouter.openSearch(from: self)
     }
 
     @objc private func openLibrary() {
-        navigationController?.pushViewController(
-            PTMusicLibraryViewController(),
-            animated: true
-        )
+        guard ownsPresentation, authorizationManager.isAuthorized else { return }
+        PTMusicRouter.openLibrary(from: self)
     }
 
     private func performPlaybackAction(
         _ operation: @escaping @MainActor () async throws -> Void
     ) {
+        guard ownsPresentation else { return }
+        actionGeneration &+= 1
+        let action = actionGeneration
+        let owner = ownerGeneration
+        // Once issued, playback is owned by the shared player, not this page.
+        // Only stale UI completion is suppressed when the page disappears.
         Task { @MainActor [weak self] in
+            guard self?.ownerGeneration == owner, self?.ownsPresentation == true,
+                  self?.actionGeneration == action else { return }
             do {
                 try await operation()
             } catch is CancellationError {
                 return
-
             } catch {
-                self?.showError(error.localizedDescription)
+                guard let self, self.ownerGeneration == owner,
+                      self.actionGeneration == action, self.ownsPresentation else { return }
+                self.playerView.render(self.playbackManager.snapshot)
+                self.showError(error.localizedDescription)
             }
         }
     }
 
     private func showError(_ message: String) {
+        guard ownsPresentation else { return }
         let alert = UIAlertController(
             title: NSLocalizedString("Apple Music", comment: ""),
             message: message,

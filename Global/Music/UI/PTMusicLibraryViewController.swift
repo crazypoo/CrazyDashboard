@@ -179,6 +179,8 @@ class PTMusicLibraryViewController: PTMotoBaseViewController {
     private func setupTableView() {
         tableView.translatesAutoresizingMaskIntoConstraints = false
         tableView.delegate = self
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 76
         tableView.keyboardDismissMode = .onDrag
         tableView.register(PTMusicTrackCell.self, forCellReuseIdentifier: PTMusicTrackCell.reuseIdentifier)
         tableView.register(PTMusicCollectionCell.self, forCellReuseIdentifier: PTMusicCollectionCell.reuseIdentifier)
@@ -197,7 +199,7 @@ class PTMusicLibraryViewController: PTMotoBaseViewController {
             tableView.topAnchor.constraint(equalTo: searchBar.bottomAnchor, constant: 4),
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            tableView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
     }
 
@@ -373,7 +375,8 @@ class PTMusicLibraryViewController: PTMotoBaseViewController {
     }
 
     private func showError(_ error: Error) {
-        guard pageVisible, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+        guard pageVisible, navigationController?.topViewController === self,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
               presentedViewController == nil else { return }
         let uiError = PTMusicUIError.map(error)
         let alert = UIAlertController(
@@ -449,7 +452,9 @@ extension PTMusicLibraryViewController: UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard pageVisible, let payload = displayedPayload,
+        guard pageVisible, navigationController?.topViewController === self,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              let payload = displayedPayload,
               let id = dataSource.itemIdentifier(for: indexPath), let row = displayedRows[id] else { return }
 
         switch payload {

@@ -46,41 +46,41 @@ public enum PTMusicRouter {
         from presenter: UIViewController,
         animated: Bool
     ) {
-        if let navigationController = navigationController(from: presenter) {
-            navigationController.pushViewController(
-                viewController,
-                animated: animated
-            )
+        // Resolve only inside the supplied presenter's own active scene.
+        // Do not borrow the global key window or push under an existing modal.
+        guard let scene = presenter.viewIfLoaded?.window?.windowScene,
+              scene.activationState == .foregroundActive,
+              let host = visibleHost(from: presenter),
+              host.viewIfLoaded?.window?.windowScene === scene,
+              !host.isBeingDismissed, !host.isMovingFromParent,
+              host.presentedViewController == nil else { return }
+
+        if let navigationController = host.navigationController {
+            guard navigationController.topViewController === host,
+                  navigationController.transitionCoordinator == nil else { return }
+            navigationController.pushViewController(viewController, animated: animated)
             return
         }
 
-        let navigationController = UINavigationController(
-            rootViewController: viewController
-        )
+        let navigationController = UINavigationController(rootViewController: viewController)
         navigationController.modalPresentationStyle = .fullScreen
-        presenter.present(navigationController, animated: animated)
+        host.present(navigationController, animated: animated)
     }
 
-    private static func navigationController(
-        from viewController: UIViewController
-    ) -> UINavigationController? {
-        if let navigationController = viewController as? UINavigationController {
-            return navigationController
+    private static func visibleHost(from controller: UIViewController) -> UIViewController? {
+        // A stale leaf may not redirect into a different page's navigation stack.
+        if let presented = controller.presentedViewController {
+            guard !presented.isBeingDismissed, !presented.isBeingPresented else { return nil }
+            return visibleHost(from: presented)
         }
-
-        if let navigationController = viewController.navigationController {
-            return navigationController
+        if let navigation = controller as? UINavigationController {
+            return navigation.visibleViewController.flatMap { visibleHost(from: $0) }
         }
-
-        if let presented = viewController.presentedViewController {
-            return navigationController(from: presented)
+        if let tab = controller as? UITabBarController {
+            return tab.selectedViewController.flatMap { visibleHost(from: $0) }
         }
-
-        if let tabBarController = viewController as? UITabBarController,
-           let selected = tabBarController.selectedViewController {
-            return navigationController(from: selected)
-        }
-
-        return nil
+        if let navigation = controller.navigationController,
+           navigation.topViewController !== controller { return nil }
+        return controller
     }
 }

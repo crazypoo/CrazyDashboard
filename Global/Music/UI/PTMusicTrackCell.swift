@@ -16,6 +16,7 @@ public final class PTMusicTrackCell: UITableViewCell {
     private let subtitleLabel = UILabel()
 
     private var artworkTask: Task<Void, Never>?
+    private var artworkRequestID: UUID?
     private var representedTrackID: String?
 
     public override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
@@ -33,6 +34,7 @@ public final class PTMusicTrackCell: UITableViewCell {
 
         artworkTask?.cancel()
         artworkTask = nil
+        artworkRequestID = nil
         representedTrackID = nil
 
         artworkImageView.image = Self.placeholderImage
@@ -54,24 +56,28 @@ public final class PTMusicTrackCell: UITableViewCell {
         artworkImageView.image = Self.placeholderImage
         artworkTask?.cancel()
 
+        let requestID = UUID()
+        artworkRequestID = requestID
         artworkTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-
             let image = await PTMusicArtworkCache.shared.image(
                 for: track.artwork,
                 targetSize: CGSize(width: 56, height: 56)
             )
 
             guard
-                !Task.isCancelled,
-                representedTrackID == track.id
+                !Task.isCancelled, let self,
+                self.artworkRequestID == requestID,
+                self.representedTrackID == track.id
             else {
                 return
             }
 
-            artworkImageView.image = image ?? Self.placeholderImage
+            self.artworkTask = nil
+            self.artworkImageView.image = image ?? Self.placeholderImage
         }
     }
+
+    @MainActor deinit { artworkTask?.cancel() }
 
     private func setupUI() {
         selectionStyle = .default
@@ -86,13 +92,13 @@ public final class PTMusicTrackCell: UITableViewCell {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         titleLabel.font = .preferredFont(forTextStyle: .body)
         titleLabel.adjustsFontForContentSizeCategory = true
-        titleLabel.numberOfLines = 1
+        titleLabel.numberOfLines = 0
 
         subtitleLabel.translatesAutoresizingMaskIntoConstraints = false
         subtitleLabel.font = .preferredFont(forTextStyle: .caption1)
         subtitleLabel.adjustsFontForContentSizeCategory = true
         subtitleLabel.textColor = .secondaryLabel
-        subtitleLabel.numberOfLines = 1
+        subtitleLabel.numberOfLines = 0
 
         let labels = UIStackView(arrangedSubviews: [titleLabel, subtitleLabel])
         labels.translatesAutoresizingMaskIntoConstraints = false
@@ -111,6 +117,8 @@ public final class PTMusicTrackCell: UITableViewCell {
             labels.leadingAnchor.constraint(equalTo: artworkImageView.trailingAnchor, constant: 12),
             labels.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -12),
             labels.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            labels.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 8),
+            labels.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -8),
 
             contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 72)
         ])

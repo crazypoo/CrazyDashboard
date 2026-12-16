@@ -213,6 +213,8 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
 
         tableView.translatesAutoresizingMaskIntoConstraints = false
         tableView.delegate = self
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 76
         tableView.register(PTMusicTrackCell.self, forCellReuseIdentifier: PTMusicTrackCell.reuseIdentifier)
         tableView.register(PTMusicCollectionCell.self, forCellReuseIdentifier: PTMusicCollectionCell.reuseIdentifier)
 
@@ -230,7 +232,7 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
             tableView.topAnchor.constraint(equalTo: header.bottomAnchor),
             tableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             tableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            tableView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            tableView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
         ])
     }
 
@@ -507,7 +509,8 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
     }
 
     private func showError(_ error: Error) {
-        guard pageVisible, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+        guard pageVisible, navigationController?.topViewController === self,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
               presentedViewController == nil else { return }
         let uiError = PTMusicUIError.map(error)
         let alert = UIAlertController(
@@ -546,7 +549,9 @@ extension PTMusicCollectionDetailViewController: UITableViewDelegate {
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard pageVisible, case .content = state,
+        guard pageVisible, navigationController?.topViewController === self,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              case .content = state,
               let id = dataSource.itemIdentifier(for: indexPath), let row = displayedRows[id] else { return }
         switch content {
         case .artist:
