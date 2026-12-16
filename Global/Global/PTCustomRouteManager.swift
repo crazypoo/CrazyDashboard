@@ -324,6 +324,52 @@ public class PTCustomRouteManager: NSObject {
 
     private var offRouteSampleCount = 0
     private var lastLocation: CLLocation?
+    private var libraryLoaded = false
+    private var libraryBusy = false
+    private var libraryWaiters: [CheckedContinuation<Void, Never>] = []
+    private var libraryWriteRevision: Int64 = 0
+    private var deletingRoadbookID: UUID?
+
+    // MainActor alone cannot serialize a read/modify/write across an await.
+    // Transfer ownership directly to the next waiter before resuming it.
+    @nonobjc private func acquireLibrary() async {
+        if !libraryBusy {
+            libraryBusy = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            libraryWaiters.append(continuation)
+        }
+    }
+
+    private func releaseLibrary() {
+        if libraryWaiters.isEmpty {
+            libraryBusy = false
+        } else {
+            libraryWaiters.removeFirst().resume()
+        }
+    }
+
+    private func nextLibraryRevision() -> Int64 {
+        libraryWriteRevision = max(libraryWriteRevision + 1, Int64(Date().timeIntervalSince1970 * 1_000))
+        return libraryWriteRevision
+    }
+
+    @nonobjc private func encodeLibrary(_ books: [PTRoadbook]) async throws -> Data {
+        let worker = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(PTRoadbookDocument(roadbooks: books))
+            try Task.checkCancellation()
+            return data
+        }
+        return try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+    }
 
     private override init() {
         super.init()
@@ -346,17 +392,38 @@ public class PTCustomRouteManager: NSObject {
     // ES: Carga primero la copia local y la restaura desde iCloud cuando es necesario.
     // 中文：优先读取本地副本，需要时从 iCloud 恢复。
     public func loadRoadbooks() async throws -> [PTRoadbook] {
+        await acquireLibrary()
+        defer { releaseLibrary() }
+        try Task.checkCancellation()
+        return try await loadLibrary()
+    }
+
+    @nonobjc private func loadLibrary() async throws -> [PTRoadbook] {
         do {
             let data = try await PTDataPersistenceActor.shared.readData(
                 fileName: Self.roadbooksFileName,
                 restoreFromICloud: true
             )
             do {
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                let document = try decoder.decode(PTRoadbookDocument.self, from: data)
-                roadbooks = document.roadbooks.filter { !$0.waypoints.isEmpty }
+                let worker = Task.detached(priority: .utility) {
+                    try Task.checkCancellation()
+                    let decoder = JSONDecoder()
+                    decoder.dateDecodingStrategy = .iso8601
+                    let document = try decoder.decode(PTRoadbookDocument.self, from: data)
+                    try Task.checkCancellation()
+                    return document.roadbooks.filter { !$0.waypoints.isEmpty }
+                }
+                let loaded = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+                try Task.checkCancellation()
+                roadbooks = loaded
+                libraryLoaded = true
                 return roadbooks
+            } catch is CancellationError {
+                throw CancellationError()
             } catch {
                 _ = try? await PTDataPersistenceActor.shared.preserveCorruptData(
                     data,
@@ -366,7 +433,9 @@ public class PTCustomRouteManager: NSObject {
             }
         } catch let error as PTDataPersistenceError {
             if case .fileNotFound = error {
+                try Task.checkCancellation()
                 roadbooks = []
+                libraryLoaded = true
                 return roadbooks
             }
             throw error
@@ -377,7 +446,20 @@ public class PTCustomRouteManager: NSObject {
     // ES: Guarda atómicamente el pequeño documento completo mediante el actor de persistencia compartido.
     // 中文：通过共享持久化 actor 原子保存整个精简 Roadbook 文档。
     public func saveRoadbook(_ roadbook: PTRoadbook) async throws {
+        await acquireLibrary()
+        defer { releaseLibrary() }
+        try Task.checkCancellation()
         try validate(roadbook)
+        if !libraryLoaded {
+            do {
+                _ = try await loadLibrary()
+            } catch PTDataPersistenceError.iCloudUnavailable {
+                // No local file and no available cloud container: preserve
+                // the existing ability to create the first local roadbook.
+                // Other read failures must not overwrite an unknown library.
+                try Task.checkCancellation()
+            }
+        }
         var updatedRoadbook = roadbook
         updatedRoadbook.updatedAt = Date()
 
@@ -389,15 +471,18 @@ public class PTCustomRouteManager: NSObject {
         }
         candidateRoadbooks.sort { $0.updatedAt > $1.updatedAt }
 
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(PTRoadbookDocument(roadbooks: candidateRoadbooks))
+        let data = try await encodeLibrary(candidateRoadbooks)
+        try Task.checkCancellation()
         let result = try await PTDataPersistenceActor.shared.writeData(
             data,
             fileName: Self.roadbooksFileName,
-            revision: Int64(Date().timeIntervalSince1970 * 1_000),
+            revision: nextLibraryRevision(),
             syncToICloud: true
         )
+        guard result.didWriteLocal, !result.didSkipStaleWrite else {
+            throw PTDataPersistenceError.localWriteFailed("Roadbook library revision rejected")
+        }
+        libraryLoaded = true
         if result.cloudErrorDescription != nil {
             PTLogger.warning("roadbook.save.cloud_failed", category: .general)
         }
@@ -411,10 +496,20 @@ public class PTCustomRouteManager: NSObject {
     // 中文：导入 GPX 数据、保存原文件，再生成有界的有序路线。
     public func importRoadbook(gpxData: Data, suggestedName: String) async throws -> PTRoadbook {
         try Task.checkCancellation()
-        let trackPoints = try await Task.detached(priority: .utility) {
-            try PTGPXParser.parseTrack(data: gpxData)
-        }.value
-        let waypoints = PTGPXParser.makeRoadbookWaypoints(from: trackPoints)
+        let worker = Task.detached(priority: .utility) {
+            try Task.checkCancellation()
+            let trackPoints = try PTGPXParser.parseTrack(data: gpxData)
+            try Task.checkCancellation()
+            let waypoints = PTGPXParser.makeRoadbookWaypoints(from: trackPoints)
+            try Task.checkCancellation()
+            return waypoints
+        }
+        let waypoints = try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: {
+            worker.cancel()
+        }
+        try Task.checkCancellation()
         guard waypoints.count >= 2 else {
             throw PTRoadbookError.emptyRoute
         }
@@ -446,6 +541,10 @@ public class PTCustomRouteManager: NSObject {
     }
 
     public func deleteRoadbook(id: UUID) async throws {
+        await acquireLibrary()
+        defer { releaseLibrary() }
+        try Task.checkCancellation()
+        if !libraryLoaded { _ = try await loadLibrary() }
         guard let index = roadbooks.firstIndex(where: { $0.id == id }) else {
             throw PTRoadbookError.roadbookNotFound
         }
@@ -453,17 +552,22 @@ public class PTCustomRouteManager: NSObject {
             throw PTRoadbookError.cannotDeleteActiveRoadbook
         }
 
+        deletingRoadbookID = id
+        defer { deletingRoadbookID = nil }
         var candidateRoadbooks = roadbooks
         let deletedRoadbook = candidateRoadbooks.remove(at: index)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        let data = try encoder.encode(PTRoadbookDocument(roadbooks: candidateRoadbooks))
+        let data = try await encodeLibrary(candidateRoadbooks)
+        try Task.checkCancellation()
         let result = try await PTDataPersistenceActor.shared.writeData(
             data,
             fileName: Self.roadbooksFileName,
-            revision: Int64(Date().timeIntervalSince1970 * 1_000),
+            revision: nextLibraryRevision(),
             syncToICloud: true
         )
+        guard result.didWriteLocal, !result.didSkipStaleWrite else {
+            throw PTDataPersistenceError.localWriteFailed("Roadbook library revision rejected")
+        }
+        libraryLoaded = true
         if result.cloudErrorDescription != nil {
             PTLogger.warning("roadbook.delete.cloud_failed", category: .general)
         }
@@ -500,6 +604,7 @@ public class PTCustomRouteManager: NSObject {
     }
 
     public func startRoadbook(_ roadbook: PTRoadbook) throws {
+        guard deletingRoadbookID != roadbook.id else { throw PTRoadbookError.roadbookNotFound }
         try validate(roadbook)
         guard !PTDashboardConfig.shared.naving else {
             throw PTRoadbookError.normalNavigationActive
@@ -741,7 +846,7 @@ public class PTCustomRouteManager: NSObject {
     }
 }
 
-private struct PTRoadbookDocument: Codable, Sendable {
+private nonisolated struct PTRoadbookDocument: Codable, Sendable {
     let schemaVersion: Int
     let roadbooks: [PTRoadbook]
 
