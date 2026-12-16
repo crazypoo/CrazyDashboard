@@ -73,6 +73,7 @@ final class PTOrdinaryPerformanceMetrics {
     enum Operation: String, CaseIterable {
         case startup, announcementList, updateManifest, garageImport, ridePhotoImport
         case offlineReplayPreparation, tripListPreparation
+        case suggestionList, feedbackList
     }
 
     struct Token {
@@ -92,6 +93,10 @@ final class PTOrdinaryPerformanceMetrics {
         guard self.enabled != enabled else { return }
         self.enabled = enabled
         PTLocalAppFlags.localPerformanceMetrics.set(enabled)
+        reset()
+    }
+
+    func reset() {
         generation &+= 1
         counts.removeAll()
         samples.removeAll()
@@ -103,7 +108,11 @@ final class PTOrdinaryPerformanceMetrics {
         counts[operation] = count &+ 1
         // Sample frequently repeated list renders one in four; record the
         // low-frequency startup and explicit user IO actions individually.
-        guard operation != .announcementList || count % 4 == 0 else { return nil }
+        switch operation {
+        case .announcementList, .suggestionList, .feedbackList:
+            guard count % 4 == 0 else { return nil }
+        default: break
+        }
         return Token(operation: operation, start: ProcessInfo.processInfo.systemUptime, generation: generation)
     }
 
@@ -115,6 +124,26 @@ final class PTOrdinaryPerformanceMetrics {
         if recent.count >= 64 { recent.removeFirst() }
         recent.append(milliseconds)
         samples[token.operation] = recent
+    }
+
+    struct Summary: Sendable {
+        let operation: String
+        let sampleCount: Int
+        let meanMilliseconds: Double
+        let p95Milliseconds: Double
+        let maximumMilliseconds: Double
+    }
+
+    func summaries() -> [Summary] {
+        Operation.allCases.compactMap { operation in
+            guard let values = samples[operation], !values.isEmpty else { return nil }
+            let sorted = values.sorted()
+            let p95Index = max(0, Int(ceil(Double(sorted.count) * 0.95)) - 1)
+            return Summary(operation: operation.rawValue, sampleCount: sorted.count,
+                           meanMilliseconds: sorted.reduce(0, +) / Double(sorted.count),
+                           p95Milliseconds: sorted[p95Index],
+                           maximumMilliseconds: sorted[sorted.count - 1])
+        }
     }
 
     // Bounded value snapshot for developer inspection; no external sink.
