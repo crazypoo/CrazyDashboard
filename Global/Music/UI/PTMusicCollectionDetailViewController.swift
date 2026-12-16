@@ -42,6 +42,7 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
     private var state: PTMusicLoadState = .idle
     private var pageVisible = false
     private var authorizationTask: Task<Void, Never>?
+    private var authorizationID: UUID?
     private var playbackTask: Task<Void, Never>?
     private var playbackID: UUID?
     private var displayedTracks: [Track] = []
@@ -108,6 +109,7 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
         timeoutTask = nil
         artworkTask?.cancel()
         artworkTask = nil
+        authorizationID = nil
         authorizationTask?.cancel()
         authorizationTask = nil
         playbackID = nil
@@ -270,6 +272,9 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
 
     private func loadContent() {
         guard pageVisible else { return }
+        authorizationID = nil
+        authorizationTask?.cancel()
+        authorizationTask = nil
         loadTask?.cancel()
         timeoutTask?.cancel()
         generation &+= 1
@@ -456,9 +461,19 @@ class PTMusicCollectionDetailViewController: PTMotoBaseViewController {
             guard authorizationTask == nil else { return }
             let authorization = self.authorization
             let expectedGeneration = generation
+            let id = UUID()
+            authorizationID = id
             authorizationTask = Task { @MainActor [weak self] in
+                defer {
+                    if self?.authorizationID == id {
+                        self?.authorizationID = nil
+                        self?.authorizationTask = nil
+                    }
+                }
                 _ = await authorization.requestAuthorization()
-                guard !Task.isCancelled, let self, self.pageVisible, self.generation == expectedGeneration else { return }
+                guard !Task.isCancelled, let self, self.authorizationID == id,
+                      self.pageVisible, self.generation == expectedGeneration else { return }
+                self.authorizationID = nil
                 self.authorizationTask = nil
                 self.loadContent()
             }
