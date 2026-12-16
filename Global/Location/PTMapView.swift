@@ -69,21 +69,26 @@ class PTMapView: UIView, MAMapViewDelegate {
     private weak var phoneMapInstance: MAMapView?
     private weak var carPlayMapInstance: MAMapView?
     private var peerAvatarImages: [MCPeerID: UIImage] = [:]
+    private var presentationObservers: [NSObjectProtocol] = []
     private lazy var defaultPeerAvatar = UIImage(named: "placeholder")?.pt_toMapCircleAvatar()
     
     public override init(frame: CGRect) {
         super.init(frame: frame)
         setupUI()
         
-        NotificationCenter.default.addObserver(self, selector: #selector(handlePeerLocationUpdate(_:)), name: PTPeerLocationDidUpdateNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(handlePeerLeave(_:)), name: PTPeerDidLeaveNetworkNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(handlePeerAvatarUpdate(_:)), name: PTPeerAvatarDidUpdateNotification, object: nil)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(handleNavigationStateChange(_:)),
-            name: PTNavigationSessionCoordinator.stateDidChangeNotification,
-            object: nil
-        )
+        let center = NotificationCenter.default
+        presentationObservers.append(center.addObserver(forName: PTPeerLocationDidUpdateNotification, object: nil, queue: .main) { [weak self] notification in
+            MainActor.assumeIsolated { self?.handlePeerLocationUpdate(notification) }
+        })
+        presentationObservers.append(center.addObserver(forName: PTPeerDidLeaveNetworkNotification, object: nil, queue: .main) { [weak self] notification in
+            MainActor.assumeIsolated { self?.handlePeerLeave(notification) }
+        })
+        presentationObservers.append(center.addObserver(forName: PTPeerAvatarDidUpdateNotification, object: nil, queue: .main) { [weak self] notification in
+            MainActor.assumeIsolated { self?.handlePeerAvatarUpdate(notification) }
+        })
+        presentationObservers.append(center.addObserver(forName: PTNavigationSessionCoordinator.stateDidChangeNotification, object: nil, queue: .main) { [weak self] notification in
+            MainActor.assumeIsolated { self?.handleNavigationStateChange(notification) }
+        })
         
         PTGCDManager.shared.delayOnMain(time: 0.55) { [weak self] in
             guard let self else { return }
@@ -92,7 +97,8 @@ class PTMapView: UIView, MAMapViewDelegate {
         }
     }
     
-    deinit {
+    @MainActor deinit {
+        presentationObservers.forEach { NotificationCenter.default.removeObserver($0) }
         NotificationCenter.default.removeObserver(self)
     }
 
@@ -280,16 +286,13 @@ extension PTMapView {
               let peerID = userInfo["peerID"] as? MCPeerID,
               let avatarImage = userInfo["avatarImage"] as? UIImage else { return }
 
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let phone = self.peerAnnotations[peerID],
-                  phone.avatarImage !== avatarImage else { return }
-            phone.avatarImage = avatarImage
-            self.carPlayPeerAnnotations[peerID]?.avatarImage = avatarImage
-            let circularAvatar = avatarImage.pt_toMapCircleAvatar()
-            self.peerAvatarImages[peerID] = circularAvatar
-            for (map, annotation) in self.peerSurfaces(for: peerID) {
-                map.view(for: annotation)?.image = circularAvatar
-            }
+        guard let phone = peerAnnotations[peerID], phone.avatarImage !== avatarImage else { return }
+        phone.avatarImage = avatarImage
+        carPlayPeerAnnotations[peerID]?.avatarImage = avatarImage
+        let circularAvatar = avatarImage.pt_toMapCircleAvatar()
+        peerAvatarImages[peerID] = circularAvatar
+        for (map, annotation) in peerSurfaces(for: peerID) {
+            map.view(for: annotation)?.image = circularAvatar
         }
     }
 
