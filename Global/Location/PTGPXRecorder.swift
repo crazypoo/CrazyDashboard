@@ -26,7 +26,7 @@ extension PTiCloudFileManager {
                     fileName: fileName,
                     downloadTimeout: 8
                 )
-                PTNSLogConsole("gpx.cache.ready")
+                PTLogger.debug("gpx.cache.ready", category: .general)
                 completion(localURL)
             } catch {
                 PTLogger.warning("gpx.restore.failed", category: .general)
@@ -50,9 +50,9 @@ extension PTiCloudFileManager {
                 if result.cloudErrorDescription != nil {
                     PTLogger.warning("gpx.cloud_delete.failed", category: .general)
                 } else if result.didDeleteCloud {
-                    PTNSLogConsole("gpx.cloud_delete.completed")
+                    PTLogger.debug("gpx.cloud_delete.completed", category: .general)
                 } else {
-                    PTNSLogConsole("gpx.cloud_delete.not_found")
+                    PTLogger.debug("gpx.cloud_delete.not_found", category: .general)
                 }
             } catch {
                 PTLogger.warning("gpx.cloud_delete.failed", category: .general)
@@ -424,7 +424,7 @@ public class PTGPXRecorder: NSObject {
         if result.cloudErrorDescription != nil {
             PTLogger.warning("gpx.export.cloud_sync_failed", category: .general)
         } else {
-            PTNSLogConsole("gpx.export.saved")
+            PTLogger.debug("gpx.export.saved", category: .general)
         }
         return resolvedFileName
     }
@@ -629,7 +629,7 @@ extension PTGPXRecorder {
     public func deleteTrack(_ track: PTRideHistoryModel) -> Bool {
         do {
             try FileManager.default.removeItem(at: track.fileURL)
-            PTNSLogConsole("gpx.delete.completed")
+            PTLogger.debug("gpx.delete.completed", category: .general)
             return true
         } catch {
             PTLogger.warning("gpx.delete.failed", category: .general)

@@ -7,6 +7,7 @@
 
 import UIKit
 import PooTools
+import PToolsLogging
 import SnapKit
 import CoreLocation
 internal import CarPlay
@@ -84,7 +85,7 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
             guard let scene = notification.object as? UIScene,
                   scene.session.role == .carTemplateApplication else { return }
             Task { @MainActor [weak self] in
-                PTNSLogConsole("🔗 CarPlay 刚刚连接！让手机界面做出反应")
+                PTLogger.debug("carplay.presentation.connected", category: .ui)
                 self?.updateMapModeForCarPlayConnection(isActive: true)
             }
         })
@@ -93,7 +94,7 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
             guard let scene = notification.object as? UIScene,
                   scene.session.role == .carTemplateApplication else { return }
             Task { @MainActor [weak self] in
-                PTNSLogConsole("🔌 CarPlay 刚刚断开！恢复手机界面")
+                PTLogger.debug("carplay.presentation.disconnected", category: .ui)
                 self?.updateMapModeForCarPlayConnection(isActive: false)
             }
         })

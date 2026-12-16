@@ -1240,7 +1240,7 @@ public class PTTripManager: NSObject {
         let finalDistance = currentDistanceKm
         
         guard durationMin > 0 || finalDistance > 0.1 else {
-            PTNSLogConsole("⚠️ [行程记录] 本次连接时间过短或未产生位移，已忽略。")
+            PTLogger.debug("trip.history.insufficient_ride", category: .database)
             let checkpointTask = blackBoxCheckpointTask
             Task {
                 _ = await checkpointTask?.value
@@ -1438,7 +1438,7 @@ public class PTTripManager: NSObject {
         )
         manualBlackBoxEvents.append(event)
         checkpointBlackBoxIfNeeded(force: true)
-        PTNSLogConsole("📍 [Moto Black Box] 已加入手动事件标记")
+        PTLogger.debug("trip.blackbox.manual_event", category: .general)
         return true
     }
 

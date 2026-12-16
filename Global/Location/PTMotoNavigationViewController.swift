@@ -7,6 +7,7 @@
 
 import UIKit
 import PooTools
+import PToolsLogging
 import SnapKit
 import CoreLocation
 import MapKit
@@ -669,7 +670,7 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
         blockObserverTokens.append(NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { notification in
             guard let scene = notification.object as? UIScene,
                   scene.session.role == .carTemplateApplication else { return }
-            PTNSLogConsole("🔗 CarPlay 刚刚连接！让手机界面做出反应")
+            PTLogger.debug("carplay.presentation.connected", category: .ui)
         })
         
         blockObserverTokens.append(NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] notification in
@@ -684,7 +685,7 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
             guard let scene = notification.object as? UIScene,
                   scene.session.role == .carTemplateApplication else { return }
             Task { @MainActor [weak self] in
-                PTNSLogConsole("🔌 CarPlay 刚刚断开！恢复手机界面")
+                PTLogger.debug("carplay.presentation.disconnected", category: .ui)
                 self?.updateMapModeForCarPlayConnection(isActive: false)
             }
         })

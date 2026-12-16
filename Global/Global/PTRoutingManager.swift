@@ -311,7 +311,7 @@ public final class PTRoutingManager: NSObject {
             return .completed
 
         case .toggleAntiTheft(let enable):
-            PTNSLogConsole("🗣️ [路由引擎] 收到外部指令：防盗系统设置 -> \(enable ? "开启" : "关闭")")
+            PTLogger.debug("route.anti_theft.requested", category: .security)
             PTAntiTheftManager.shared.setMonitoringEnabled(enable)
             if enable {
                 PTMessagePusher.pushToDashboard(

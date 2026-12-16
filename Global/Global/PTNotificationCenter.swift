@@ -174,7 +174,7 @@ public final class PTNotificationCenter: NSObject {
             if error != nil {
                 PTLogger.warning("notification.delivery.failed", category: .general)
             } else {
-                PTNSLogConsole("🚀 [消息推送] 消息已提交给 iOS 通知中心；是否由 XP400 通过系统 ANCS 显示取决于配对和系统设置。")
+                PTLogger.debug("notification.system.submitted", category: .general)
             }
         }
     }

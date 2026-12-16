@@ -8,6 +8,7 @@
 import UIKit
 import SnapKit
 import PooTools
+import PToolsLogging
 internal import CarPlay
 import AMapNaviKit
 
@@ -70,7 +71,7 @@ final class ViewController: UIViewController {
                   scene.session.role == .carTemplateApplication else { return }
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                PTNSLogConsole("🔗 CarPlay 刚刚连接！让手机界面做出反应")
+                PTLogger.debug("carplay.phone.connection_changed", category: .ui)
                 
                 if PTDashboardConfig.shared.naving,PTDashboardConfig.shared.blueConnected {
                     updateMapModeForCarPlayConnection(isActive: false)
@@ -84,7 +85,7 @@ final class ViewController: UIViewController {
             guard let scene = notification.object as? UIScene,
                   scene.session.role == .carTemplateApplication else { return }
             Task { @MainActor [weak self] in
-                PTNSLogConsole("🔌 CarPlay 刚刚断开！恢复手机界面")
+                PTLogger.debug("carplay.phone.disconnected", category: .ui)
                 self?.updateMapModeForCarPlayConnection(isActive: false)
             }
         })
@@ -145,7 +146,7 @@ final class ViewController: UIViewController {
         // 这里什么都不需要做！
         // 它的唯一使命就是拦截点击，让底层的 CarPlay 系统收不到点击信号。
         // 系统收不到信号，顶部的原生导航栏（返回按钮）就永远不会隐藏了。
-        PTNSLogConsole("🚗 [CarPlay] 背景点击被成功拦截，原生导航栏保持常驻。")
+        PTLogger.debug("carplay.background_tap.intercepted", category: .ui)
     }
 
     @objc func carplayStopNav() {

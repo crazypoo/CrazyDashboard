@@ -10,6 +10,7 @@
 import CoreLocation
 import Foundation
 import PooTools
+import PToolsLogging
 import UserNotifications
 
 // EN: Explicit states make the UI and notification actions distinguish waiting, armed and unverifiable conditions.
@@ -218,7 +219,7 @@ public final class PTAntiTheftManager: NSObject {
 
         expectedShutdownUntil = now.addingTimeInterval(shutdownGracePeriod)
         updateSnapshot(state: .gracePeriod, freshAt: now)
-        PTNSLogConsole("🛡️ [防盗系统] 用户已开启监控，检测到新鲜熄火状态，进入关机宽限期。")
+        PTLogger.debug("security.monitoring.grace_period", category: .security)
         PTMOTOParkingManager.shared.saveCurrentLocationAsParkingSpot()
         recordTimeline(
             kind: .monitoringArmed,
@@ -242,7 +243,7 @@ public final class PTAntiTheftManager: NSObject {
         pendingDisconnectWork = nil
         updateSnapshot(state: .waitingForVehicleState)
         if hadMonitoringState {
-            PTNSLogConsole("🔓 [防盗系统] 检测到引擎运转，解除警戒。")
+            PTLogger.debug("security.monitoring.disarmed", category: .security)
             recordTimeline(
                 kind: .monitoringDisarmed,
                 severity: .info,
@@ -266,7 +267,7 @@ public final class PTAntiTheftManager: NSObject {
         if snapshot.state == .gracePeriod,
            let expectedShutdownUntil,
            Date() < expectedShutdownUntil {
-            PTNSLogConsole("ℹ️ [防盗系统] 宽限期内断连，不触发报警。")
+            PTLogger.debug("security.grace_period.disconnect", category: .security)
             self.expectedShutdownUntil = nil
             updateSnapshot(state: .waitingForVehicleState)
             recordTimeline(
@@ -334,11 +335,11 @@ public final class PTAntiTheftManager: NSObject {
             }
 
             let distance = currentLocation.distance(from: anchorLocation)
-            PTNSLogConsole("📐 [防盗系统] 手机距离停车点 (distance) 米。")
+            PTLogger.debug("security.proximity.checked", category: .security)
             if distance <= self.nearbyRadius {
                 self.triggerTheftAlarm()
             } else {
-                PTNSLogConsole("✅ [防盗系统] 骑手已离开停车点，断连视为正常。")
+                PTLogger.debug("security.disconnect.cleared", category: .security)
                 self.updateSnapshot(state: .waitingForVehicleState)
                 self.recordTimeline(
                     kind: .monitoringDisarmed,
@@ -380,7 +381,7 @@ public final class PTAntiTheftManager: NSObject {
             userInfo: ["pt_notification_kind": PTAppNotificationKind.antiTheft.rawValue]
         )
         PTNotificationCenter.schedule(request) { result in
-            PTNSLogConsole("[防盗系统] 通知投递结果: \(String(describing: result))")
+            PTLogger.debug("security.notification.completion", category: .security)
         }
         recordTimeline(
             kind: .alarmTriggered,

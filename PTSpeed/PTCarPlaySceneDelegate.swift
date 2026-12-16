@@ -8,6 +8,7 @@
 import UIKit
 internal import CarPlay
 import PooTools
+import PToolsLogging
 import SnapKit
 
 let CarPlayDidDisconnectNotification = NSNotification.Name("CarPlayDidDisconnectNotification")
@@ -90,12 +91,12 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
     }
     
     @objc private func handleCarPlayBack() {
-        PTNSLogConsole("🚗 [CarPlay] 收到返回指令，正在退回上一级模板...")
+        PTLogger.debug("carplay.template.back_requested", category: .ui)
         
         // 1. 让 CarPlay 系统的管家弹出模板 (返回主菜单)
         self.interfaceController?.popTemplate(animated: true, completion: { [weak self] finished, error in
             guard finished, error == nil else {
-                PTNSLogConsole("⚠️ [CarPlay] 返回模板未完成，保留当前界面。")
+                PTLogger.warning("carplay.template.back_incomplete", category: .ui)
                 return
             }
             // 2. 动画结束后，同步清空底层的 UIViewController
@@ -110,7 +111,7 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
                                       viewController: UIViewController,
                                       afterPresentation: (() -> Void)? = nil) {
         guard let interfaceController else {
-            PTNSLogConsole("⚠️ [CarPlay] 当前没有可用的 interfaceController。")
+            PTLogger.warning("carplay.interface.unavailable", category: .ui)
             return
         }
 
@@ -121,7 +122,7 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
             DispatchQueue.main.async {
                 guard let self else { return }
                 guard finished, error == nil else {
-                    PTNSLogConsole("⚠️ [CarPlay] 模板展示失败，清理未完成的界面。")
+                    PTLogger.warning("carplay.template.presentation_failed", category: .ui)
                     self.dashboardVC.clearChildVC()
                     return
                 }
@@ -137,7 +138,7 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
         
         let templateA = CPMapTemplate()
         let changeThemeButton = CPMapButton(handler: { _ in
-            PTNSLogConsole("🚗 [CarPlay] 原生悬浮按钮被点击了！")
+            PTLogger.debug("carplay.map_button.tapped", category: .ui)
         })
         changeThemeButton.image = UIImage(systemName: "paintbrush.fill")
         templateA.mapButtons = [changeThemeButton]
@@ -148,11 +149,11 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
 
 
     private func navigateToScreenA() {
-        PTNSLogConsole("🚗 [CarPlay] 点击了按钮 A，正在跳转...")
+        PTLogger.debug("carplay.screen_a.requested", category: .ui)
         
         let templateA = CPMapTemplate()
         let changeThemeButton = CPMapButton(handler: { _ in
-            PTNSLogConsole("🚗 [CarPlay] 原生悬浮按钮被点击了！")
+            PTLogger.debug("carplay.map_button.tapped", category: .ui)
         })
         changeThemeButton.image = UIImage(systemName: "paintbrush.fill")
         templateA.mapButtons = [changeThemeButton]
@@ -164,11 +165,11 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
     }
     
     private func navigateToScreenB() {
-        PTNSLogConsole("🚗 [CarPlay] 点击了按钮 B，正在跳转...")
+        PTLogger.debug("carplay.screen_b.requested", category: .ui)
         
         let templateB = CPMapTemplate()
         let changeThemeButton = CPMapButton(handler: { _ in
-            PTNSLogConsole("🚗 [CarPlay] 原生悬浮按钮被点击了！")
+            PTLogger.debug("carplay.map_button.tapped", category: .ui)
         })
         changeThemeButton.image = UIImage(systemName: "paintbrush.fill")
         templateB.mapButtons = [changeThemeButton]
@@ -187,12 +188,12 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
             name: CarPlayDidDisconnectNotification,
             object: nil
         )
-        PTNSLogConsole("📱 [CarPlay] Scene已断开，发送恢复通知。")
+        PTLogger.debug("carplay.scene.disconnected", category: .lifecycle)
     }
     
     func templateDidDisappear(_ aTemplate: CPTemplate, animated: Bool) {
                     
-        PTNSLogConsole("🚗 [CarPlay] 检测到返回操作，已同步弹出 ViewController。")
+        PTLogger.debug("carplay.template.back_completed", category: .ui)
     }
 
     func sceneDidBecomeActive(_ scene: UIScene) {
