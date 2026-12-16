@@ -608,11 +608,31 @@ public class PTRouteSnapshotManager: NSObject, MAMapViewDelegate {
                     return
                 }
                 self.writeTask = Task { @MainActor [weak self] in
-                    let encoder = Task.detached(priority: .utility) { image.jpegData(compressionQuality: 0.8) }
-                    let data = await withTaskCancellationHandler {
-                        await encoder.value
-                    } onCancel: {
-                        encoder.cancel()
+                    let data: Data?
+                    if image.imageOrientation == .up, let bitmap = image.cgImage {
+                        // Only an immutable bitmap crosses the actor boundary.
+                        // ImageIO owns its mutable buffer entirely on the worker.
+                        let encoder = Task.detached(priority: .utility) { () -> Data? in
+                            guard !Task.isCancelled else { return nil }
+                            let buffer = NSMutableData()
+                            guard let destination = CGImageDestinationCreateWithData(
+                                buffer as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil
+                            ) else { return nil }
+                            CGImageDestinationAddImage(destination, bitmap, [
+                                kCGImageDestinationLossyCompressionQuality: 0.8
+                            ] as CFDictionary)
+                            guard CGImageDestinationFinalize(destination), !Task.isCancelled else { return nil }
+                            return buffer as Data
+                        }
+                        data = await withTaskCancellationHandler {
+                            await encoder.value
+                        } onCancel: {
+                            encoder.cancel()
+                        }
+                    } else {
+                        // Preserve UIKit orientation/CI-backed snapshot behavior
+                        // for the exceptional path without sending UIImage away.
+                        data = Task.isCancelled ? nil : image.jpegData(compressionQuality: 0.8)
                     }
                     guard let self, self.active?.id == id else { return }
                     guard !Task.isCancelled, let data, self.active?.hasDemand == true, self.stillHasReport(request) else {
