@@ -1165,3 +1165,22 @@ Start HEAD `f7a7da0b6e02f086a96bb61f6ee2bb562ef27fe2`. Reopened uploaded CD-MODE
 ### BP cumulative accounting
 
 **95/120 (79.17%)** source implemented + retained + documented; **80 code/fixture implemented (66.67%)**, 15 partial, 8 retained, 7 documented, 10 pending. 105 advances to scoped source implementation; 102/103 remain partial; 067 measurement-conditional. No full-source or 120-task closure claim.
+
+
+## Continuation BQ — ordinary UI ownership and terminal task cleanup
+
+Start HEAD `b4c6be558484f4959386d86ca0d1938e3efb982a`. Original uploaded CD-MODERN revision (4) remains authoritative; acceptance delegated to user.
+
+- `a295c54da0085f980fc4c41153542bc397ea31d1`: 102/103, garage ordinary presentation subscriptions use main queue, appearance generation, explicit removal on departure and teardown, fresh read on return. No changes to garage synchronization or vehicle commands.
+- `8806709da92c04a087e1d1e135c457e845f54fbd`: 102/103, ride summary and black-box notification handlers bridge to main, final selector cleanup; hidden black-box presentation ignores obsolete notification. Existing readiness publication and group-safety start/stop retained.
+- `865cb79e98b7001b26dda4d5f4fe1d52f102907c`: 102/103, shared permission request still completes independently, hidden alarm page no longer renders its result; reappearance reads coordinator state.
+- `d8ac1e4cf008baf1377e93f0948435895cc58933`: 102/103, stable new-draft UUID, weak navigation action closures, save owner UUID and terminal cleanup, disabled save button while outstanding, cancellation/visible foreground top-owner checks before pop or error presentation. Preserve library transaction and navigation algorithm. Cancellation cannot undo a durable save already committed.
+- `49c3d44d289125003ca14a01f664933e791a64a2`: 102/103, feedback history clears matching refresh task and ends refresh in defer; explicit MainActor teardown. Feedback persistence and reconciliation unchanged.
+- `a9de1f8e748ba21eddbd2db7c151b34791d47d4f`: 103, base page releases current delayed status-bar task even if its scene is no longer active. Existing BLE delegate and command behavior untouched.
+- Scoped audit: inspected ordinary garage, vehicle-health, road-surface, lyrics, alarm, ride experience/safety, feedback history, roadbook editor, music artwork views, trip-stat timer, launch and base presentation paths. Mixed navigation/CarPlay/map and vehicle-dependent callbacks remain separate review boundaries; no unsafe SDK-object transfer or broad actor annotation on frozen delegates. 102/103 remain partial rather than claiming exhaustive closure from indexed review alone.
+- BQ compare: 6 source commits, 6 Swift paths, 104 additions / 40 deletions. Baseline compare 168 paths, zero protected matches across 111 listed paths and Global/BLE/OBD. Compare-based only, no recursive target membership verification.
+- No Xcode build, XCTest, Actions, real device/vehicle or performance verification executed. No signing, dependencies, entitlements, publishing or automation change.
+
+### BQ cumulative accounting
+
+**95/120 (79.17%)** source implemented + retained + documented; **80 code/fixture implemented (66.67%)**, 15 partial, 8 retained, 7 documented, 10 pending. 102/103 strengthened but not promoted without exhaustive source evidence; 067 measurement-conditional. No claim of all-source closure.
