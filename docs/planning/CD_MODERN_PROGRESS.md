@@ -612,6 +612,24 @@ Start checkpoint `0ff4082921cd1c2158f99307b4ee10ee13870ea8`. Original CD-MODERN-
 - GitHub compare from AO to code checkpoint: six commits, no divergence, three paths (PTCrazyTracePlatform, PTVehicleTwinViewController, PTRideExperienceViewController). Mixed files only offline reader/export manifest/explicit UI import and scalar export preflight. No protected transport, raw recorder, protocol, project, dependency, compatibility, entitlement, signing or PTools repository changes. Scoped compare only, not full recursive freeze gate.
 - No Xcode build, XCTest, Actions invocation, simulator/device or performance runs. No measured gains or runtime acceptance claimed. No Apple account/signing/distribution operations.
 
+Historical table superseded by the cumulative table below.
+
+## Continuation batch AQ — ordinary appearance, feedback detail, and Peugeot presentation diff
+
+Start checkpoint `43a36d5a94931739395819b3f4f0a01296a6e3a3`. Original CD-MODERN-001–120 plan reopened (mandatory freeze, Phase 04/05/11). User owns build and runtime verification.
+
+- 037/038: inspect pinned PToolsTheme PTThemeResolver, palette, typography and current compatibility product graph. The app's existing ordinary navigation/status titles and base view use a black/white design. Introduce native scoped PTOrdinaryPageTheme in existing feedback presentation file and apply it to eight ordinary pages (announcement list/detail, suggestion list/detail, feedback center/compose/list/detail). Apply local dark traits and semantic background, grouped table surface and separator; announcement/suggestion primary text uses semantic label. No global trait/registry change, vehicle palette or safety resolver change. This is partial 037, not adoption of PToolsTheme; light-mode opt-in and direct product declaration remain. High-contrast behavior requires device acceptance.
+- 032/038/106/107: feedback detail uses measured navigation inset, safe-area bottom, scalable body text and minimum 44pt issue link, local trait display scale for separator, selected app language instead of system preferred language for developer reply and date formatting. Existing epoch milliseconds, model, CloudKit fields and external issue link remain unchanged.
+- 043/047: Peugeot ordinary display labels only assign when formatted string changes; availability, unit conversion, zero/unavailable values, speedometer updates and shift-light callbacks retain original semantics. Install existing layout and startup sweep once instead of accumulating repeated SnapKit constraints on orientation callbacks. Preserve original delegate calls, connection behavior and weather layout forwarding. No new debounce or delay on warnings or speed. Broader dashboard coalescing remains partial.
+- 040: inspect fixed upstream package target sources and verify PTLanguage is owned by ptools. Replace umbrella import in ordinary narrative service with explicit ptools; keep PToolsLogging. No app project or compatibility product change; direct target product declarations and compilation remain open.
+
+## Cumulative implementation accounting (2026-12-16, continuation AQ)
+
+- Code checkpoint `56fab731d217270be5d8cde9c62ae28e41310099`. Twelve source commits, eleven changed source files; no divergence from AP. 037 advances pending to partial; no new full-scope task promoted.
+- Code implemented 63/120 (52.50%); partial 31; retained 8; documented 2; pending 16. Code + retained + documented 73/120 (60.83%); 47 remain without complete source/decision/document closure including original verification gates.
+- Scoped GitHub compare: announcement/suggestion four pages, feedback center/compose/detail/list/presentation, Peugeot dashboard controller, ride narrative service. No protected BLE/OBD paths, protocol or raw recording, compatibility, project/dependency, entitlement, signing or PTools repository changes. Mixed dashboard file edits limited to display and layout. Not a full recursive freeze check.
+- No Xcode build, XCTest, Actions invocation, simulator/device or performance runs; no measured performance or runtime acceptance claimed. No Apple account/signing/distribution operations.
+
 | Task | Status |
 |---|---|
 | CD-MODERN-001 | PARTIAL |
@@ -645,22 +663,22 @@ Start checkpoint `0ff4082921cd1c2158f99307b4ee10ee13870ea8`. Original CD-MODERN-
 | CD-MODERN-029 | CODE IMPLEMENTED — prior scene-owned update/feedback presentation plus explicitly cancelled update presentation task on resignation/disconnect; verification delegated |
 | CD-MODERN-030 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-031 | PARTIAL — prior explicit scene-owned presentations, weather layout and owner HUD; window-as-owner HUD resolves the actual UIWindow; ordinary notification retry remains bounded by 60-second pending lifetime, wakes on scene activation and new tap, avoids repeated polling without an active application scene. Frozen connection/configuration/navigation/developer paths retained; wider audit remains |
-| CD-MODERN-032 | PARTIAL — prior measured navigation insets plus weather overlay bounds-sensitive geometry and scene-owned dashboard rotation layout; remaining transitions and pages remain |
+| CD-MODERN-032 | PARTIAL — previous measured navigation insets and scene weather layout plus feedback detail measured top inset and safe-area bottom; broader transition/page audit remains |
 | CD-MODERN-033 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-034 | RETAINED — pinned system-like default and Reduce Motion reviewed; no experimental fluid opt-in |
 | CD-MODERN-035 | CODE IMPLEMENTED — ordinary row, preference and feedback presenter extracted; original vehicle configuration confirmation/timers/commands retained; verification delegated |
 | CD-MODERN-036 | PARTIAL — shared native PTOrdinaryContentStateView, original music alias, cached content precedence and localized retry; empty ordinary announcement, suggestion and My Feedback loads now use a lazy static bounded skeleton without fake rows or recurring animation. Earlier history/attachment states retained. Pinned collection overlay is internal to PTCollectionView and current lists are UITableView; PToolsContentState fixed text/not directly linked. Wider page coverage remains |
-| CD-MODERN-037 | PENDING — pinned PToolsTheme is not linked by current compatibility product; ordinary feedback UI uses native semantic colors without changing dashboard safety palette; candidate integration remains |
-| CD-MODERN-038 | PARTIAL — prior permissions, accessible skeleton and retry controls plus ordinary trace summary native action menu, Dynamic Type row/label, 44pt page/retry targets and localized state text (zh-Hans/zh-Hant/en/es fallback); broader accessibility audit remains |
+| CD-MODERN-037 | PARTIAL — scoped PTOrdinaryPageTheme native semantic dark appearance applied to eight announcement/community/feedback pages to match existing black navigation/status design; list background/separator semantic and detail labels consistent. Pinned PToolsTheme not directly linked, system light-mode opt-in and direct product adoption deferred; no instrument safety or global palette change |
+| CD-MODERN-038 | PARTIAL — previous permission and accessibility improvements plus ordinary semantic color contrast, feedback detail Dynamic Type and minimum 44pt issue link; broader accessibility audit remains |
 | CD-MODERN-039 | CODE IMPLEMENTED — ordered AppDelegate launch stages preserve existing protected service restoration; local temporary-file recovery scheduled independently, Spotlight work deferred and developer overlay lazy, MusicKit passive bootstrap once per process with explicit page permission independent and shared subscription reads. Feedback/Community local configuration separated from remote reconciliation, process-once startup schedule, shared asynchronous page retry and foreground configuration preflight; no added automatic permission or changed consent/transport. Startup latency and lifecycle acceptance delegated |
-| CD-MODERN-040 | PARTIAL |
+| CD-MODERN-040 | PARTIAL — earlier explicit module imports plus ordinary narrative service now imports actual pinned ptools PTLanguage owner, existing PToolsLogging retained; no project dependency change; direct target product declaration and compiler verification remain |
 | CD-MODERN-041 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-042 | CODE IMPLEMENTED — immutable dashboard display values and shared per-field presentation comparison; verification delegated |
-| CD-MODERN-043 | PARTIAL — dashboard motion display groups deduplicated without delaying warning callbacks |
+| CD-MODERN-043 | PARTIAL — prior motion display groups plus Peugeot ordinary odometer, trip, consumption, range, speed and temperature/voltage labels only assign changed strings, no delay, source/freshness/safety callback changes; broader dashboard refresh audit remains |
 | CD-MODERN-044 | CODE IMPLEMENTED — page and scene visibility, stop active sweep/reset/display-link and ordinary gauge layer animations, restore latest resolver values without replaying sweep; verification delegated |
 | CD-MODERN-045 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-046 | CODE IMPLEMENTED — verification pending |
-| CD-MODERN-047 | CODE IMPLEMENTED — verification pending |
+| CD-MODERN-047 | CODE IMPLEMENTED — prior dashboard layout cache plus Peugeot layout installed once rather than repeated orientation constraint creation, existing orientation service/delegate calls retained; verification delegated |
 | CD-MODERN-048 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-049 | CODE IMPLEMENTED — verification pending |
 | CD-MODERN-050 | PENDING |
@@ -719,8 +737,8 @@ Start checkpoint `0ff4082921cd1c2158f99307b4ee10ee13870ea8`. Original CD-MODERN-
 | CD-MODERN-103 | PARTIAL — prior owner/generation gates plus explicit Twin import selection and picker identity, stop/exit cancellation before late replay start, offline summary owner/generation and worker cancellation, balanced security scope per page. Wider lifecycle audit remains |
 | CD-MODERN-104 | PARTIAL — prior immutable bitmap/media, attachments and replay snapshots plus Sendable payload-free Trace summary rows/page crossing worker boundary; no raw protocol data in new UI projection; wider compiler audit remains |
 | CD-MODERN-105 | PARTIAL — prior bounded IO plus new summary-only 1 MiB manifest/metadata budgets, 32-row UI page and bounded stream batches, utility worker with cancellation, no per-event manifest domain array. Existing full legacy replay and redaction still materialize documents, package verification rescans all streams per page; broader IO remains |
-| CD-MODERN-106 | PARTIAL — repository validates supported schema before decode and preserves existing JSON/date/float contracts; PToolsModel/Date candidate and fixture coverage remain |
-| CD-MODERN-107 | PARTIAL — prior measured nav insets and native layouts plus measured top inset and safe-area stack layout in read-only trace summary page; PToolsConstraintLayout adoption remains |
+| CD-MODERN-106 | PARTIAL — prior repository schema and date contracts plus feedback reply display uses selected app language and matching formatter locale, epoch milliseconds unchanged; PToolsModel/Date adoption and fixture coverage remain |
+| CD-MODERN-107 | PARTIAL — prior measured navigation and native layouts plus feedback detail safe-area/measured inset, scene trait display scale divider and Peugeot single layout install; PToolsConstraintLayout adoption remains |
 | CD-MODERN-108 | PENDING |
 | CD-MODERN-109 | DOCUMENTED — candidate and existing upstream API comparison |
 | CD-MODERN-110 | DOCUMENTED — isolated generic proposals in app repository only |
