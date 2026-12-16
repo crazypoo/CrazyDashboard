@@ -452,6 +452,22 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         settingsContentStack.addArrangedSubview(shortCut)
         settingsContentStack.addArrangedSubview(shortcutsButton)
         settingsContentStack.addArrangedSubview(socialStackView)
+        #if DEBUG
+        let diagnostics = UIButton(type: .system)
+        diagnostics.setTitle("Local performance (Debug)", for: .normal)
+        diagnostics.titleLabel?.font = .preferredFont(forTextStyle: .body)
+        diagnostics.titleLabel?.adjustsFontForContentSizeCategory = true
+        diagnostics.titleLabel?.numberOfLines = 0
+        diagnostics.addAction(UIAction { [weak self] _ in
+            guard let self, self.presentedViewController == nil,
+                  let navigation = self.navigationController,
+                  navigation.topViewController === self,
+                  self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
+            navigation.pushViewController(PTLocalPerformanceViewController(), animated: true)
+        }, for: .touchUpInside)
+        settingsContentStack.addArrangedSubview(diagnostics)
+        diagnostics.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        #endif
         settingsContentStack.addArrangedSubview(versionLabel)
 
         dashBoardColorButton.snp.makeConstraints { make in
@@ -1209,3 +1225,101 @@ private enum PTSettingsPresentation {
             })
     }
 }
+
+
+#if DEBUG
+// Debug-only consumer of fixed, local aggregate timing values. No export,
+// automatic polling, payload inspection, or developer safety-gate access.
+@MainActor
+private final class PTLocalPerformanceViewController: PTMotoBaseViewController {
+    private let enabledSwitch = UISwitch()
+    private let output = UILabel()
+    private let summary = UILabel()
+    private let scroll = UIScrollView()
+    private var topConstraint: Constraint?
+    private var lastInset: CGFloat?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        PTOrdinaryPageTheme.apply(to: view)
+        pt_Title = "Local performance"
+        let title = UILabel()
+        title.text = "Record local timings"
+        title.font = .preferredFont(forTextStyle: .body)
+        title.adjustsFontForContentSizeCategory = true
+        enabledSwitch.accessibilityLabel = title.text
+        enabledSwitch.addTarget(self, action: #selector(changeEnabled), for: .valueChanged)
+        let row = PTSettingsPresentation.makeSettingRow(title: title, control: enabledSwitch)
+        summary.text = "Debug only. Timings are retained in memory, up to 64 per operation; lists are sampled. No upload. Values measure elapsed preparation time, not frame rate."
+        summary.textColor = .secondaryLabel
+        summary.font = .preferredFont(forTextStyle: .footnote)
+        summary.adjustsFontForContentSizeCategory = true
+        summary.numberOfLines = 0
+        output.font = .preferredFont(forTextStyle: .body)
+        output.adjustsFontForContentSizeCategory = true
+        output.textColor = .label
+        output.numberOfLines = 0
+        let refresh = UIButton(type: .system)
+        refresh.setTitle("Refresh", for: .normal)
+        refresh.addTarget(self, action: #selector(render), for: .touchUpInside)
+        let reset = UIButton(type: .system)
+        reset.setTitle("Clear local timings", for: .normal)
+        reset.addTarget(self, action: #selector(clearTimings), for: .touchUpInside)
+        for button in [refresh, reset] {
+            button.titleLabel?.font = .preferredFont(forTextStyle: .body)
+            button.titleLabel?.adjustsFontForContentSizeCategory = true
+            button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        }
+        let stack = UIStackView(arrangedSubviews: [row, summary, refresh, reset, output])
+        stack.axis = .vertical
+        stack.spacing = 16
+        view.addSubview(scroll)
+        scroll.addSubview(stack)
+        scroll.snp.makeConstraints {
+            topConstraint = $0.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
+            $0.leading.trailing.equalToSuperview()
+            $0.bottom.equalTo(view.safeAreaLayoutGuide)
+        }
+        stack.snp.makeConstraints {
+            $0.edges.equalTo(scroll.contentLayoutGuide).inset(16)
+            $0.width.equalTo(scroll.frameLayoutGuide).offset(-32)
+        }
+        render()
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        render()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+              lastInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastInset = inset
+        topConstraint?.update(inset: inset)
+    }
+
+    @objc private func changeEnabled() {
+        PTOrdinaryPerformanceMetrics.shared.setEnabled(enabledSwitch.isOn)
+        render()
+    }
+
+    @objc private func clearTimings() {
+        PTOrdinaryPerformanceMetrics.shared.reset()
+        render()
+    }
+
+    @objc private func render() {
+        let metrics = PTOrdinaryPerformanceMetrics.shared
+        enabledSwitch.setOn(metrics.enabled, animated: false)
+        let rows = metrics.summaries()
+        output.text = rows.isEmpty ? (metrics.enabled ? "No samples yet." : "Recording is off.") : rows.map {
+            "\($0.operation) — n=\($0.sampleCount)\n" +
+            String(format: "Mean %.2f ms · P95 %.2f ms · Max %.2f ms",
+                   $0.meanMilliseconds, $0.p95Milliseconds, $0.maximumMilliseconds)
+        }.joined(separator: "\n\n")
+    }
+}
+#endif
