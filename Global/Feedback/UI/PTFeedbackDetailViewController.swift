@@ -107,6 +107,11 @@ final class PTFeedbackDetailViewController: PTMotoBaseViewController {
         }
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        PTOrdinaryPageTheme.apply(to: view)
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard let navigationController,
