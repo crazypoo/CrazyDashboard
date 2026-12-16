@@ -46,14 +46,24 @@ public enum PTMotoSystemDestination: String, AppEnum, CaseIterable, Sendable {
 @available(iOS 18.0, *)
 public enum PTMotoSystemRouteRequest {
     nonisolated private static let key = "pt_moto_system_route_request"
-    nonisolated(unsafe) private static let defaults: UserDefaults =
+    // Serializes the existing one-slot handoff within this process.
+    // App Group storage and its existing cross-process contract remain
+    // unchanged; this is not a cross-process transaction lock.
+    nonisolated private static let handoffLock = NSLock()
+    nonisolated private static var defaults: UserDefaults {
         UserDefaults(suiteName: PTWidgetDataKeys.appGroupID) ?? .standard
+    }
 
     nonisolated public static func enqueue(_ destination: PTMotoSystemDestination) {
+        handoffLock.lock()
+        defer { handoffLock.unlock() }
         defaults.set(destination.rawValue, forKey: key)
     }
 
     nonisolated public static func consume() -> PTMotoSystemDestination? {
+        handoffLock.lock()
+        defer { handoffLock.unlock() }
+        let defaults = Self.defaults
         guard let rawValue = defaults.string(forKey: key),
               let destination = PTMotoSystemDestination(rawValue: rawValue) else {
             defaults.removeObject(forKey: key)

@@ -46,6 +46,7 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
     
     var isFirstLoad:Bool = true
     private var isViewVisible = false
+    private var focusPreferenceObserver: NSObjectProtocol?
     private var infoState = PTMotoInfoViewState()
     private let dashboardThemeEngine = PTDashboardThemeEngine.shared
 
@@ -502,6 +503,7 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
     }
 
     @MainActor deinit {
+        if let focusPreferenceObserver { NotificationCenter.default.removeObserver(focusPreferenceObserver) }
         PTMotoTelemetryManager.shared.removeDelegate(self)
         PTVehicleTelemetryConsumerHub.shared.unregister(self)
     }
@@ -511,12 +513,15 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
         setupUI()
         
         NotificationCenter.default.addObserver(self, selector: #selector(dashBoardReload), name: MotorcycleDashBoardChange, object: nil)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(focusPreferencesDidChange),
-            name: PTMotoFocusDisplayPreferences.didChangeNotification,
-            object: nil
-        )
+        focusPreferenceObserver = NotificationCenter.default.addObserver(
+            forName: PTMotoFocusDisplayPreferences.didChangeNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isViewVisible else { return }
+                self.updateFocusDisplay()
+            }
+        }
         
         if PTMotoUserDefaultStruct.MotoLinkedAPP,!PTDashboardConfig.shared.blueConnected {
             PTGCDManager.shared.delayOnMain(time: 3) {
@@ -627,10 +632,6 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
     // EN: Apply the compact riding presentation whenever the system Focus filter changes.
     // ES: Aplica la presentación compacta de conducción cuando cambia el filtro Focus del sistema.
     // 中文：系统专注模式筛选条件变化时，刷新紧凑骑行界面。
-    @objc private func focusPreferencesDidChange() {
-        updateFocusDisplay()
-    }
-
     // EN: Hide only secondary controls in Riding Focus; the dashboard, OBD and connection status remain visible.
     // ES: Oculta solo los controles secundarios en Focus de conducción; el tablero, OBD y conexión siguen visibles.
     // 中文：骑行专注模式只隐藏次要控件，仪表盘、OBD 和连接状态始终保留。
@@ -1209,7 +1210,7 @@ extension PTMotoInfoViewController {
         // UILongPressGestureRecognizer 在其生命周期内会触发多次（began, changed, ended 等）
         // 我们只需要在它刚判定成功 (.began) 时执行一次即可
         if gesture.state == .began {
-            PTNSLogConsole("🛠️ [手势触发] 侦测到四指长按，正在唤醒开发者模式！")
+            PTLogger.debug("developer.presentation.requested", category: .ui)
             
             // 给出厚重的物理震动反馈 (Heavy 级别能穿透机车手套的触感)
             let impact = UIImpactFeedbackGenerator(style: .heavy)

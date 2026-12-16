@@ -50,6 +50,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     }
 
     @MainActor deinit {
+        if let focusPreferenceObserver { NotificationCenter.default.removeObserver(focusPreferenceObserver) }
         narrativeTask?.cancel()
         blackBoxReadTask?.cancel()
         blackBoxExportTask?.cancel()
@@ -59,6 +60,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     private var blackBoxReadGeneration: UInt64 = 0
     private var blackBoxExportGeneration: UInt64 = 0
     private var blackBoxPageVisible = false
+    private var focusPreferenceObserver: NSObjectProtocol?
 
     private func cancelBlackBoxExport() {
         blackBoxExportGeneration &+= 1
@@ -192,12 +194,15 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
             name: PTRideBlackBoxUpdated,
             object: nil
         )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(focusPreferencesDidChange),
-            name: PTMotoFocusDisplayPreferences.didChangeNotification,
-            object: nil
-        )
+        focusPreferenceObserver = NotificationCenter.default.addObserver(
+            forName: PTMotoFocusDisplayPreferences.didChangeNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.blackBoxPageVisible else { return }
+                self.updateFocusDisplay()
+            }
+        }
         PTRideGroupSafetyCoordinator.shared.start()
         loadBlackBoxClips()
         updateFocusDisplay()
@@ -275,10 +280,6 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     // EN: Keep the Focus mode local to the current ride cockpit without changing navigation.
     // ES: Mantiene Focus dentro del cockpit actual sin cambiar la navegación.
     // 中文：专注模式只调整当前骑行座舱，不切换页面。
-    @objc private func focusPreferencesDidChange() {
-        updateFocusDisplay()
-    }
-
     // EN: Hide verbose narrative tools in the compact ride presentation; the safety summary remains available.
     // ES: Oculta las herramientas narrativas extensas en la vista compacta; el resumen de seguridad sigue disponible.
     // 中文：紧凑骑行界面隐藏长篇叙事工具，但保留安全摘要。

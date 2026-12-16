@@ -9,6 +9,7 @@ import Foundation
 import AVFoundation
 import UIKit
 import PooTools
+import PToolsLogging
 import AVFAudio
 
 final class SpeechSynthesizer: NSObject, AVSpeechSynthesizerDelegate {
@@ -47,8 +48,12 @@ final class SpeechSynthesizer: NSObject, AVSpeechSynthesizerDelegate {
         //简单配置一个AVAudioSession以便可以在后台播放声音，更多细节参考AVFoundation官方文档
         let session = AVAudioSession.sharedInstance()
         
-        if let error = try? session.setCategory(AVAudioSession.Category.playback, options: AVAudioSession.CategoryOptions.duckOthers) {
-            PTNSLogConsole("AudioSession Error:\(error)")
+        do {
+            try session.setCategory(AVAudioSession.Category.playback, options: AVAudioSession.CategoryOptions.duckOthers)
+        } catch {
+            // Preserve the original fallback and session options. Do not
+            // describe successful Void results as errors or log raw errors.
+            PTLogger.warning("speech.audio_session.configuration_failed", category: .media)
         }
         
         speechSynthesizer = AVSpeechSynthesizer()

@@ -17,8 +17,11 @@ public enum PTMotoFocusDisplayPreferences {
     nonisolated public static let didChangeNotification = Notification.Name("PTMotoFocusDisplayPreferencesDidChange")
 
     nonisolated private static let compactDisplayKey = "pt_moto_focus_compact_display"
-    nonisolated(unsafe) private static let defaults: UserDefaults =
+    // Construct the suite handle in the caller's synchronous scope;
+    // no shared non-Sendable reference crosses an actor boundary.
+    nonisolated private static var defaults: UserDefaults {
         UserDefaults(suiteName: PTWidgetDataKeys.appGroupID) ?? .standard
+    }
 
     nonisolated public static var isCompactDisplay: Bool {
         defaults.bool(forKey: compactDisplayKey)
