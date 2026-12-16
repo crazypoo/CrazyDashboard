@@ -28,7 +28,7 @@ final class PTAnnouncementDetailViewController: PTMotoBaseViewController {
         textView.isSelectable = true
         textView.isEditable = false
         textView.backgroundColor = .clear
-        textView.textColor = .label
+        textView.textColor = PTOrdinaryPageTheme.primaryText
         textView.font = .preferredFont(forTextStyle: .body)
         textView.adjustsFontForContentSizeCategory = true
         textView.accessibilityIdentifier = "announcement.body"
@@ -43,6 +43,7 @@ final class PTAnnouncementDetailViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        PTOrdinaryPageTheme.apply(to: view)
         renderLanguage()
     }
 
