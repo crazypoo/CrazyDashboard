@@ -42,10 +42,10 @@ class PTMotoBaseViewController: PTBaseViewController {
         let generation = statusBarGeneration
         statusBarTask?.cancel()
         statusBarTask = PTMainActorBridge.cancellableAfter(0.35) { [weak self] in
-            guard let self, self.statusBarGeneration == generation,
-                  let scene = PTSceneContext.windowScene(for: self.viewIfLoaded),
-                  scene.activationState == .foregroundActive else { return }
+            guard let self, self.statusBarGeneration == generation else { return }
             self.statusBarTask = nil
+            guard let scene = PTSceneContext.windowScene(for: self.viewIfLoaded),
+                  scene.activationState == .foregroundActive else { return }
             self.changeStatusBar(type: .Dark)
         }
     }
