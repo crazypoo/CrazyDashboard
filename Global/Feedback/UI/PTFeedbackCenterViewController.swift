@@ -148,6 +148,7 @@ final class PTFeedbackCenterViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        PTOrdinaryPageTheme.apply(to: view)
         pageVisible = true
         beginRefresh()
         observeConnectivity()
