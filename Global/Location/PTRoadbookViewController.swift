@@ -282,9 +282,12 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
                 }
             }
             do {
-                let data = try await Task.detached(priority: .utility) {
-                    try Data(contentsOf: url, options: .mappedIfSafe)
-                }.value
+                let data = try await PTOrdinaryAttachmentIO.shared.perform {
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    try Task.checkCancellation()
+                    return try Data(contentsOf: url, options: .mappedIfSafe)
+                }
                 _ = try await manager.importRoadbook(
                     gpxData: data,
                     suggestedName: url.deletingPathExtension().lastPathComponent
@@ -797,14 +800,14 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
             title: PTDashboardConfig.languageFunc(text: "roadbook_delete"),
             style: .destructive
         ) { [weak self] _ in
+            guard let manager = self?.manager else { return }
             Task { @MainActor [weak self] in
-                guard let self else { return }
                 do {
-                    try await self.manager.deleteRoadbook(id: roadbook.id)
-                    self.roadbooks = try await self.manager.loadRoadbooks()
-                    self.showDetail(force: true)
+                    try await manager.deleteRoadbook(id: roadbook.id)
+                    guard let self, self.libraryPageVisible else { return }
+                    self.reloadRoadbooks()
                 } catch {
-                    self.showError(error)
+                    self?.showError(error)
                 }
             }
         })
