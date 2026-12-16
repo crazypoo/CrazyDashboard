@@ -219,6 +219,14 @@ public final class PTRidePhotoAttachmentStore {
         return attachment
     }
 
+    // A thumbnail request snapshots only the logical store identity here.
+    // Path resolution and filesystem validation belong to the IO actor.
+    func thumbnailDirectory(for attachment: PTRidePhotoAttachment) -> URL? {
+        guard attachments.first(where: { $0.id == attachment.id && $0.tripID == attachment.tripID }) == attachment,
+              attachments.lazy.filter({ $0.id == attachment.id }).prefix(2).count == 1 else { return nil }
+        return storageDirectory
+    }
+
     public func fileURL(for attachment: PTRidePhotoAttachment) -> URL? {
         guard let current = attachments.first(where: { $0.id == attachment.id && $0.tripID == attachment.tripID }),
               current == attachment,
@@ -500,6 +508,13 @@ nonisolated enum PTLocalAttachmentStaging {
 nonisolated struct PTOrdinaryFileVersion: Equatable, Sendable {
     let fileSize: Int?
     let contentModificationDate: Date?
+
+    var isComplete: Bool { fileSize != nil && contentModificationDate != nil }
+}
+
+nonisolated struct PTOrdinaryAttachmentFile: Equatable, Sendable {
+    let url: URL
+    let version: PTOrdinaryFileVersion
 }
 
 actor PTOrdinaryFileVersionReader {
@@ -512,6 +527,22 @@ actor PTOrdinaryFileVersionReader {
               ), !Task.isCancelled else { return nil }
         return PTOrdinaryFileVersion(fileSize: values.fileSize,
                                      contentModificationDate: values.contentModificationDate)
+    }
+
+    func attachment(in directory: URL, id: UUID, name: String,
+                    expectedSize: Int) -> PTOrdinaryAttachmentFile? {
+        guard !Task.isCancelled, !name.contains("/"), !name.contains("\\"),
+              name.lowercased().hasPrefix(id.uuidString.lowercased() + "-") else { return nil }
+        let root = directory.resolvingSymlinksInPath().standardizedFileURL
+        let url = root.appendingPathComponent(name)
+        guard url.resolvingSymlinksInPath().standardizedFileURL.deletingLastPathComponent().path == root.path,
+              let values = try? URL(fileURLWithPath: url.path).resourceValues(
+                forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey]
+              ), values.isRegularFile == true, values.isSymbolicLink == false,
+              values.fileSize == expectedSize, let modified = values.contentModificationDate,
+              !Task.isCancelled else { return nil }
+        return PTOrdinaryAttachmentFile(url: url,
+                                        version: .init(fileSize: expectedSize, contentModificationDate: modified))
     }
 }
 
@@ -874,17 +905,18 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     private func bindThumbnail(to cell: UITableViewCell, attachment: PTRidePhotoAttachment) {
         let key = ObjectIdentifier(cell)
         thumbnailTasks.removeValue(forKey: key)?.1.cancel()
-        guard pageVisible, let url = store.fileURL(for: attachment) else { return }
+        guard pageVisible, let directory = store.thumbnailDirectory(for: attachment) else { return }
         let token = UUID()
         let task = Task { @MainActor [weak self, weak cell] in
             defer {
                 if self?.thumbnailTasks[key]?.0 == token { self?.thumbnailTasks.removeValue(forKey: key) }
             }
-            let version = await PTOrdinaryFileVersionReader.shared.version(at: url)
-            let cacheKey: NSString? = {
-                guard let size = version?.fileSize, let modified = version?.contentModificationDate else { return nil }
-                return "\(attachment.id.uuidString)|112|\(size)|\(modified.timeIntervalSinceReferenceDate)" as NSString
-            }()
+            guard let file = await PTOrdinaryFileVersionReader.shared.attachment(
+                in: directory, id: attachment.id, name: attachment.localFileName, expectedSize: attachment.byteCount
+            ), !Task.isCancelled else { return }
+            let url = file.url
+            let version = file.version
+            let cacheKey = "\(attachment.id.uuidString)|112|\(version.fileSize ?? -1)|\(version.contentModificationDate?.timeIntervalSinceReferenceDate ?? 0)" as NSString
             // Keep the cell and controller strong only for the immediate
             // cache lookup/UI write, not while the decoder is queued.
             do {
@@ -892,8 +924,8 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
                       self.thumbnailTasks[key]?.0 == token, let cell,
                       cell.accessibilityIdentifier == attachment.id.uuidString,
                       self.displayedByID[attachment.id] == attachment,
-                      self.store.fileURL(for: attachment) == url else { return }
-                if let cacheKey, let cached = Self.thumbnailCache.object(forKey: cacheKey),
+                      self.store.thumbnailDirectory(for: attachment) == directory else { return }
+                if let cached = Self.thumbnailCache.object(forKey: cacheKey),
                    var content = cell.contentConfiguration as? UIListContentConfiguration {
                     content.image = cached
                     cell.contentConfiguration = content
@@ -904,18 +936,19 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
                 at: url, targetSize: CGSize(width: 112, height: 112)
             )
             guard !Task.isCancelled, let bitmap else { return }
-            let currentVersion = await PTOrdinaryFileVersionReader.shared.version(at: url)
+            let currentFile = await PTOrdinaryFileVersionReader.shared.attachment(
+                in: directory, id: attachment.id, name: attachment.localFileName, expectedSize: attachment.byteCount
+            )
             guard !Task.isCancelled, let self, self.pageVisible,
                   self.thumbnailTasks[key]?.0 == token, let cell,
                   cell.accessibilityIdentifier == attachment.id.uuidString,
                   self.displayedByID[attachment.id] == attachment,
-                  self.store.fileURL(for: attachment) == url,
-                  currentVersion?.fileSize == version?.fileSize,
-                  currentVersion?.contentModificationDate == version?.contentModificationDate,
+                  self.store.thumbnailDirectory(for: attachment) == directory,
+                  currentFile == file,
                   var updated = cell.contentConfiguration as? UIListContentConfiguration else { return }
             let image = UIImage(cgImage: bitmap, scale: 2, orientation: .up)
             let (cost, overflow) = bitmap.bytesPerRow.multipliedReportingOverflow(by: bitmap.height)
-            if let cacheKey, !overflow { Self.thumbnailCache.setObject(image, forKey: cacheKey, cost: cost) }
+            if !overflow { Self.thumbnailCache.setObject(image, forKey: cacheKey, cost: cost) }
             updated.image = image
             cell.contentConfiguration = updated
         }
