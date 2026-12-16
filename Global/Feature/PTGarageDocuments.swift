@@ -205,16 +205,14 @@ public final class PTGarageAttachmentStore {
             kind: kind, typeIdentifier: typeIdentifier ?? UTType(filenameExtension: url.pathExtension)?.identifier ?? UTType.data.identifier,
             byteCount: data.count
         )
-        let worker = Task.detached(priority: .utility) {
-            try Task.checkCancellation()
-            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
-            try data.write(to: staging, options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
-        }
         var ownsStaging = false
         var ownsJournal = false
         defer { if ownsStaging { try? manager.removeItem(at: staging) } }
         do {
-            try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+            try await PTOrdinaryAttachmentIO.shared.perform {
+                try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+                try data.write(to: staging, options: [.withoutOverwriting, .completeFileProtectionUntilFirstUserAuthentication])
+            }
             ownsStaging = true
             try Task.checkCancellation()
             guard try !PTLocalAttachmentStaging.regularFileExists(at: url, manager: manager) else {
@@ -649,14 +647,11 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
                 if self?.importGeneration == generation { self?.importTask = nil }
             }
             do {
-                let worker = Task.detached(priority: .utility) {
+                let data = try await PTOrdinaryAttachmentIO.shared.perform {
                     let didAccess = url.startAccessingSecurityScopedResource()
                     defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
                     return try Self.readBoundedDocument(at: url, maximumBytes: maximumBytes)
                 }
-                let data = try await withTaskCancellationHandler {
-                    try await worker.value
-                } onCancel: { worker.cancel() }
                 try Task.checkCancellation()
                 guard self?.importGeneration == generation else { return }
                 _ = try await store.importDataAsync(data, fileName: fileName, vehicleID: vehicleID,
