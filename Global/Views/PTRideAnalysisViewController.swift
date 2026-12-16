@@ -18,6 +18,7 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
     private let report: PTTripReport
     private let comparisonPool: [PTTripReport]
     private var analysisTask: Task<Void, Never>?
+    private var analysisGeneration: UInt64 = 0
     private var exportTask: Task<Void, Never>?
     private var exportID: UUID?
     private var snapshot: PTRideAnalysisSnapshot?
@@ -50,7 +51,6 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
         pt_Title = localized("ride_analysis_title")
         view.backgroundColor = .black
         configureScrollView()
-        showLoadingState()
         startAnalysis()
     }
 
@@ -79,6 +79,7 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
         guard isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true else { return }
+        analysisGeneration &+= 1
         analysisTask?.cancel()
         analysisTask = nil
     }
@@ -123,6 +124,7 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
     }
 
     private func showLoadingState() {
+        contentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         activityIndicator.color = PTDashboardConfig.shared.appMainColor
         activityIndicator.startAnimating()
         let label = makeBodyLabel(localized("ride_analysis_loading"))
@@ -130,20 +132,40 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
         contentStack.addArrangedSubview(label)
     }
 
-    private func startAnalysis() {
+    @objc private func startAnalysis() {
+        guard analysisTask == nil else { return }
+        analysisGeneration &+= 1
+        let generation = analysisGeneration
         let report = self.report
         let comparisonPool = self.comparisonPool
+        showLoadingState()
         analysisTask = Task { @MainActor [weak self] in
-            let worker = Task.detached(priority: .userInitiated) { () -> (PTRideAnalysisSnapshot, PTRideDNA)? in
-                guard !Task.isCancelled else { return nil }
-                let analysis = PTRideAnalysisBuilder.make(report: report, comparisonPool: comparisonPool)
-                guard !Task.isCancelled else { return nil }
-                let dna = PTRideDNABuilder.make(report: report, comparisonPool: comparisonPool)
-                return Task.isCancelled ? nil : (analysis, dna)
+            defer {
+                if self?.analysisGeneration == generation { self?.analysisTask = nil }
             }
-            let result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
-            guard !Task.isCancelled, let result else { return }
-            self?.render(result.0, dna: result.1)
+            do {
+                let result = try await PTOrdinaryAttachmentIO.reports.perform {
+                    try Task.checkCancellation()
+                    let analysis = PTRideAnalysisBuilder.make(report: report, comparisonPool: comparisonPool)
+                    try Task.checkCancellation()
+                    let dna = PTRideDNABuilder.make(report: report, comparisonPool: comparisonPool)
+                    try Task.checkCancellation()
+                    return (analysis, dna)
+                }
+                guard !Task.isCancelled, let self, self.analysisGeneration == generation else { return }
+                self.render(result.0, dna: result.1)
+            } catch {
+                guard !Task.isCancelled, let self, self.analysisGeneration == generation else { return }
+                self.activityIndicator.stopAnimating()
+                self.contentStack.arrangedSubviews.forEach { $0.removeFromSuperview() }
+                let label = self.makeBodyLabel(error.localizedDescription)
+                label.textAlignment = .center
+                self.contentStack.addArrangedSubview(label)
+                self.contentStack.addArrangedSubview(self.makeActionButton(
+                    title: self.localized("button_retry"), icon: "arrow.clockwise",
+                    action: #selector(startAnalysis)
+                ))
+            }
         }
     }
 
@@ -695,7 +717,9 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
 
     private func makeTitleLabel(_ text: String) -> UILabel {
         let label = makeBodyLabel(text)
-        label.font = UIFont.monospacedSystemFont(ofSize: 15, weight: .bold)
+        label.font = UIFontMetrics(forTextStyle: .headline).scaledFont(
+            for: UIFont.monospacedSystemFont(ofSize: 15, weight: .bold))
+        label.adjustsFontForContentSizeCategory = true
         label.textColor = PTDashboardConfig.shared.appMainColor
         return label
     }
@@ -704,7 +728,9 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
         let label = UILabel()
         label.text = text
         label.textColor = .white
-        label.font = UIFont.systemFont(ofSize: 13, weight: .regular)
+        label.font = UIFontMetrics(forTextStyle: .body).scaledFont(
+            for: UIFont.systemFont(ofSize: 13, weight: .regular))
+        label.adjustsFontForContentSizeCategory = true
         label.numberOfLines = 0
         return label
     }
@@ -812,24 +838,29 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
                     self?.exportTask = nil
                 }
             }
-            let worker = Task.detached(priority: .utility) {
-                Self.makeJSONFile(snapshot: snapshot, dna: dna)
+            do {
+                guard let url = try await PTOrdinaryAttachmentIO.reports.perform({
+                    Self.makeJSONFile(snapshot: snapshot, dna: dna)
+                }) else {
+                    try Task.checkCancellation()
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                guard !Task.isCancelled, let self, self.exportID == id, self.canPresentExport else {
+                    try? FileManager.default.removeItem(at: url)
+                    return
+                }
+                let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                activity.completionWithItemsHandler = { _, _, _, _ in
+                    try? FileManager.default.removeItem(at: url)
+                }
+                self.presentActivity(activity)
+            } catch {
+                guard !Task.isCancelled, let self, self.exportID == id, self.canPresentExport else { return }
+                let alert = UIAlertController(title: self.localized("alert_title"),
+                                              message: error.localizedDescription, preferredStyle: .alert)
+                alert.addAction(UIAlertAction(title: self.localized("button_confirm"), style: .default))
+                self.present(alert, animated: true)
             }
-            let url = await withTaskCancellationHandler {
-                await worker.value
-            } onCancel: {
-                worker.cancel()
-            }
-            guard let url else { return }
-            guard !Task.isCancelled, let self, self.exportID == id, self.canPresentExport else {
-                try? FileManager.default.removeItem(at: url)
-                return
-            }
-            let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-            activity.completionWithItemsHandler = { _, _, _, _ in
-                try? FileManager.default.removeItem(at: url)
-            }
-            self.presentActivity(activity)
         }
     }
 
