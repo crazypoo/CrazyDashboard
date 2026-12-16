@@ -48,6 +48,7 @@ final class PTFeatureSuggestionDetailViewController: PTMotoBaseViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        PTOrdinaryPageTheme.apply(to: view)
         pt_Title = suggestion.title
         stack.axis = .vertical
         stack.spacing = 18
@@ -56,7 +57,7 @@ final class PTFeatureSuggestionDetailViewController: PTMotoBaseViewController {
             label.numberOfLines = 0
             label.font = .preferredFont(forTextStyle: style)
             label.adjustsFontForContentSizeCategory = true
-            label.textColor = label === summaryLabel ? .white : .secondaryLabel
+            label.textColor = label === summaryLabel ? .label : .secondaryLabel
         }
         retryButton.setTitle(PTFeedbackPresentation.text("button_retry", fallback: "重试"), for: .normal)
         retryButton.titleLabel?.font = .preferredFont(forTextStyle: .body)
