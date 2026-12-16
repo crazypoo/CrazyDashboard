@@ -20,6 +20,10 @@ public final class PTMusicMiniPlayerView: UIView {
 
     private var artworkTask: Task<Void, Never>?
     private var representedTrackID: String?
+    private var representedArtworkURL: URL?
+    private var artworkRequestID: UUID?
+    private var latestTrack: PTMusicTrack?
+    private var displayedPlaying: Bool?
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -32,71 +36,64 @@ public final class PTMusicMiniPlayerView: UIView {
     }
 
     public func render(_ snapshot: PTMusicPlaybackSnapshot) {
-        isHidden = false
+        if isHidden { isHidden = false }
+        latestTrack = snapshot.track
+        let title = snapshot.track?.title ?? NSLocalizedString("暂无播放", comment: "")
+        let artist = snapshot.track?.artist ?? NSLocalizedString("打开 Apple Music 或点击进入音乐", comment: "")
+        if titleLabel.text != title { titleLabel.text = title }
+        if artistLabel.text != artist { artistLabel.text = artist }
 
-        guard let track = snapshot.track else {
-            representedTrackID = nil
-            artworkTask?.cancel()
-            artworkTask = nil
-
-            artworkImageView.image = UIImage(
-                systemName: "music.note"
-            )
-
-            titleLabel.text = NSLocalizedString(
-                "暂无播放",
-                comment: ""
-            )
-
-            artistLabel.text = NSLocalizedString(
-                "打开 Apple Music 或点击进入音乐",
-                comment: ""
-            )
-
-            playPauseButton.setImage(
-                UIImage(systemName: "play.fill"),
-                for: .normal
-            )
-
-            return
+        let playing = snapshot.track != nil && snapshot.isPlaying
+        if displayedPlaying != playing {
+            displayedPlaying = playing
+            playPauseButton.setImage(UIImage(systemName: playing ? "pause.fill" : "play.fill"), for: .normal)
+            playPauseButton.accessibilityLabel = playing
+                ? NSLocalizedString("暂停", comment: "") : NSLocalizedString("播放", comment: "")
         }
-
-        titleLabel.text = track.title
-        artistLabel.text = track.artist
-
-        playPauseButton.setImage(
-            UIImage(systemName: snapshot.isPlaying ? "pause.fill" : "play.fill"),
-            for: .normal
-        )
-
-        updateArtwork(track)
+        updateArtwork(snapshot.track)
     }
 
-    private func updateArtwork(_ track: PTMusicTrack) {
-        guard representedTrackID != track.id else { return }
-
-        representedTrackID = track.id
+    private func updateArtwork(_ track: PTMusicTrack?) {
+        let url = track?.artwork?.url(width: 64, height: 64)
+        guard representedTrackID != track?.id || representedArtworkURL != url else { return }
+        representedTrackID = track?.id
+        representedArtworkURL = url
         artworkTask?.cancel()
+        artworkTask = nil
+        artworkRequestID = nil
         artworkImageView.image = UIImage(systemName: "music.note")
 
+        guard let track, url != nil else { return }
+        let requestID = UUID()
+        artworkRequestID = requestID
         artworkTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-
             let image = await PTMusicArtworkCache.shared.image(
                 for: track.artwork,
                 targetSize: CGSize(width: 64, height: 64)
             )
-
-            guard
-                !Task.isCancelled,
-                representedTrackID == track.id
-            else {
-                return
-            }
-
-            artworkImageView.image = image ?? UIImage(systemName: "music.note")
+            guard !Task.isCancelled, let self,
+                  self.artworkRequestID == requestID,
+                  self.representedTrackID == track.id,
+                  self.representedArtworkURL == url else { return }
+            self.artworkTask = nil
+            self.artworkImageView.image = image ?? UIImage(systemName: "music.note")
         }
     }
+
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            artworkTask?.cancel()
+            artworkTask = nil
+            artworkRequestID = nil
+            representedTrackID = nil
+            representedArtworkURL = nil
+        } else {
+            updateArtwork(latestTrack)
+        }
+    }
+
+    @MainActor deinit { artworkTask?.cancel() }
 
     private func setupUI() {
         backgroundColor = .secondarySystemBackground
@@ -109,6 +106,8 @@ public final class PTMusicMiniPlayerView: UIView {
         artworkImageView.clipsToBounds = true
         artworkImageView.layer.cornerRadius = 9
         artworkImageView.backgroundColor = .tertiarySystemBackground
+        artworkImageView.image = UIImage(systemName: "music.note")
+        artworkImageView.isAccessibilityElement = false
 
         titleLabel.font = .preferredFont(forTextStyle: .subheadline)
         titleLabel.adjustsFontForContentSizeCategory = true
@@ -132,6 +131,8 @@ public final class PTMusicMiniPlayerView: UIView {
         nextButton.translatesAutoresizingMaskIntoConstraints = false
         nextButton.setImage(UIImage(systemName: "forward.fill"), for: .normal)
         nextButton.addTarget(self, action: #selector(nextTapped), for: .touchUpInside)
+        nextButton.accessibilityLabel = NSLocalizedString("下一首", comment: "")
+        playPauseButton.accessibilityLabel = NSLocalizedString("播放", comment: "")
 
         let tap = UITapGestureRecognizer(target: self, action: #selector(openTapped))
         tap.cancelsTouchesInView = false

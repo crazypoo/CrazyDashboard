@@ -43,9 +43,8 @@ public final class PTMusicDashboardCardView: UIView {
     }
 
     public func render(_ snapshot: PTMusicPlaybackSnapshot) {
-        isHidden = false
         miniPlayer.render(snapshot)
-        isHidden = !snapshot.hasCurrentItem
+        if isHidden == snapshot.hasCurrentItem { isHidden = !snapshot.hasCurrentItem }
     }
 
     private func setupUI() {

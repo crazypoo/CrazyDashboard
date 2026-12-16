@@ -32,6 +32,13 @@ public final class PTMusicPlayerView: UIView {
 
     private var artworkTask: Task<Void, Never>?
     private var representedTrackID: String?
+    private var representedArtworkURL: URL?
+    private var latestTrack: PTMusicTrack?
+    private var artworkRequestID: UUID?
+    private var latestPlaybackTime: TimeInterval = 0
+    private var latestProgress: Float = 0
+    private var seekTrackID: String?
+    private var renderedRepeatSymbol: String?
     private var currentDuration: TimeInterval = 0
     private var isUserSeeking = false
 
@@ -48,27 +55,37 @@ public final class PTMusicPlayerView: UIView {
     public func render(_ snapshot: PTMusicPlaybackSnapshot) {
         let track = snapshot.track
 
-        titleLabel.text = track?.title ?? NSLocalizedString("暂无播放", comment: "")
-        artistLabel.text = track?.artist
-        albumLabel.text = track?.albumTitle
+        let title = track?.title ?? NSLocalizedString("暂无播放", comment: "")
+        if titleLabel.text != title { titleLabel.text = title }
+        if artistLabel.text != track?.artist { artistLabel.text = track?.artist }
+        if albumLabel.text != track?.albumTitle { albumLabel.text = track?.albumTitle }
 
+        if isUserSeeking, seekTrackID != track?.id { isUserSeeking = false; seekTrackID = nil }
+        latestTrack = track
         currentDuration = snapshot.duration
+        latestPlaybackTime = snapshot.currentTime
+        latestProgress = Float(snapshot.progress)
+        progressSlider.isEnabled = track != nil && currentDuration > 0
 
         if !isUserSeeking {
-            progressSlider.value = Float(snapshot.progress)
-            currentTimeLabel.text = Self.timeString(snapshot.currentTime)
+            if progressSlider.value != latestProgress { progressSlider.value = latestProgress }
+            let time = Self.timeString(latestPlaybackTime)
+            if currentTimeLabel.text != time { currentTimeLabel.text = time }
         }
 
-        durationLabel.text = Self.timeString(snapshot.duration)
+        let duration = Self.timeString(snapshot.duration)
+        if durationLabel.text != duration { durationLabel.text = duration }
 
-        playPauseButton.setImage(UIImage(systemName: "play.fill"), for: .normal)
-        playPauseButton.setImage(UIImage(systemName: "pause.fill"), for: .selected)
-        playPauseButton.isSelected = snapshot.isPlaying
-        playPauseButton.accessibilityLabel = snapshot.isPlaying
+        if playPauseButton.isSelected != snapshot.isPlaying { playPauseButton.isSelected = snapshot.isPlaying }
+        let playbackLabel = snapshot.isPlaying
             ? NSLocalizedString("暂停", comment: "")
             : NSLocalizedString("播放", comment: "")
+        if playPauseButton.accessibilityLabel != playbackLabel { playPauseButton.accessibilityLabel = playbackLabel }
 
-        shuffleButton.tintColor = snapshot.shuffleEnabled ? tintColor : .secondaryLabel
+        let shuffleTint = snapshot.shuffleEnabled ? tintColor : UIColor.secondaryLabel
+        if shuffleButton.tintColor != shuffleTint { shuffleButton.tintColor = shuffleTint }
+        if snapshot.shuffleEnabled { shuffleButton.accessibilityTraits.insert(.selected) }
+        else { shuffleButton.accessibilityTraits.remove(.selected) }
 
         let repeatSymbol: String
         switch snapshot.repeatMode {
@@ -85,38 +102,63 @@ public final class PTMusicPlayerView: UIView {
             repeatButton.tintColor = tintColor
         }
 
-        repeatButton.setImage(UIImage(systemName: repeatSymbol), for: .normal)
+        if renderedRepeatSymbol != repeatSymbol {
+            renderedRepeatSymbol = repeatSymbol
+            repeatButton.setImage(UIImage(systemName: repeatSymbol), for: .normal)
+        }
+        if snapshot.repeatMode != .none { repeatButton.accessibilityTraits.insert(.selected) }
+        else { repeatButton.accessibilityTraits.remove(.selected) }
+        repeatButton.accessibilityValue = snapshot.repeatMode == .one
+            ? NSLocalizedString("单曲循环", comment: "")
+            : (snapshot.repeatMode == .all ? NSLocalizedString("列表循环", comment: "") : NSLocalizedString("关闭", comment: ""))
 
         updateArtwork(track)
     }
 
     private func updateArtwork(_ track: PTMusicTrack?) {
-        guard representedTrackID != track?.id else { return }
+        let url = track?.artwork?.url(width: 600, height: 600)
+        guard representedTrackID != track?.id || representedArtworkURL != url else { return }
 
         representedTrackID = track?.id
+        representedArtworkURL = url
         artworkTask?.cancel()
+        artworkTask = nil
+        artworkRequestID = nil
         artworkImageView.image = UIImage(systemName: "music.note")
 
-        guard let track else { return }
-
+        guard let track, url != nil else { return }
+        let requestID = UUID()
+        artworkRequestID = requestID
         artworkTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-
             let image = await PTMusicArtworkCache.shared.image(
                 for: track.artwork,
                 targetSize: CGSize(width: 600, height: 600)
             )
-
-            guard
-                !Task.isCancelled,
-                representedTrackID == track.id
-            else {
-                return
-            }
-
-            artworkImageView.image = image ?? UIImage(systemName: "music.note")
+            guard !Task.isCancelled, let self,
+                  self.artworkRequestID == requestID,
+                  self.representedTrackID == track.id,
+                  self.representedArtworkURL == url else { return }
+            self.artworkTask = nil
+            self.artworkImageView.image = image ?? UIImage(systemName: "music.note")
         }
     }
+
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            artworkTask?.cancel()
+            artworkTask = nil
+            artworkRequestID = nil
+            representedTrackID = nil
+            representedArtworkURL = nil
+            isUserSeeking = false
+            seekTrackID = nil
+        } else {
+            updateArtwork(latestTrack)
+        }
+    }
+
+    @MainActor deinit { artworkTask?.cancel() }
 
     private func setupUI() {
         backgroundColor = .black
@@ -171,8 +213,10 @@ public final class PTMusicPlayerView: UIView {
         progressSlider.addTarget(
             self,
             action: #selector(sliderTouchEnded),
-            for: [.touchUpInside, .touchUpOutside, .touchCancel]
+            for: [.touchUpInside, .touchUpOutside]
         )
+        progressSlider.addTarget(self, action: #selector(sliderTouchCancelled), for: .touchCancel)
+        progressSlider.accessibilityLabel = NSLocalizedString("播放进度", comment: "")
 
         let progressStack = UIStackView(arrangedSubviews: [
             currentTimeLabel,
@@ -192,6 +236,13 @@ public final class PTMusicPlayerView: UIView {
         configureButton(playPauseButton, symbol: "play.fill", action: #selector(playPauseTapped))
         configureButton(nextButton, symbol: "forward.fill", action: #selector(nextTapped))
         configureButton(repeatButton, symbol: "repeat", action: #selector(repeatTapped))
+        playPauseButton.setImage(UIImage(systemName: "pause.fill"), for: .selected)
+        playPauseButton.accessibilityLabel = NSLocalizedString("播放", comment: "")
+        previousButton.accessibilityLabel = NSLocalizedString("上一首", comment: "")
+        nextButton.accessibilityLabel = NSLocalizedString("下一首", comment: "")
+        shuffleButton.accessibilityLabel = NSLocalizedString("随机播放", comment: "")
+        repeatButton.accessibilityLabel = NSLocalizedString("循环播放", comment: "")
+        artworkImageView.isAccessibilityElement = false
 
 //        playPauseButton.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(
 //            pointSize: 34,
@@ -256,7 +307,7 @@ public final class PTMusicPlayerView: UIView {
     }
 
     @objc private func playPauseTapped() {
-        playPauseButton.isSelected.toggle()
+        // Shared MusicKit state is authoritative; no optimistic play state.
         onPlayPause?()
     }
 
@@ -277,24 +328,42 @@ public final class PTMusicPlayerView: UIView {
     }
 
     @objc private func sliderTouchDown() {
+        guard progressSlider.isEnabled else { return }
         isUserSeeking = true
+        seekTrackID = latestTrack?.id
     }
 
     @objc private func sliderChanged() {
+        guard progressSlider.isEnabled else { return }
         let proposedTime = TimeInterval(progressSlider.value) * currentDuration
+        guard proposedTime.isFinite else { return }
         currentTimeLabel.text = Self.timeString(proposedTime)
+        // VoiceOver/keyboard adjustments can emit valueChanged without
+        // touchDown or touchUp; deliver those explicit adjustments too.
+        if !isUserSeeking { onSeek?(proposedTime) }
     }
 
     @objc private func sliderTouchEnded() {
+        guard isUserSeeking, seekTrackID == latestTrack?.id else {
+            sliderTouchCancelled()
+            return
+        }
         let proposedTime = TimeInterval(progressSlider.value) * currentDuration
         isUserSeeking = false
-        onSeek?(proposedTime)
+        seekTrackID = nil
+        if proposedTime.isFinite { onSeek?(proposedTime) }
+    }
+
+    @objc private func sliderTouchCancelled() {
+        isUserSeeking = false
+        seekTrackID = nil
+        progressSlider.value = latestProgress
+        currentTimeLabel.text = Self.timeString(latestPlaybackTime)
     }
 
     private static func timeString(_ seconds: TimeInterval) -> String {
-        guard seconds.isFinite, seconds >= 0 else { return "0:00" }
-
-        let total = Int(seconds.rounded(.down))
+        guard seconds.isFinite, seconds >= 0,
+              let total = Int(exactly: seconds.rounded(.down)) else { return "0:00" }
         let minutes = total / 60
         let remainder = total % 60
 
