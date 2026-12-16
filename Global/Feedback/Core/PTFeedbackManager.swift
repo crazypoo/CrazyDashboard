@@ -30,6 +30,7 @@ public actor PTFeedbackManager {
     private var localHistoryGeneration: UInt64 = 0
     private var purgingLocalHistory = false
     private var historyRecoveryFailureCount = 0
+    private var historyRecoveryTask: Task<Void, Never>?
     public var localHistoryPurgeFailed: Bool {
         PTLocalAppFlags.feedbackHistoryPurgeRequired.isEnabled(in: defaults) && !purgingLocalHistory
     }
@@ -294,17 +295,33 @@ public actor PTFeedbackManager {
     }
 
     private func recoverPendingHistory() async {
+        guard !Task.isCancelled, !purgingLocalHistory, !purgingPendingData,
+              !pendingEncryptedPurgeRequired() else { return }
+        if let historyRecoveryTask {
+            await historyRecoveryTask.value
+            return
+        }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.performHistoryRecovery()
+        }
+        historyRecoveryTask = task
+        await task.value
+        historyRecoveryTask = nil
+    }
+
+    private func performHistoryRecovery() async {
         let generation = localHistoryGeneration
         guard !purgingLocalHistory, !purgingPendingData, !pendingEncryptedPurgeRequired() else { return }
         var failures = 0
-        let ids: [UUID]
+        let scope: PTFeedbackStatusStore.RecoveryScope
         do {
-            ids = try await statusStore.stagedHistoryIDs()
+            scope = try await statusStore.recoveryScope()
         } catch {
             if localHistoryGeneration == generation { historyRecoveryFailureCount = 1 }
             return
         }
-        for id in ids {
+        for id in scope.ids {
             guard !Task.isCancelled, localHistoryGeneration == generation,
                   !purgingLocalHistory, !purgingPendingData, !pendingEncryptedPurgeRequired() else { return }
             if activeSubmissions.contains(id) { continue }
@@ -312,11 +329,7 @@ public actor PTFeedbackManager {
                 let hash = try await queue.committedHash(feedbackID: id)
                 guard localHistoryGeneration == generation, !purgingLocalHistory, !purgingPendingData,
                       !pendingEncryptedPurgeRequired(), !activeSubmissions.contains(id) else { continue }
-                if let hash {
-                    try await statusStore.reconcileHistory(feedbackID: id, payloadHash: hash)
-                } else {
-                    try await statusStore.discardStagedHistory(feedbackID: id)
-                }
+                try await statusStore.recoverStagedHistory(feedbackID: id, payloadHash: hash, scope: scope)
             } catch {
                 // Keep the journal and encrypted bytes for recovery. Never
                 // expose their contents in logs or block the other history rows.
