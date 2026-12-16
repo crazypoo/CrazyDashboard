@@ -808,6 +808,12 @@ public class PTTripManager: NSObject {
         try PTTripHistoryRepository.decodeHistory(data)
     }
 
+    // The same codec used by local/cloud reconciliation is available to
+    // compatibility fixtures; no alternate test-only JSON encoder.
+    nonisolated static func encodeHistory(_ snapshot: PTTripHistorySnapshot) throws -> Data {
+        try PTTripHistoryRepository.encodeHistory(snapshot)
+    }
+
     nonisolated static func mergeHistory(local: PTTripHistorySnapshot?, remote: PTTripHistorySnapshot?) -> PTTripHistorySnapshot? {
         PTTripHistoryRepository.mergeHistory(local: local, remote: remote)
     }
@@ -832,6 +838,10 @@ public class PTTripManager: NSObject {
                 )
                 do {
                     localSnapshot = try Self.decodeHistory(data)
+                } catch let error as PTTripHistoryRepositoryError {
+                    // A newer schema is not corruption. Never duplicate it to
+                    // a corrupt-backup path, or replace its contents on downgrade.
+                    return HistoryLoadResult.failed(error.localizedDescription)
                 } catch {
                     localError = error.localizedDescription
                     corruptLocalData = data
@@ -940,12 +950,12 @@ public class PTTripManager: NSObject {
             historyHasLoaded = true
             lastHistoryLocalError = message
             lastPersistenceError = "历史数据损坏：\(message)"
-            PTNSLogConsole("❌ [行程记录] 历史数据解析失败，已保留原文件: \(message)")
+            PTLogger.error("history.load.decode_failed", category: .database)
         case .failed(let message):
             historyHasLoaded = true
             lastHistoryLocalError = message
             lastPersistenceError = message
-            PTNSLogConsole("❌ [行程记录] 历史数据加载失败: \(message)")
+            PTLogger.error("history.load.failed", category: .database)
         }
         NotificationCenter.default.post(name: MotorcycleTripHistoryLoaded, object: self)
     }

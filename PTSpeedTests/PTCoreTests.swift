@@ -297,6 +297,48 @@ final class PTCoreTests: XCTestCase {
         XCTAssertEqual(v3.clearedAt, Date(timeIntervalSinceReferenceDate: 50))
     }
 
+    func testHistoryCodecRoundTripPreservesNonFiniteValuesAndVehicleIdentity() throws {
+        let base = Date(timeIntervalSinceReferenceDate: 750_000_000)
+        let vehicle = UUID()
+        let otherVehicle = UUID()
+        let positive = makeTripReport(start: base, distanceKm: .infinity,
+                                      avgConsumption: .nan, vehicleID: vehicle, id: "positive")
+        let negative = makeTripReport(start: base.addingTimeInterval(10), distanceKm: -.infinity,
+                                      avgConsumption: 4.5, vehicleID: otherVehicle, id: "negative")
+        let unbound = makeTripReport(start: base.addingTimeInterval(20), id: "unbound")
+        let deletedAt = base.addingTimeInterval(-10)
+        let snapshot = PTTripHistorySnapshot(
+            trips: [positive, negative, unbound],
+            deletedTripIDs: ["removed": deletedAt],
+            clearedAt: base.addingTimeInterval(-20), modifiedAt: base
+        )
+        let encoded = try PTTripManager.encodeHistory(snapshot)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertEqual(object["schemaVersion"] as? Int, 3)
+        let restored = try PTTripManager.decodeHistory(encoded)
+        XCTAssertEqual(restored.trips.map(\.id), ["positive", "negative", "unbound"])
+        XCTAssertEqual(restored.trips.map(\.vehicleID), [vehicle, otherVehicle, nil])
+        XCTAssertEqual(restored.trips[0].distanceKm, .infinity)
+        XCTAssertTrue(restored.trips[0].avgConsumption.isNaN)
+        XCTAssertEqual(restored.trips[1].distanceKm, -.infinity)
+        XCTAssertEqual(restored.deletedTripIDs, snapshot.deletedTripIDs)
+        XCTAssertEqual(restored.clearedAt, snapshot.clearedAt)
+        XCTAssertEqual(restored.modifiedAt, snapshot.modifiedAt)
+        XCTAssertEqual(restored.trips[0].gpxFileName, positive.gpxFileName)
+        XCTAssertEqual(restored.trips[0].speedTrace, positive.speedTrace)
+        XCTAssertEqual(restored.trips[0].rpmTrace, positive.rpmTrace)
+    }
+
+    func testHistoryFutureSchemaIsRejectedBeforeDecodingItsUnknownReportFields() throws {
+        let future = try JSONSerialization.data(withJSONObject: [
+            "schemaVersion": 4,
+            "trips": ["new representation"]
+        ])
+        XCTAssertThrowsError(try PTTripManager.decodeHistory(future)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("Unsupported trip history schema: 4"))
+        }
+    }
+
     func testFeedbackQueuesSkipMissingOrTruncatedCiphertextBeforeBatchLimit() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
