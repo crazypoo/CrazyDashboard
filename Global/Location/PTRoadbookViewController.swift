@@ -21,6 +21,8 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     private struct ListRenderState: Equatable {
         let roadbookIDs: [UUID]
         let roadbookNames: [String]
+        let waypointCounts: [Int]
+        let language: String
         let activeRoadbookID: UUID?
         let sessionState: PTRoadbookState
         let isSessionActive: Bool
@@ -29,6 +31,10 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     private let manager = PTCustomRouteManager.shared
     private var roadbooks: [PTRoadbook] = []
     private var renderedListState: ListRenderState?
+    private var listContentRevision = 0
+    private var importID: UUID?
+    private var shareTask: Task<Void, Never>?
+    private var shareID: UUID?
     private var loadTask: Task<Void, Never>?
     private var weatherTask: Task<Void, Never>?
     private var lookAroundRequest: MKLookAroundSceneRequest?
@@ -68,16 +74,19 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
             return nil
         }
         listView.collectionDidSelect = { [weak self] collectionView, sectionModel, indexPath in
-            guard let self else { return }
+            guard let self, self.libraryPageVisible,
+                  let rows = sectionModel.rows, rows.indices.contains(indexPath.row),
+                  let id = UUID(uuidString: rows[indexPath.row].diffId),
+                  let roadbook = self.roadbooks.first(where: { $0.id == id }) else { return }
             let cell = collectionView.cellForItem(at: indexPath)
-            guard self.roadbooks.indices.contains(indexPath.row) else { return }
-            self.presentActions(for: self.roadbooks[indexPath.row], sourceView: cell)
+            self.presentActions(for: roadbook, sourceView: cell)
         }
     }
     
     lazy var importGPXButton:PTBaseButton = {
         let view = PTBaseButton(type:.custom)
         view.setImage(UIImage(.plus).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
+        view.accessibilityLabel = PTDashboardConfig.languageFunc(text: "roadbook_title") + " GPX"
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
         view.addActionHandlers(handler: { [weak self] _ in
             self?.importGPX()
@@ -132,6 +141,9 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
         libraryLoadID = nil
         loadTask?.cancel()
         loadTask = nil
+        shareID = nil
+        shareTask?.cancel()
+        shareTask = nil
         listView.endRefresh()
     }
 
@@ -148,6 +160,7 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     @MainActor
     deinit {
         loadTask?.cancel()
+        shareTask?.cancel()
         weatherTask?.cancel()
         lookAroundRequest?.cancel()
         NotificationCenter.default.removeObserver(self)
@@ -157,12 +170,15 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
         let renderState = ListRenderState(
             roadbookIDs: roadbooks.map(\.id),
             roadbookNames: roadbooks.map(\.name),
+            waypointCounts: roadbooks.map { $0.waypoints.count },
+            language: PTDashboardConfig.selectedLanguageIdentifier,
             activeRoadbookID: manager.activeRoadbook?.id,
             sessionState: manager.state,
             isSessionActive: manager.isSessionActive
         )
         guard force || renderedListState != renderState else { return }
         renderedListState = renderState
+        listContentRevision &+= 1
 
         var mSections = [PTSection]()
         let permissionRows = roadbooks.map {
@@ -177,11 +193,12 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
                 $0.waypoints.count
             )
             cellModel.content = waypointText + stateText
-            let row = PTRows(ID: PTFusionCell.ID,dataModel: cellModel)
+            let row = PTRows(ID: PTFusionCell.ID, diffId: $0.id.uuidString,
+                             diffHash: listContentRevision, dataModel: cellModel)
             row.cellClass = PTFusionCell.self
             return row
         }
-        let section = PTSection(rows: permissionRows)
+        let section = PTSection(identifier: "roadbook.library", rows: permissionRows)
         mSections.append(section)
         
         listView.layoutIfNeeded()
@@ -193,6 +210,7 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     }
 
     @objc private func refreshVisibleState() {
+        guard libraryPageVisible else { return }
         self.showDetail()
     }
 
@@ -225,6 +243,7 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     }
 
     @objc private func importGPX() {
+        guard canPresentLibraryResult, importID == nil else { return }
         let contentType = UTType(filenameExtension: "gpx") ?? .data
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [contentType], asCopy: true)
         picker.delegate = self
@@ -237,20 +256,32 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
 
     func documentPicker(_ controller: UIDocumentPickerViewController,
                         didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first else { return }
+        guard let url = urls.first, importID == nil else { return }
+        let id = UUID()
+        importID = id
+        importGPXButton.isEnabled = false
+        let manager = self.manager
+        // An explicitly selected import is a persistent user operation.
+        // Complete it independently of page lifetime, but never present from a stale owner.
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            defer {
+                if let self, self.importID == id {
+                    self.importID = nil
+                    self.importGPXButton.isEnabled = true
+                }
+            }
             do {
                 let data = try await Task.detached(priority: .utility) {
                     try Data(contentsOf: url, options: .mappedIfSafe)
                 }.value
-                _ = try await self.manager.importRoadbook(
+                _ = try await manager.importRoadbook(
                     gpxData: data,
                     suggestedName: url.deletingPathExtension().lastPathComponent
                 )
-                self.roadbooks = try await self.manager.loadRoadbooks()
-                self.showDetail(force: true)
+                guard let self, self.importID == id, self.libraryPageVisible else { return }
+                self.reloadRoadbooks()
             } catch {
+                guard let self, self.importID == id else { return }
                 self.showError(error)
             }
         }
@@ -505,8 +536,16 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     }
 
     private func share(_ roadbook: PTRoadbook) {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
+        shareTask?.cancel()
+        let id = UUID()
+        shareID = id
+        shareTask = Task { @MainActor [weak self] in
+            defer {
+                if let self, self.shareID == id {
+                    self.shareID = nil
+                    self.shareTask = nil
+                }
+            }
             do {
                 let fileName: String
                 if let sourceFileName = roadbook.sourceFileName {
@@ -515,7 +554,10 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
                     fileName = try await PTGPXRecorder.shared.exportRoadbookAsync(from: roadbook)
                         ?? "Roadbook.gpx"
                 }
+                try Task.checkCancellation()
                 let fileURL = try await PTDataPersistenceActor.shared.ensureLocalFileURL(fileName: fileName)
+                guard !Task.isCancelled, let self, self.shareID == id,
+                      self.canPresentLibraryResult else { return }
                 let activity = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
                 if let popover = activity.popoverPresentationController {
                     popover.sourceView = self.view
@@ -526,6 +568,7 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
                 }
                 self.present(activity, animated: true)
             } catch {
+                guard !Task.isCancelled, let self, self.shareID == id else { return }
                 self.showError(error)
             }
         }
@@ -740,8 +783,14 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
         }
     }
 
+    private var canPresentLibraryResult: Bool {
+        libraryPageVisible && viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        (navigationController == nil || navigationController?.topViewController === self) &&
+        presentedViewController == nil && !isBeingDismissed && !isMovingFromParent
+    }
+
     private func showError(_ error: Error) {
-        guard viewIfLoaded?.window != nil else { return }
+        guard canPresentLibraryResult else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "alert_title"),
             message: weatherErrorMessage(error),
