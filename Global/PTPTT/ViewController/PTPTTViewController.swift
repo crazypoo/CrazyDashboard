@@ -120,6 +120,8 @@ class PTPTTViewController: PTMotoBaseViewController {
     private var speakingPeers = Set<MCPeerID>()
     private var peerSignals: [MCPeerID: (latency: Int, level: PTNetworkSignalLevel)] = [:]
     private var pageVisible = false
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
     private var localGlow: Bool?
 
     // Read-only UI projection; the manager remains the sole owner of audio,
@@ -200,6 +202,7 @@ class PTPTTViewController: PTMotoBaseViewController {
         
         let view = PTBaseButton(type: .custom)
         view.setImage(UIImage(.pencil.line).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
+        view.accessibilityLabel = PTDashboardConfig.languageFunc(text: "Edit name")
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
         view.addActionHandlers(handler: { [weak self] _ in
             guard let self, self.pageVisible, self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
@@ -261,6 +264,16 @@ class PTPTTViewController: PTMotoBaseViewController {
         PTLocalIntercomManager.shared.delegate = self
     }
     
+    public override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController) else { return }
+        let target = max(inset, view.safeAreaInsets.top) + CGFloat.GlobalItemSpacing
+        guard lastNavigationTopInset.map({ abs($0 - target) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = target
+        navigationTopConstraint?.update(inset: target)
+    }
+
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         refreshPeerUI()
@@ -291,7 +304,7 @@ class PTPTTViewController: PTMotoBaseViewController {
         view.addSubview(statusLabel)
         
         statusLabel.snp.makeConstraints { make in
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total + CGFloat.GlobalItemSpacing)
+            navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total + CGFloat.GlobalItemSpacing).constraint
             make.left.right.equalToSuperview().inset(PTAppBaseConfig.share.defaultViewSpace)
             make.centerX.equalToSuperview()
         }
@@ -377,6 +390,7 @@ class PTPTTViewController: PTMotoBaseViewController {
                 self.updatePeerCount(self.connectFriend)
                 self.pttButton.setTitle(PTDashboardConfig.languageFunc(text: "ptt_push"), for: .normal)
                 self.resumeAudioButton.setTitle(PTDashboardConfig.languageFunc(text: "ptt_resume_audio"), for: .normal)
+                self.pencilButton.accessibilityLabel = PTDashboardConfig.languageFunc(text: "Edit name")
                 // EN: Rebuild state-dependent PTT titles too, so mode and power buttons do not keep the old locale.
                 // ES: Actualiza también los títulos dependientes del estado para que modo y encendido no conserven el locale anterior.
                 // 中文：同时刷新依赖状态的 PTT 文案，避免模式和电源按钮继续显示旧语言。
