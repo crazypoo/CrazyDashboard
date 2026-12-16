@@ -57,7 +57,7 @@ final class PTFeatureSuggestionDetailViewController: PTMotoBaseViewController {
             label.numberOfLines = 0
             label.font = .preferredFont(forTextStyle: style)
             label.adjustsFontForContentSizeCategory = true
-            label.textColor = label === summaryLabel ? .label : .secondaryLabel
+            label.textColor = label === summaryLabel ? PTOrdinaryPageTheme.primaryText : PTOrdinaryPageTheme.secondaryText
         }
         retryButton.setTitle(PTFeedbackPresentation.text("button_retry", fallback: "重试"), for: .normal)
         retryButton.titleLabel?.font = .preferredFont(forTextStyle: .body)
@@ -83,6 +83,7 @@ final class PTFeatureSuggestionDetailViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        PTOrdinaryPageTheme.apply(to: view)
         visible = true
         if voteTask == nil { loadVoteState() }
         refreshView()
