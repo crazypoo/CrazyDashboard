@@ -105,6 +105,8 @@ public final class PTMusicBrowseStore: ObservableObject {
     private var requestTask: Task<Void, Never>?
     private var debounceTask: Task<Void, Never>?
     private var timeoutTask: Task<Void, Never>?
+    private var authorizationTask: Task<Void, Never>?
+    private var authorizationID: UUID?
 
     public init(
         libraryService: any PTMusicLibraryServing,
@@ -153,6 +155,7 @@ public final class PTMusicBrowseStore: ObservableObject {
         requestTask?.cancel()
         debounceTask?.cancel()
         timeoutTask?.cancel()
+        authorizationTask?.cancel()
     }
 
     public var cachedQueryCount: Int {
@@ -213,13 +216,25 @@ public final class PTMusicBrowseStore: ObservableObject {
     }
 
     public func requestAuthorizationAndRetry() {
-        let expectedKey = currentQueryKey
+        guard authorizationTask == nil, let expectedKey = currentQueryKey else { return }
         let expectedGeneration = generation
-        Task { @MainActor [weak self] in
-            guard let self else { return }
+        let id = UUID()
+        let authorization = self.authorization
+        authorizationID = id
+        authorizationTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.authorizationID == id {
+                    self?.authorizationID = nil
+                    self?.authorizationTask = nil
+                }
+            }
             _ = await authorization.requestAuthorization()
-            guard self.currentQueryKey == expectedKey, self.generation == expectedGeneration else { return }
-            retryCurrentQuery()
+            guard !Task.isCancelled, let self, self.authorizationID == id,
+                  self.currentQueryKey == expectedKey, self.generation == expectedGeneration else { return }
+            // Clear the request owner before retry invalidates the old query.
+            self.authorizationID = nil
+            self.authorizationTask = nil
+            self.retryCurrentQuery()
         }
     }
 
@@ -668,6 +683,9 @@ public final class PTMusicBrowseStore: ObservableObject {
     }
 
     private func invalidateCurrentRequest() {
+        authorizationID = nil
+        authorizationTask?.cancel()
+        authorizationTask = nil
         requestTask?.cancel()
         debounceTask?.cancel()
         timeoutTask?.cancel()
