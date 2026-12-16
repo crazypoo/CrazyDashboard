@@ -481,14 +481,13 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
             var handedOff = false
             defer { if !handedOff { try? FileManager.default.removeItem(at: url) } }
             do {
-                let worker = Task.detached(priority: .utility) {
+                try await PTOrdinaryAttachmentIO.reports.perform {
                     try Task.checkCancellation()
                     let data = try makeData()
                     try Task.checkCancellation()
                     try data.write(to: url, options: .atomic)
                     try Task.checkCancellation()
                 }
-                try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
                 // The action sheet may still be completing its dismissal.
                 for _ in 0..<40 {
                     guard !Task.isCancelled, self?.exportID == id, self?.ownsPage == true else { return }
