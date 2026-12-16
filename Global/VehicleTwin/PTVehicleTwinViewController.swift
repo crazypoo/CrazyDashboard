@@ -963,13 +963,15 @@ private final class PTTraceSummaryViewController: PTMotoBaseViewController, UITa
         failed = false
         sourceChanged = false
         loadTask = Task { @MainActor [weak self] in
-            let worker = Task.detached(priority: .utility) {
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                return try PTCrazyTracePackageReader.readSummaryPage(from: url, offset: offset, limit: limit)
-            }
             do {
-                let result = try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+                let result = try await PTOrdinaryAttachmentIO.reports.perform {
+                    try Task.checkCancellation()
+                    let scoped = url.startAccessingSecurityScopedResource()
+                    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                    let page = try PTCrazyTracePackageReader.readSummaryPage(from: url, offset: offset, limit: limit)
+                    try Task.checkCancellation()
+                    return page
+                }
                 guard !Task.isCancelled, let self, self.visible, self.generation == expected else { return }
                 self.loadTask = nil
                 if let previousIdentity,
