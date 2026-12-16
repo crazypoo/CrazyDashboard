@@ -66,12 +66,14 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        PTOrdinaryPageTheme.apply(to: view)
 
         pt_Title = PTFeedbackPresentation.text(
             "feedback_my_feedback",
             fallback: "我的反馈"
         )
         
+        PTOrdinaryPageTheme.apply(to: tableView)
         view.addSubview(tableView)
         tableView.backgroundView = stateView
         stateView.onRetry = { [weak self] in self?.refreshRequested() }
