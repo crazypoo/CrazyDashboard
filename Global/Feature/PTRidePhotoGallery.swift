@@ -689,6 +689,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     private var importTask: Task<Void, Never>?
     private var importID: UUID?
     private var acceptsPickerResults = false
+    private weak var activePhotoPicker: PHPickerViewController?
     private var pendingImportError: String?
     private var navigationTopConstraint: Constraint?
     private var lastNavigationTopInset: CGFloat?
@@ -734,7 +735,8 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         PTOrdinaryPageTheme.apply(to: view)
         tableView.backgroundColor = .clear
         tableView.delegate = self
-        tableView.rowHeight = 76
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 76
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "PTRidePhotoCell")
         emptyStateView.accessibilityIdentifier = "ridePhotos.emptyState"
         tableView.backgroundView = emptyStateView
@@ -744,7 +746,8 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         dataSource.apply(initial, animatingDifferences: false)
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
-            make.left.right.bottom.equalToSuperview()
+            make.left.right.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom)
             navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
         }
         NotificationCenter.default.addObserver(self, selector: #selector(attachmentsRecovered(_:)),
@@ -793,6 +796,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         thumbnailTasks.removeAll()
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
             acceptsPickerResults = false
+            activePhotoPicker = nil
             pendingImportError = nil
             importID = nil
             importTask?.cancel()
@@ -803,6 +807,12 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     @MainActor deinit {
         importTask?.cancel()
         for entry in thumbnailTasks.values { entry.1.cancel() }
+    }
+
+    private var ownsVisiblePresentation: Bool {
+        pageVisible && navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil
     }
 
     private func renderAttachments() {
@@ -830,7 +840,9 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         content.text = attachment.fileName
         content.secondaryText = Self.byteText(attachment.byteCount)
         content.textProperties.color = PTOrdinaryPageTheme.primaryText
+        content.textProperties.numberOfLines = 0
         content.secondaryTextProperties.color = PTOrdinaryPageTheme.secondaryText
+        content.secondaryTextProperties.numberOfLines = 0
         content.image = UIImage(.photo.fill)
         content.imageProperties.tintColor = PTDashboardConfig.shared.appMainColor
         cell.contentConfiguration = content
@@ -885,7 +897,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard pageVisible, let id = dataSource.itemIdentifier(for: indexPath),
+        guard ownsVisiblePresentation, let id = dataSource.itemIdentifier(for: indexPath),
               let attachment = displayedByID[id] else { return }
         guard let url = store.fileURL(for: attachment) else {
             showMessage(PTRidePhotoError.photoNotFound.localizedDescription)
@@ -905,7 +917,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
             style: .destructive,
             title: PTDashboardConfig.languageFunc(text: "garage_document_delete")
         ) { [weak self] _, _, completion in
-            guard let self, self.pageVisible, self.displayedByID[id] == attachment else {
+            guard let self, self.ownsVisiblePresentation, self.displayedByID[id] == attachment else {
                 completion(false)
                 return
             }
@@ -922,7 +934,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     }
 
     @objc private func addPhotos() {
-        guard pageVisible, importTask == nil, presentedViewController == nil else { return }
+        guard ownsVisiblePresentation, importTask == nil, activePhotoPicker == nil else { return }
         guard store.metadataReadable else {
             showMessage(PTRidePhotoError.storageUnavailable.localizedDescription)
             return
@@ -933,10 +945,13 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         configuration.preferredAssetRepresentationMode = .current
         let picker = PHPickerViewController(configuration: configuration)
         picker.delegate = self
+        activePhotoPicker = picker
         present(picker, animated: true)
     }
 
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+        guard activePhotoPicker === picker else { return }
+        activePhotoPicker = nil
         picker.dismiss(animated: true)
         guard !results.isEmpty, acceptsPickerResults, importTask == nil,
               !isMovingFromParent, !isBeingDismissed else { return }
@@ -1010,15 +1025,13 @@ private extension PTRidePhotoGalleryViewController {
     }
 
     func showPendingImportError() {
-        guard pageVisible, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
-              presentedViewController == nil, let message = pendingImportError else { return }
+        guard ownsVisiblePresentation, let message = pendingImportError else { return }
         pendingImportError = nil
         showMessage(message)
     }
 
     func showMessage(_ message: String) {
-        guard pageVisible, viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
-              presentedViewController == nil else { return }
+        guard ownsVisiblePresentation else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "alert_title"),
             message: message,

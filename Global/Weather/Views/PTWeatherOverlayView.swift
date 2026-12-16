@@ -6,6 +6,7 @@
 //
 
 import UIKit
+import PToolsLogging
 import WeatherKit
 import PooTools
 
@@ -396,7 +397,7 @@ extension PTWeatherOverlayView {
         // 统一转换为小写，方便英文匹配
         let lowerDesc = description.lowercased()
         
-        PTNSLogConsole("🎬 [天气动画引擎] 正在通过缓存记录恢复动画: \(description)")
+        PTLogger.debug("weather.decoration.cached.restore", category: .general)
         
         // 1. 冰雨、雨夹雪 (优先级最高，因为它同时包含雨和雪的字眼)
         if lowerDesc.contains("sleet") || lowerDesc.contains("freezing") || lowerDesc.contains("wintry") || lowerDesc.contains("冰") || lowerDesc.contains("冻") || lowerDesc.contains("雨夹雪") {

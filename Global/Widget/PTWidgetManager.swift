@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import PToolsLogging
 import WidgetKit
 import PooTools
 
@@ -91,14 +92,14 @@ public class PTWidgetDataManager: NSObject {
                 lastLocalSnapshotError = nil
                 lastCloudSnapshotError = result.cloudErrorDescription
                 if result.cloudErrorDescription != nil {
-                    PTNSLogConsole("⚠️ [Widget同步] 本地快照已保存，但 iCloud 同步失败")
+                    PTLogger.warning("widget.snapshot.cloud_sync.failed", category: .general)
                     scheduleCloudRetry(generation: generation, revision: revision)
                 }
             } catch {
                 guard cloudGeneration == generation else { continue }
                 lastLocalSnapshotError = error.localizedDescription
                 lastCloudSnapshotError = nil
-                PTNSLogConsole("❌ [Widget同步] 数据快照保存失败")
+                PTLogger.error("widget.snapshot.local_write.failed", category: .general)
             }
         }
     }

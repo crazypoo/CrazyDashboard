@@ -356,6 +356,9 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     private var importTask: Task<Void, Never>?
     private var importGeneration: UInt64 = 0
     private var acceptingPickerResults = false
+    private weak var activeDocumentPicker: UIDocumentPickerViewController?
+    private weak var activeScanner: VNDocumentCameraViewController?
+    private var pendingImportError: String?
     private var navigationTopConstraint: Constraint?
     private var lastNavigationTopInset: CGFloat?
 
@@ -364,8 +367,19 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         // Presenting the document picker or scanner is not leaving this owner.
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
             acceptingPickerResults = false
+            activeDocumentPicker = nil
+            activeScanner = nil
+            pendingImportError = nil
             cancelImport()
         }
+    }
+
+    @MainActor deinit { importTask?.cancel() }
+
+    private var ownsVisiblePresentation: Bool {
+        acceptingPickerResults && navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil
     }
 
     private func cancelImport() {
@@ -401,7 +415,8 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         PTOrdinaryPageTheme.apply(to: view)
         tableView.backgroundColor = .clear
         tableView.delegate = self
-        tableView.rowHeight = 64
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 64
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "PTGarageAttachmentCell")
         emptyStateView.accessibilityIdentifier = "garageDocuments.emptyState"
         tableView.backgroundView = emptyStateView
@@ -411,7 +426,8 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         dataSource.apply(initial, animatingDifferences: false)
         view.addSubview(tableView)
         tableView.snp.makeConstraints { make in
-            make.left.right.bottom.equalToSuperview()
+            make.left.right.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom)
             navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
         }
         NotificationCenter.default.addObserver(self, selector: #selector(attachmentsRecovered(_:)),
@@ -432,6 +448,11 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         setCustomRightButtons(buttons: [addButton], buttonSpacing: CGFloat.GlobalItemSpacing)
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        showPendingImportError()
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         guard let navigationController,
@@ -448,7 +469,9 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         content.text = attachment.fileName
         content.secondaryText = "\(attachment.kind.rawValue) · \(Self.byteText(attachment.byteCount))"
         content.textProperties.color = PTOrdinaryPageTheme.primaryText
+        content.textProperties.numberOfLines = 0
         content.secondaryTextProperties.color = PTOrdinaryPageTheme.secondaryText
+        content.secondaryTextProperties.numberOfLines = 0
         content.image = UIImage(systemName: attachment.kind == .scan ? "doc.text.viewfinder" : "doc.fill")
         content.imageProperties.tintColor = PTDashboardConfig.shared.appMainColor
         cell.contentConfiguration = content
@@ -459,8 +482,7 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
 
     func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        guard viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
-              presentedViewController == nil, let id = dataSource.itemIdentifier(for: indexPath),
+        guard ownsVisiblePresentation, let id = dataSource.itemIdentifier(for: indexPath),
               let attachment = rowsByID[id] else { return }
         guard let url = store.fileURL(for: attachment) else {
             showMessage(PTDashboardConfig.languageFunc(text: "garage_document_failed"))
@@ -481,8 +503,7 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         let action = UIContextualAction(style: .destructive,
                                         title: PTDashboardConfig.languageFunc(text: "garage_document_delete")) {
             [weak self] _, _, completion in
-            guard let self, self.rowsByID[id] == attachment,
-                  self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else {
+            guard let self, self.ownsVisiblePresentation, self.rowsByID[id] == attachment else {
                 completion(false)
                 return
             }
@@ -499,8 +520,8 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     }
 
     @objc private func showAddMenu() {
-        guard importTask == nil, presentedViewController == nil,
-              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive else { return }
+        guard ownsVisiblePresentation, importTask == nil, activeDocumentPicker == nil,
+              activeScanner == nil else { return }
         guard store.metadataReadable else {
             showMessage(PTGarageAttachmentError.storageUnavailable.localizedDescription)
             return
@@ -532,27 +553,41 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
     }
 
     private func presentDocumentPicker() {
+        guard acceptingPickerResults, navigationController?.topViewController === self,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              activeDocumentPicker == nil, activeScanner == nil, importTask == nil else { return }
         let picker = UIDocumentPickerViewController(
             forOpeningContentTypes: [.pdf, .image, .data],
             asCopy: true
         )
         picker.delegate = self
         picker.allowsMultipleSelection = false
+        activeDocumentPicker = picker
         present(picker, animated: true)
     }
 
     private func presentDocumentScanner() {
+        guard acceptingPickerResults, navigationController?.topViewController === self,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              activeDocumentPicker == nil, activeScanner == nil, importTask == nil else { return }
         let scanner = VNDocumentCameraViewController()
         scanner.delegate = self
+        activeScanner = scanner
         present(scanner, animated: true)
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController,
                         didPickDocumentsAt urls: [URL]) {
-        guard acceptingPickerResults, let url = urls.first else { return }
+        guard activeDocumentPicker === controller else { return }
+        activeDocumentPicker = nil
+        guard acceptingPickerResults, importTask == nil, let url = urls.first else { return }
         beginImport(url: url, fileName: url.lastPathComponent, kind: .document,
                     typeIdentifier: UTType(filenameExtension: url.pathExtension)?.identifier,
                     removeTemporaryFile: false)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        if activeDocumentPicker === controller { activeDocumentPicker = nil }
     }
 
     private func beginImport(url: URL, fileName: String, kind: PTGarageAttachmentKind,
@@ -593,15 +628,19 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
                 return
             } catch {
                 guard let self, self.importGeneration == generation,
-                      self.viewIfLoaded?.window != nil else { return }
-                self.showMessage(error.localizedDescription)
+                      self.acceptingPickerResults else { return }
+                self.pendingImportError = error.localizedDescription
+                self.showPendingImportError()
             }
         }
     }
 
     func documentCameraViewController(_ controller: VNDocumentCameraViewController,
                                       didFinishWith scan: VNDocumentCameraScan) {
-        guard acceptingPickerResults, scan.pageCount > 0 else { dismiss(animated: true); return }
+        guard activeScanner === controller else { return }
+        activeScanner = nil
+        guard acceptingPickerResults, scan.pageCount > 0 else { controller.dismiss(animated: true); return }
+        let generation = importGeneration
         let temporaryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("GarageScan-\(UUID().uuidString).pdf")
         do {
@@ -623,8 +662,11 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
                     }
                 }
             }
-            dismiss(animated: true) { [weak self] in
-                guard let self, self.acceptingPickerResults, self.viewIfLoaded?.window != nil else {
+            controller.dismiss(animated: true) { [weak self] in
+                guard let self, self.acceptingPickerResults, self.importGeneration == generation,
+                      self.navigationController?.topViewController === self,
+                      self.activeDocumentPicker == nil, self.activeScanner == nil,
+                      self.viewIfLoaded?.window != nil else {
                     try? FileManager.default.removeItem(at: temporaryURL)
                     return
                 }
@@ -634,18 +676,22 @@ final class PTGarageDocumentsViewController: PTMotoBaseViewController,
         } catch {
             try? FileManager.default.removeItem(at: temporaryURL)
             let message = error.localizedDescription
-            dismiss(animated: true) { [weak self] in self?.showMessage(message) }
+            controller.dismiss(animated: true) { [weak self] in self?.showMessage(message) }
         }
     }
 
     func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
-        dismiss(animated: true)
+        guard activeScanner === controller else { return }
+        activeScanner = nil
+        controller.dismiss(animated: true)
     }
 
     func documentCameraViewController(_ controller: VNDocumentCameraViewController,
                                       didFailWithError error: Error) {
+        guard activeScanner === controller else { return }
+        activeScanner = nil
         let message = error.localizedDescription
-        dismiss(animated: true) { [weak self] in self?.showMessage(message) }
+        controller.dismiss(animated: true) { [weak self] in self?.showMessage(message) }
     }
 }
 
@@ -660,9 +706,14 @@ private extension PTGarageDocumentsViewController {
         return formatter.string(from: Date()).replacingOccurrences(of: ":", with: "-")
     }
 
+    func showPendingImportError() {
+        guard ownsVisiblePresentation, let message = pendingImportError else { return }
+        pendingImportError = nil
+        showMessage(message)
+    }
+
     func showMessage(_ message: String) {
-        guard viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
-              presentedViewController == nil else { return }
+        guard ownsVisiblePresentation else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "alert_title"),
             message: message,
