@@ -20,6 +20,8 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
     private var navigationTop: Constraint?
     private var lastNavigationInset: CGFloat?
     private var adaptiveButtonRows: [UIStackView] = []
+    private var garageObservers: [NSObjectProtocol] = []
+    private var garageObservationGeneration: UInt64 = 0
 
     private let vehicleNameLabel = UILabel()
     private let vehicleDetailsLabel = UILabel()
@@ -109,20 +111,45 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
         configureStacks()
         configureActions()
         configureLayout()
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(garageDidChange),
-            name: PTMotorcycleGarageStore.didChangeNotification,
-            object: store
-        )
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(garageDashboardSyncDidChange),
-            name: PTVehicleConnectivityCoordinator.dashboardGarageSyncDidChange,
-            object: nil
-        )
         refreshUI()
     }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        stopGarageObservation()
+        let generation = garageObservationGeneration
+        let center = NotificationCenter.default
+        garageObservers.append(center.addObserver(
+            forName: PTMotorcycleGarageStore.didChangeNotification, object: store, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.garageObservationGeneration == generation else { return }
+                self.refreshUI()
+            }
+        })
+        garageObservers.append(center.addObserver(
+            forName: PTVehicleConnectivityCoordinator.dashboardGarageSyncDidChange, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.garageObservationGeneration == generation else { return }
+                self.refreshUI()
+            }
+        })
+        refreshUI()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        stopGarageObservation()
+    }
+
+    private func stopGarageObservation() {
+        garageObservationGeneration &+= 1
+        garageObservers.forEach { NotificationCenter.default.removeObserver($0) }
+        garageObservers.removeAll()
+    }
+
+    @MainActor deinit { stopGarageObservation() }
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
@@ -738,15 +765,7 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
         return row
     }
 
-    @objc private func garageDidChange() {
-        refreshUI()
-    }
-
-    @objc private func garageDashboardSyncDidChange() {
-        refreshUI()
-    }
-
-    // EN: Keep alarm scheduling in its dedicated center so garage records remain the source of vehicle data.
+     // EN: Keep alarm scheduling in its dedicated center so garage records remain the source of vehicle data.
     // ES: Mantiene la programación en su centro dedicado para que los registros del garaje sigan siendo la fuente de datos.
     // 中文：提醒安排统一进入独立中心，车库记录仍只负责车辆数据。
     @objc private func openAlarmCenter() {
