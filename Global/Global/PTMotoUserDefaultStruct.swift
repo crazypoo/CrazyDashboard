@@ -86,6 +86,7 @@ nonisolated enum PTLocalAppFlags {
     static let feedbackSubmission = PTLocalAppFlag("CrazyDashboard.Feedback.Consent", defaultValue: true)
     // A requested but unconfirmed deletion must survive process restart.
     static let feedbackPendingPurge = PTLocalAppFlag("CrazyDashboard.Feedback.PendingPurgeRequired", defaultValue: false)
+    static let feedbackHistoryPurgeRequired = PTLocalAppFlag("CrazyDashboard.Feedback.HistoryPurgeRequired", defaultValue: false)
 }
 
 // A typed local presentation preference that preserves the historical native
