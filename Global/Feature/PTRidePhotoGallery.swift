@@ -503,17 +503,19 @@ nonisolated enum PTLocalAttachmentStaging {
 // queued operation is removed immediately; an admitted operation retains the
 // physical slot until Foundation returns. A successful exclusive staging
 // write must still report success to its caller for ownership/cleanup.
+// Selected attachments and read-only reports have independent lanes.
 // Never use this executor for vehicle recording or a provider-scoped URL.
 nonisolated enum PTOrdinaryAttachmentIOError: LocalizedError, Sendable {
     case busy
 
     var errorDescription: String? {
-        NSLocalizedString("Storage is busy. Please try again.", comment: "Attachment IO admission")
+        NSLocalizedString("Operation is busy. Please try again.", comment: "Ordinary IO admission")
     }
 }
 
 actor PTOrdinaryAttachmentIO {
     static let shared = PTOrdinaryAttachmentIO()
+    static let reports = PTOrdinaryAttachmentIO()
 
     private struct Job: Sendable {
         let id: UUID
