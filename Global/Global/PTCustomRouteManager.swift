@@ -326,27 +326,52 @@ public class PTCustomRouteManager: NSObject {
     private var lastLocation: CLLocation?
     private var libraryLoaded = false
     private var libraryBusy = false
-    private var libraryWaiters: [CheckedContinuation<Void, Never>] = []
+    private struct LibraryWaiter {
+        let id: UUID
+        let continuation: CheckedContinuation<Void, Error>
+    }
+    private var libraryWaiters: [LibraryWaiter] = []
     private var libraryWriteRevision: Int64 = 0
     private var deletingRoadbookID: UUID?
 
     // MainActor alone cannot serialize a read/modify/write across an await.
     // Transfer ownership directly to the next waiter before resuming it.
-    @nonobjc private func acquireLibrary() async {
+    @nonobjc private func acquireLibrary() async throws {
+        try Task.checkCancellation()
         if !libraryBusy {
             libraryBusy = true
             return
         }
-        await withCheckedContinuation { continuation in
-            libraryWaiters.append(continuation)
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                libraryWaiters.append(LibraryWaiter(id: id, continuation: continuation))
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.cancelLibraryWaiter(id)
+            }
         }
+        // If cancellation raced with ownership transfer, the caller owns the
+        // gate and must release it in defer before propagating cancellation.
+    }
+
+    private func cancelLibraryWaiter(_ id: UUID) {
+        guard let index = libraryWaiters.firstIndex(where: { $0.id == id }) else { return }
+        let waiter = libraryWaiters.remove(at: index)
+        waiter.continuation.resume(throwing: CancellationError())
     }
 
     private func releaseLibrary() {
         if libraryWaiters.isEmpty {
             libraryBusy = false
         } else {
-            libraryWaiters.removeFirst().resume()
+            let waiter = libraryWaiters.removeFirst()
+            waiter.continuation.resume(returning: ())
         }
     }
 
@@ -392,7 +417,7 @@ public class PTCustomRouteManager: NSObject {
     // ES: Carga primero la copia local y la restaura desde iCloud cuando es necesario.
     // 中文：优先读取本地副本，需要时从 iCloud 恢复。
     public func loadRoadbooks() async throws -> [PTRoadbook] {
-        await acquireLibrary()
+        try await acquireLibrary()
         defer { releaseLibrary() }
         try Task.checkCancellation()
         return try await loadLibrary()
@@ -446,7 +471,7 @@ public class PTCustomRouteManager: NSObject {
     // ES: Guarda atómicamente el pequeño documento completo mediante el actor de persistencia compartido.
     // 中文：通过共享持久化 actor 原子保存整个精简 Roadbook 文档。
     public func saveRoadbook(_ roadbook: PTRoadbook) async throws {
-        await acquireLibrary()
+        try await acquireLibrary()
         defer { releaseLibrary() }
         try await saveLibraryRoadbook(roadbook)
     }
@@ -502,7 +527,7 @@ public class PTCustomRouteManager: NSObject {
         // A single admitted library operation also bounds concurrent GPX
         // decoding across multiple windows. Call the already-owned save
         // helper below rather than recursively acquiring the gate.
-        await acquireLibrary()
+        try await acquireLibrary()
         defer { releaseLibrary() }
         try Task.checkCancellation()
         let worker = Task.detached(priority: .utility) {
@@ -550,7 +575,7 @@ public class PTCustomRouteManager: NSObject {
     }
 
     public func deleteRoadbook(id: UUID) async throws {
-        await acquireLibrary()
+        try await acquireLibrary()
         defer { releaseLibrary() }
         try Task.checkCancellation()
         if !libraryLoaded { _ = try await loadLibrary() }
