@@ -891,7 +891,19 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         thumbnailTasks[key] = (token, task)
     }
 
+    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        let key = ObjectIdentifier(cell)
+        guard pageVisible, thumbnailTasks[key] == nil,
+              let id = dataSource.itemIdentifier(for: indexPath),
+              cell.accessibilityIdentifier == id.uuidString,
+              let attachment = displayedByID[id] else { return }
+        bindThumbnail(to: cell, attachment: attachment)
+    }
+
     func tableView(_ tableView: UITableView, didEndDisplaying cell: UITableViewCell, forRowAt indexPath: IndexPath) {
+        // A diffable move/reconfiguration can deliver an old end-display
+        // callback after a cell has already been rebound to a visible row.
+        guard !tableView.visibleCells.contains(where: { $0 === cell }) else { return }
         thumbnailTasks.removeValue(forKey: ObjectIdentifier(cell))?.1.cancel()
     }
 
@@ -957,6 +969,8 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
               !isMovingFromParent, !isBeingDismissed else { return }
         let token = UUID()
         importID = token
+        let store = self.store
+        let tripID = self.tripID
         importTask = Task { @MainActor [weak self] in
             let metrics = PTOrdinaryPerformanceMetrics.shared
             let measurement = metrics.begin(.ridePhotoImport)
@@ -972,11 +986,11 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
                 guard !Task.isCancelled, self?.importID == token else { return }
                 do {
                     let normalizedData = try await Self.loadJPEG(from: result.itemProvider)
-                    guard !Task.isCancelled, let self, self.importID == token else { return }
-                    _ = try await self.store.addSelectedJPEG(
+                    guard !Task.isCancelled, self?.importID == token else { return }
+                    _ = try await store.addSelectedJPEG(
                         data: normalizedData,
                         fileName: "Ride-\(UUID().uuidString.prefix(8)).jpg",
-                        tripID: self.tripID
+                        tripID: tripID
                     )
                 } catch {
                     guard !Task.isCancelled, self?.importID == token else { return }
@@ -1085,8 +1099,13 @@ private final class PTRidePhotoPreviewViewController: PTMotoBaseViewController {
         imageView.contentMode = .scaleAspectFit
         imageView.clipsToBounds = true
         view.addSubview(imageView)
-        imageView.frame = view.bounds.insetBy(dx: 16, dy: 16)
-        imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        imageView.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            imageView.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
+            imageView.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
+            imageView.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 16),
+            imageView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -16)
+        ])
     }
 
     override func viewWillAppear(_ animated: Bool) {

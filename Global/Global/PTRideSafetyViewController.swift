@@ -22,6 +22,21 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
     private var calibrationWorkItem: DispatchWorkItem?
     private var isCalibratingMount = false
     private var mountTipViewController: UIViewController?
+    private var calibrationID: UUID?
+    private var exportTask: Task<Void, Never>?
+    private var exportID: UUID?
+    private var navigationTopConstraint: Constraint?
+    private var lastNavigationTopInset: CGFloat?
+
+    private var ownsPage: Bool {
+        navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        !isMovingFromParent && !isBeingDismissed
+    }
+
+    private var ownsPresentation: Bool {
+        ownsPage && presentedViewController == nil
+    }
 
     lazy var export : PTBaseButton = {
         let view = PTBaseButton(type: .custom)
@@ -29,8 +44,8 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
         view.setTitleColor(.white, for: .normal)
         view.setTitle(PTDashboardConfig.languageFunc(text: "safety_export"), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: view.sizeFor().width + 20, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            self.exportAction()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.exportAction()
         })
         return view
     }()
@@ -48,6 +63,25 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
         reloadContent()
     }
 
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        cancelCalibration()
+        if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            exportID = nil
+            exportTask?.cancel()
+            exportTask = nil
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+              lastNavigationTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        lastNavigationTopInset = inset
+        navigationTopConstraint?.update(inset: inset)
+    }
+
     private func configureLayout() {
         stackView.axis = .vertical
         stackView.spacing = 12
@@ -60,8 +94,8 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
         view.addSubview(scrollView)
         scrollView.snp.makeConstraints { make in
             make.left.right.equalToSuperview().inset(16)
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
-            make.bottom.equalToSuperview().inset(16)
+            navigationTopConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
+            make.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom).inset(16)
         }
         scrollView.addSubview(stackView)
         NSLayoutConstraint.activate([
@@ -276,13 +310,17 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
         let titleLabel = UILabel()
         titleLabel.text = title
         titleLabel.textColor = PTDashboardConfig.shared.appMainColor
-        titleLabel.font = .monospacedSystemFont(ofSize: 16, weight: .bold)
+        titleLabel.font = UIFontMetrics(forTextStyle: .headline).scaledFont(for: .monospacedSystemFont(ofSize: 16, weight: .bold))
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.numberOfLines = 0
+        titleLabel.accessibilityTraits.insert(.header)
         content.addArrangedSubview(titleLabel)
 
         let bodyLabel = UILabel()
         bodyLabel.text = body
         bodyLabel.textColor = .white
-        bodyLabel.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        bodyLabel.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 13, weight: .regular))
+        bodyLabel.adjustsFontForContentSizeCategory = true
         bodyLabel.numberOfLines = 0
         content.addArrangedSubview(bodyLabel)
 
@@ -296,8 +334,15 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
         button.setTitleColor(.white, for: .normal)
         button.backgroundColor = color.withAlphaComponent(0.8)
         button.layer.cornerRadius = 8
-        button.heightAnchor.constraint(equalToConstant: 36).isActive = true
-        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+        button.titleLabel?.font = .preferredFont(forTextStyle: .body)
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        button.titleLabel?.numberOfLines = 0
+        button.titleLabel?.textAlignment = .center
+        button.addAction(UIAction { [weak self] _ in
+            guard self?.ownsPresentation == true else { return }
+            action()
+        }, for: .touchUpInside)
         return button
     }
 
@@ -309,6 +354,7 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
     }
 
     private func presentHazardChoices() {
+        guard ownsPresentation else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "safety_share_hazard"),
             message: PTDashboardConfig.languageFunc(text: "safety_share_hazard_hint"),
@@ -326,6 +372,7 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
                 title: PTDashboardConfig.languageFunc(text: key),
                 style: .default
             ) { [weak self] _ in
+                guard self?.ownsPage == true else { return }
                 let title = PTDashboardConfig.languageFunc(text: key)
                 guard PTRideSharedPointStore.shared.shareHazard(kind: kind, title: title) else {
                     self?.showMessage(PTDashboardConfig.languageFunc(text: "safety_share_unavailable"))
@@ -346,6 +393,7 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
     }
 
     private func confirmClearTimeline() {
+        guard ownsPresentation else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "safety_clear_timeline"),
             message: PTDashboardConfig.languageFunc(text: "safety_clear_timeline_hint"),
@@ -355,6 +403,7 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
             title: PTDashboardConfig.languageFunc(text: "safety_clear_timeline"),
             style: .destructive
         ) { [weak self] _ in
+            guard self?.ownsPage == true else { return }
             PTSecurityEventTimelineStore.shared.clear()
             self?.reloadContent()
         })
@@ -366,6 +415,7 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
     }
 
     @objc private func exportAction() {
+        guard ownsPresentation, exportTask == nil else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "safety_export"),
             message: PTDashboardConfig.languageFunc(text: "safety_export_hint"),
@@ -375,19 +425,19 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
             title: PTDashboardConfig.languageFunc(text: "safety_export_timeline"),
             style: .default
         ) { [weak self] _ in
-            self?.shareExport { try PTSecurityEventTimelineStore.shared.exportURL(format: .json) }
+            self?.shareExport(prefix: "ride-security", format: .json) { try PTSecurityEventTimelineStore.shared.exportJSONData() }
         })
         alert.addAction(UIAlertAction(
             title: PTDashboardConfig.languageFunc(text: "safety_export_points"),
             style: .default
         ) { [weak self] _ in
-            self?.shareExport { try PTRideSharedPointStore.shared.exportURL(format: .json) }
+            self?.shareExport(prefix: "ride-shared-points", format: .json) { try PTRideSharedPointStore.shared.exportJSONData() }
         })
         alert.addAction(UIAlertAction(
             title: PTDashboardConfig.languageFunc(text: "safety_export_csv"),
             style: .default
         ) { [weak self] _ in
-            self?.shareExport { try PTSecurityEventTimelineStore.shared.exportURL(format: .csv) }
+            self?.shareExport(prefix: "ride-security", format: .csv) { PTSecurityEventTimelineStore.shared.exportCSVData() }
         })
         alert.addAction(UIAlertAction(
             title: PTDashboardConfig.languageFunc(text: "button_cancel"),
@@ -400,20 +450,65 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
         present(alert, animated: true)
     }
 
-    private func shareExport(_ makeURL: () throws -> URL) {
+    private func shareExport(prefix: String, format: PTRideSafetyExportFormat, makeData: () throws -> Data) {
+        guard ownsPage, exportTask == nil else { return }
+        let data: Data
         do {
-            let activity = UIActivityViewController(activityItems: [try makeURL()], applicationActivities: nil)
-            if let popover = activity.popoverPresentationController {
-                popover.sourceView = view
-                popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 1, height: 1)
-            }
-            present(activity, animated: true)
+            // Existing bounded local stores own the exact JSON/CSV format.
+            // Transfer only the resulting value to the filesystem worker.
+            data = try makeData()
         } catch {
             showMessage(error.localizedDescription)
+            return
+        }
+        let id = UUID()
+        exportID = id
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(prefix)-\(id.uuidString).\(format.fileExtension)")
+        exportTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.exportID == id {
+                    self?.exportTask = nil
+                    self?.exportID = nil
+                }
+            }
+            var handedOff = false
+            defer { if !handedOff { try? FileManager.default.removeItem(at: url) } }
+            do {
+                let worker = Task.detached(priority: .utility) {
+                    try Task.checkCancellation()
+                    try data.write(to: url, options: .atomic)
+                    try Task.checkCancellation()
+                }
+                try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+                // The action sheet may still be completing its dismissal.
+                for _ in 0..<40 {
+                    guard !Task.isCancelled, self?.exportID == id, self?.ownsPage == true else { return }
+                    if self?.presentedViewController == nil { break }
+                    try await Task.sleep(nanoseconds: 25_000_000)
+                }
+                guard !Task.isCancelled, let self, self.exportID == id, self.ownsPresentation else { return }
+                let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                activity.completionWithItemsHandler = { _, _, _, _ in
+                    try? FileManager.default.removeItem(at: url)
+                }
+                if let popover = activity.popoverPresentationController {
+                    popover.sourceView = self.view
+                    popover.sourceRect = CGRect(x: self.view.bounds.midX, y: self.view.bounds.midY, width: 1, height: 1)
+                }
+                handedOff = true
+                self.present(activity, animated: true)
+            } catch is CancellationError {
+                return
+            } catch {
+                guard let self, self.exportID == id else { return }
+                self.showMessage(error.localizedDescription)
+            }
         }
     }
 
     private func showMessage(_ message: String) {
+        guard ownsPresentation else { return }
         let alert = UIAlertController(title: PTDashboardConfig.languageFunc(text: "alert_title"), message: message, preferredStyle: .alert)
         alert.addAction(UIAlertAction(title: PTDashboardConfig.languageFunc(text: "button_confirm"), style: .default))
         present(alert, animated: true)
@@ -423,6 +518,7 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
     // ES: Captura tres segundos de movimiento con la moto aparcada y guarda la orientación media por vehículo.
     // 中文：停车静止采集三秒设备姿态，并按车辆保存支架平均方向。
     private func startMountCalibration() {
+        guard ownsPresentation, !isCalibratingMount else { return }
         guard let vehicleID = PTMotorcycleGarageStore.shared.selectedVehicleID else {
             showMessage(PTDashboardConfig.languageFunc(text: "ride_mount_calibration_no_vehicle"))
             return
@@ -432,47 +528,64 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
             return
         }
 
-        calibrationWorkItem?.cancel()
-        motionManager.stopDeviceMotionUpdates()
-        calibrationSamples.removeAll(keepingCapacity: true)
+        cancelCalibration()
+        let id = UUID()
+        calibrationID = id
         isCalibratingMount = true
         reloadContent()
 
         motionManager.deviceMotionUpdateInterval = 0.05
         motionManager.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: OperationQueue.main) { [weak self] motion, _ in
-            guard let self, let motion else { return }
-            self.calibrationSamples.append((
-                roll: motion.attitude.roll,
-                pitch: motion.attitude.pitch,
-                yaw: motion.attitude.yaw
-            ))
+            guard let motion else { return }
+            // CoreMotion delivers on OperationQueue.main; transfer only
+            // finite orientation values, never the observation object.
+            let roll = motion.attitude.roll
+            let pitch = motion.attitude.pitch
+            let yaw = motion.attitude.yaw
+            MainActor.assumeIsolated {
+                guard let self, self.calibrationID == id,
+                      self.isCalibratingMount, roll.isFinite, pitch.isFinite, yaw.isFinite else { return }
+                self.calibrationSamples.append((roll: roll, pitch: pitch, yaw: yaw))
+            }
         }
 
         let workItem = DispatchWorkItem { [weak self] in
-            self?.finishMountCalibration(for: vehicleID)
+            self?.finishMountCalibration(for: vehicleID, id: id)
         }
         calibrationWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: workItem)
     }
 
-    private func finishMountCalibration(for vehicleID: UUID) {
-        defer {
-            motionManager.stopDeviceMotionUpdates()
-            calibrationWorkItem = nil
-            isCalibratingMount = false
-        }
+    private func cancelCalibration() {
+        calibrationID = nil
+        calibrationWorkItem?.cancel()
+        calibrationWorkItem = nil
+        motionManager.stopDeviceMotionUpdates()
+        calibrationSamples.removeAll(keepingCapacity: true)
+        isCalibratingMount = false
+    }
 
-        guard calibrationSamples.count >= 10 else {
+    private func finishMountCalibration(for vehicleID: UUID, id: UUID) {
+        guard calibrationID == id else { return }
+        let samples = calibrationSamples
+        cancelCalibration()
+        // Keep the original three-second sample and arithmetic mean
+        // algorithm; never save a canceled or different vehicle's draft.
+        guard ownsPresentation, PTMotorcycleGarageStore.shared.selectedVehicleID == vehicleID else {
+            if ownsPage { reloadContent() }
+            return
+        }
+        guard samples.count >= 10 else {
             reloadContent()
             showMessage(PTDashboardConfig.languageFunc(text: "ride_mount_calibration_unavailable"))
             return
         }
 
-        let count = Double(calibrationSamples.count)
+        let count = Double(samples.count)
         let calibration = PTMountCalibration(
-            rollOffset: calibrationSamples.reduce(0) { $0 + $1.roll } / count,
-            pitchOffset: calibrationSamples.reduce(0) { $0 + $1.pitch } / count,
-            yawOffset: calibrationSamples.reduce(0) { $0 + $1.yaw } / count
+            rollOffset: samples.reduce(0) { $0 + $1.roll } / count,
+            pitchOffset: samples.reduce(0) { $0 + $1.pitch } / count,
+            yawOffset: samples.reduce(0) { $0 + $1.yaw } / count
         )
         _ = PTMountCalibrationStore.shared.save(calibration, for: vehicleID)
         calibrationSamples.removeAll(keepingCapacity: true)
@@ -481,6 +594,7 @@ final class PTRideSafetyViewController: PTMotoBaseViewController {
     }
 
     @MainActor deinit {
+        exportTask?.cancel()
         calibrationWorkItem?.cancel()
         motionManager.stopDeviceMotionUpdates()
     }
