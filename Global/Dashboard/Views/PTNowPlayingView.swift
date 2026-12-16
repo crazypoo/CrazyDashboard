@@ -199,7 +199,7 @@ public class PTNowPlayingView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
     
-    deinit {
+    @MainActor deinit {
         deactivatePlaybackObservers()
         NotificationCenter.default.removeObserver(self)
         lyricsTask?.cancel()
