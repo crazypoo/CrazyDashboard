@@ -11,6 +11,7 @@ import UIKit
 import SnapKit
 import PooTools
 
+@MainActor
 final class PTRideExperienceViewController: PTMotoBaseViewController {
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
@@ -30,6 +31,29 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     private let blackBoxValueLabel = UILabel()
     private var blackBoxClipCount = 0
     private var narrativeTask: Task<Void, Never>?
+    private var narrativeGeneration: UInt64 = 0
+    private var navigationTop: Constraint?
+    private var lastNavigationTopInset: CGFloat?
+    private var rowStacks: [UIStackView] = []
+
+    private var ownsPresentation: Bool {
+        blackBoxPageVisible && navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        presentedViewController == nil
+    }
+
+    private func cancelNarrative() {
+        narrativeGeneration &+= 1
+        narrativeTask?.cancel()
+        narrativeTask = nil
+        narrativeButton.isEnabled = true
+    }
+
+    @MainActor deinit {
+        narrativeTask?.cancel()
+        blackBoxReadTask?.cancel()
+        blackBoxExportTask?.cancel()
+    }
     private var blackBoxReadTask: Task<Void, Never>?
     private var blackBoxExportTask: Task<Void, Never>?
     private var blackBoxReadGeneration: UInt64 = 0
@@ -88,8 +112,8 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
         view.setTitleColor(.white, for: .normal)
         view.setTitle(PTDashboardConfig.languageFunc(text: "ride_safety_center"), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: view.sizeFor().width + 20, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            self.openSafetyCenter()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.openSafetyCenter()
         })
         return view
     }()
@@ -201,9 +225,28 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
         blackBoxReadTask = nil
         cancelBlackBoxExport()
         PTRideGroupSafetyCoordinator.shared.stop()
-        narrativeTask?.cancel()
-        narrativeTask = nil
-        narrativeButton.isEnabled = true
+        cancelNarrative()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let navigationController,
+           let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
+           let navigationTop {
+            let target = max(inset, view.safeAreaInsets.top)
+            if lastNavigationTopInset.map({ abs($0 - target) > 0.5 }) ?? true {
+                lastNavigationTopInset = target
+                navigationTop.update(inset: target)
+            }
+        }
+        let vertical = traitCollection.preferredContentSizeCategory.isAccessibilityCategory || view.bounds.width < 340
+        for row in rowStacks {
+            let axis: NSLayoutConstraint.Axis = vertical ? .vertical : .horizontal
+            if row.axis != axis {
+                row.axis = axis
+                row.alignment = vertical ? .fill : .top
+            }
+        }
     }
 
     override func handleMotorcycleConnect() {
@@ -250,6 +293,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     // ES: Mantiene las herramientas de seguridad junto al resumen sin acoplarlas al transporte del vehículo.
     // 中文：把安全工具放在骑行摘要旁边，但不与车辆传输层耦合。
     @objc private func openSafetyCenter() {
+        guard ownsPresentation else { return }
         let controller = PTRideSafetyViewController()
         safePushViewController(controller)
     }
@@ -258,6 +302,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     // ES: La creación de alarmas es una acción explícita en primer plano y nunca nace de una actualización de telemetría.
     // 中文：提醒只能由前台用户主动创建，不会因遥测更新自动生成。
     @objc private func openAlarmCenter() {
+        guard ownsPresentation else { return }
         safePushViewController(PTMotoAlarmCenterViewController())
     }
 
@@ -271,9 +316,10 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
         ]
         labels.forEach {
             $0.textColor = .white
-            $0.font = UIFont.monospacedSystemFont(ofSize: 15, weight: .medium)
+            $0.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .monospacedSystemFont(ofSize: 15, weight: .medium))
+            $0.adjustsFontForContentSizeCategory = true
             $0.textAlignment = .right
-            $0.numberOfLines = 2
+            $0.numberOfLines = 0
             $0.setContentCompressionResistancePriority(.required, for: .vertical)
         }
     }
@@ -289,11 +335,11 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
         scrollView.showsVerticalScrollIndicator = false
         scrollView.snp.makeConstraints { make in
             make.left.right.equalToSuperview().inset(16)
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
-            make.bottom.equalToSuperview().inset(16)
+            navigationTop = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
+            make.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom).inset(16)
         }
         contentStack.snp.makeConstraints { make in
-            make.edges.equalToSuperview()
+            make.edges.equalTo(scrollView.contentLayoutGuide)
             make.width.equalTo(scrollView.frameLayoutGuide)
         }
 
@@ -358,7 +404,10 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
         let titleLabel = UILabel()
         titleLabel.text = title
         titleLabel.textColor = PTDashboardConfig.shared.appMainColor
-        titleLabel.font = UIFont.monospacedSystemFont(ofSize: 16, weight: .bold)
+        titleLabel.font = UIFontMetrics(forTextStyle: .headline).scaledFont(for: .monospacedSystemFont(ofSize: 16, weight: .bold))
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.numberOfLines = 0
+        titleLabel.accessibilityTraits.insert(.header)
         stack.addArrangedSubview(titleLabel)
 
         for (rowTitle, valueLabel) in rows {
@@ -369,13 +418,16 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
             let nameLabel = UILabel()
             nameLabel.text = rowTitle
             nameLabel.textColor = .lightGray
-            nameLabel.font = UIFont.systemFont(ofSize: 14, weight: .regular)
-            nameLabel.numberOfLines = 2
+            nameLabel.font = .preferredFont(forTextStyle: .body)
+            nameLabel.adjustsFontForContentSizeCategory = true
+            nameLabel.numberOfLines = 0
+            nameLabel.isHidden = rowTitle.isEmpty
             row.addArrangedSubview(nameLabel)
             row.addArrangedSubview(valueLabel)
             nameLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
             valueLabel.setContentHuggingPriority(.required, for: .horizontal)
             stack.addArrangedSubview(row)
+            rowStacks.append(row)
         }
         return card
     }
@@ -457,43 +509,51 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
             dataUpdatedAt: summary.updatedAt
         )
 
-        dashboardValueLabel.text = linkDescription(summary.vehicle.dashboard)
-        obdValueLabel.text = linkDescription(summary.vehicle.obd)
-        pttValueLabel.text = summary.pttPeerCount > 0
+        setText(dashboardValueLabel, linkDescription(summary.vehicle.dashboard))
+        setText(obdValueLabel, linkDescription(summary.vehicle.obd))
+        setText(pttValueLabel, summary.pttPeerCount > 0
             ? PTDashboardConfig.language(key: "ride_ptt_members", summary.pttPeerCount)
-            : PTDashboardConfig.languageFunc(text: "ride_ptt_none")
+            : PTDashboardConfig.languageFunc(text: "ride_ptt_none"))
 
-        fuelValueLabel.text = summary.fuelLevelPercent.map { "\($0)%" } ?? "-"
-        tripValueLabel.text = summary.tripKm.map {
+        setText(fuelValueLabel, summary.fuelLevelPercent.map { "\($0)%" } ?? "-")
+        setText(tripValueLabel, summary.tripKm.map {
             "\(PTDashboardConfig.shared.appShowMileageValueString($0))\(PTDashboardConfig.shared.appShowUniLabel)"
-        } ?? "-"
+        } ?? "-")
         if let range = summary.rangeEstimate {
             let value = PTDashboardConfig.shared.appShowMileageValueString(range.remainingKm)
             let suffix = range.source == .dashboard ? "" : " *"
-            rangeValueLabel.text = "\(value)\(PTDashboardConfig.shared.appShowUniLabel)\(suffix)"
+            setText(rangeValueLabel, "\(value)\(PTDashboardConfig.shared.appShowUniLabel)\(suffix)")
         } else {
-            rangeValueLabel.text = PTDashboardConfig.languageFunc(text: "ride_not_available")
+            setText(rangeValueLabel, PTDashboardConfig.languageFunc(text: "ride_not_available"))
         }
-        readinessValueLabel.text = readinessDescription(readiness)
+        setText(readinessValueLabel, readinessDescription(readiness))
         PTWatchConnectivityManager.shared.update(readiness: readiness)
-        maintenanceValueLabel.text = maintenanceDescription(summary.maintenanceAdvice)
-        storyValueLabel.text = storyDescription(for: PTTripManager.shared.tripHistory.first)
-        groupSafetyValueLabel.text = groupSafetyDescription(PTRideGroupSafetyCoordinator.shared.snapshot)
-        blackBoxValueLabel.text = blackBoxClipCount > 0
+        setText(maintenanceValueLabel, maintenanceDescription(summary.maintenanceAdvice))
+        setText(storyValueLabel, storyDescription(for: PTTripManager.shared.tripHistory.first))
+        setText(groupSafetyValueLabel, groupSafetyDescription(PTRideGroupSafetyCoordinator.shared.snapshot))
+        setText(blackBoxValueLabel, blackBoxClipCount > 0
             ? PTDashboardConfig.language(key: "ride_black_box_count", blackBoxClipCount)
-            : PTDashboardConfig.languageFunc(text: "ride_black_box_empty")
-        markBlackBoxButton.isEnabled = PTTripManager.shared.isRecordingRide
-        markBlackBoxButton.alpha = markBlackBoxButton.isEnabled ? 1 : 0.45
+            : PTDashboardConfig.languageFunc(text: "ride_black_box_empty"))
+        let canMark = PTTripManager.shared.isRecordingRide
+        if markBlackBoxButton.isEnabled != canMark { markBlackBoxButton.isEnabled = canMark }
+        let alpha: CGFloat = canMark ? 1 : 0.45
+        if markBlackBoxButton.alpha != alpha { markBlackBoxButton.alpha = alpha }
 
         if summary.parkedLatitude != 0 || summary.parkedLongitude != 0 {
             let coordinate = String(format: "%.5f, %.5f", summary.parkedLatitude, summary.parkedLongitude)
-            parkingValueLabel.text = summary.parkedAddress == PTWidgetSharedStatus.placeholder.address
+            setText(parkingValueLabel, summary.parkedAddress == PTWidgetSharedStatus.placeholder.address
                 ? coordinate
-                : "\(summary.parkedAddress)\n\(coordinate)"
+                : "\(summary.parkedAddress)\n\(coordinate)")
         } else {
-            parkingValueLabel.text = PTDashboardConfig.languageFunc(text: "ride_no_parking")
+            setText(parkingValueLabel, PTDashboardConfig.languageFunc(text: "ride_no_parking"))
         }
-        updatedValueLabel.text = formattedDate(summary.updatedAt)
+        setText(updatedValueLabel, formattedDate(summary.updatedAt))
+    }
+
+    private func setText(_ label: UILabel, _ text: String?) {
+        // Keep the shared readiness publication and every source-selection
+        // decision unchanged; only duplicate UIKit assignments are skipped.
+        if label.text != text { label.text = text }
     }
 
     private func storyDescription(for trip: PTTripReport?) -> String {
@@ -525,24 +585,33 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     // ES: Usa solo hechos agregados del viaje; esta acción nunca lee ni escribe el estado BLE/OBD.
     // 中文：只传递骑行聚合数据，该操作不会读写 BLE/OBD 状态。
     @objc private func generateRideNarrative() {
+        guard ownsPresentation, narrativeTask == nil else { return }
         guard let report = PTTripManager.shared.tripHistory.first else {
             showMessage(PTDashboardConfig.languageFunc(text: "ride_story_empty"))
             return
         }
 
-        narrativeTask?.cancel()
+        let summary = PTRideStoryBuilder.make(from: report)
+        let reportID = report.id
+        narrativeGeneration &+= 1
+        let generation = narrativeGeneration
         narrativeButton.isEnabled = false
         narrativeTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            let summary = PTRideStoryBuilder.make(from: report)
+            defer {
+                if let self, self.narrativeGeneration == generation {
+                    self.narrativeTask = nil
+                    self.narrativeButton.isEnabled = true
+                }
+            }
             let narrative = await PTRideNarrativeService.shared.makeNarrative(for: summary)
-            guard !Task.isCancelled else { return }
-            self.narrativeButton.isEnabled = true
+            guard !Task.isCancelled, let self, self.narrativeGeneration == generation,
+                  self.ownsPresentation, PTTripManager.shared.tripHistory.first?.id == reportID else { return }
             self.showMessage(narrative)
         }
     }
 
     @objc private func openTranslation() {
+        guard ownsPresentation else { return }
         safePushViewController(PTMotoTranslationViewController())
     }
 
@@ -596,7 +665,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     // ES: Exporta solo clips de la caja negra ya guardados; nunca lee ni escribe en el vehículo.
     // 中文：只导出已经保存的黑匣子片段，不读取也不写入车辆。
     @objc private func exportBlackBox() {
-        guard blackBoxPageVisible, blackBoxExportTask == nil, presentedViewController == nil else { return }
+        guard ownsPresentation, blackBoxExportTask == nil else { return }
         blackBoxExportGeneration &+= 1
         let generation = blackBoxExportGeneration
         exportButton.isEnabled = false
@@ -610,7 +679,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
             do {
                 let count = try await PTRideBlackBoxStore.shared.retainedClipCount()
                 guard !Task.isCancelled, let self, self.blackBoxExportGeneration == generation,
-                      self.blackBoxPageVisible, self.presentedViewController == nil else { return }
+                      self.ownsPresentation else { return }
                 guard count > 0 else {
                     showMessage(PTDashboardConfig.languageFunc(text: "ride_black_box_no_data"))
                     return
@@ -681,8 +750,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
                 }
                 try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
                 guard !Task.isCancelled, let self, self.blackBoxExportGeneration == generation,
-                      self.blackBoxPageVisible, self.viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
-                      self.presentedViewController == nil else { return }
+                      self.ownsPresentation else { return }
                 let activity = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
                 activity.completionWithItemsHandler = { _, _, _, _ in
                     try? FileManager.default.removeItem(at: fileURL)
@@ -701,7 +769,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
     }
 
     private func showMessage(_ message: String) {
-        guard blackBoxPageVisible, viewIfLoaded?.window != nil, presentedViewController == nil else { return }
+        guard ownsPresentation else { return }
         let alert = UIAlertController(
             title: PTDashboardConfig.languageFunc(text: "alert_title"),
             message: message,
