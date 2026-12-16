@@ -18,6 +18,10 @@ public actor PTFeedbackManager {
     private let defaults: UserDefaults
 
     private var configuration: PTFeedbackConfiguration?
+    private var statusConfigurationGeneration: UInt64 = 0
+    private var statusRefreshTail: Task<[PTFeedbackStatusChange], Error>?
+    private var statusRefreshID: UUID?
+    private var statusRefreshCount = 0
     private var uploadInProgress = false
     private var uploadRequestedWhileBusy = false
     private var consentGeneration: UInt64 = 0
@@ -47,6 +51,7 @@ public actor PTFeedbackManager {
     public func configure(
         _ configuration: PTFeedbackConfiguration
     ) {
+        if self.configuration != configuration { statusConfigurationGeneration &+= 1 }
         self.configuration = configuration
     }
 
@@ -292,7 +297,14 @@ public actor PTFeedbackManager {
         let generation = localHistoryGeneration
         guard !purgingLocalHistory, !purgingPendingData, !pendingEncryptedPurgeRequired() else { return }
         var failures = 0
-        for id in await statusStore.stagedHistoryIDs() {
+        let ids: [UUID]
+        do {
+            ids = try await statusStore.stagedHistoryIDs()
+        } catch {
+            if localHistoryGeneration == generation { historyRecoveryFailureCount = 1 }
+            return
+        }
+        for id in ids {
             guard !Task.isCancelled, localHistoryGeneration == generation,
                   !purgingLocalHistory, !purgingPendingData, !pendingEncryptedPurgeRequired() else { return }
             if activeSubmissions.contains(id) { continue }
@@ -326,24 +338,54 @@ public actor PTFeedbackManager {
 
     public func refreshStatusChanges() async throws
         -> [PTFeedbackStatusChange] {
-        guard let configuration else {
-            throw PTFeedbackError.missingConfiguration(
-                "PTFeedbackManager 尚未 configure。"
-            )
+        try Task.checkCancellation()
+        guard !purgingLocalHistory else { throw CancellationError() }
+        guard statusRefreshCount < 8 else { throw URLError(.resourceUnavailable) }
+        statusRefreshCount += 1
+        defer { statusRefreshCount -= 1 }
+        let deadline = ProcessInfo.processInfo.systemUptime + 30
+        let historyGeneration = localHistoryGeneration
+        let configurationGeneration = statusConfigurationGeneration
+        let predecessor = statusRefreshTail
+        let id = UUID()
+        let task = Task { [weak self] () throws -> [PTFeedbackStatusChange] in
+            _ = try? await predecessor?.value
+            try Task.checkCancellation()
+            guard ProcessInfo.processInfo.systemUptime <= deadline else { throw URLError(.timedOut) }
+            guard let self else { throw CancellationError() }
+            return try await self.performStatusRefresh(historyGeneration: historyGeneration,
+                                                       configurationGeneration: configurationGeneration)
         }
+        statusRefreshTail = task
+        statusRefreshID = id
+        defer {
+            if statusRefreshID == id { statusRefreshID = nil; statusRefreshTail = nil }
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
+    }
 
-        let generation = localHistoryGeneration
+    private func isCurrentStatusRefresh(historyGeneration: UInt64, configurationGeneration: UInt64) -> Bool {
+        localHistoryGeneration == historyGeneration &&
+        statusConfigurationGeneration == configurationGeneration && !purgingLocalHistory
+    }
+
+    private func performStatusRefresh(historyGeneration: UInt64,
+                                      configurationGeneration: UInt64) async throws -> [PTFeedbackStatusChange] {
+        guard let configuration else {
+            throw PTFeedbackError.missingConfiguration("PTFeedbackManager 尚未 configure。")
+        }
+        guard isCurrentStatusRefresh(historyGeneration: historyGeneration, configurationGeneration: configurationGeneration) else { throw CancellationError() }
         await recoverPendingHistory()
-        let ids = try await statusStore.feedbackIDs()
-        guard localHistoryGeneration == generation, !purgingLocalHistory else { return [] }
-
-        let remote = try await repository.fetchStatuses(
-            feedbackIDs: ids,
-            configuration: configuration
-        )
-
-        guard localHistoryGeneration == generation, !purgingLocalHistory else { return [] }
-        return try await statusStore.applyAndCollectChanges(remote)
+        try Task.checkCancellation()
+        guard isCurrentStatusRefresh(historyGeneration: historyGeneration, configurationGeneration: configurationGeneration) else { throw CancellationError() }
+        let scope = try await statusStore.refreshScope()
+        guard isCurrentStatusRefresh(historyGeneration: historyGeneration, configurationGeneration: configurationGeneration) else { throw CancellationError() }
+        let remote = try await repository.fetchStatuses(feedbackIDs: scope.ids, configuration: configuration)
+        try Task.checkCancellation()
+        guard isCurrentStatusRefresh(historyGeneration: historyGeneration, configurationGeneration: configurationGeneration) else { throw CancellationError() }
+        return try await statusStore.apply(remote, scope: scope)
     }
 
     @discardableResult
