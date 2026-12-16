@@ -21,6 +21,9 @@ public actor PTAnnouncementManager {
     private var configurationGeneration: UInt64 = 0
     private var refreshTail: Task<[PTAnnouncement], Error>?
     private var refreshID: UUID?
+    private let maximumAdmittedRefreshes = 8
+    private let maximumQueueWait: TimeInterval = 30
+    private var admittedRefreshes = 0
     private var configuring = false
 
     public init(
@@ -51,7 +54,14 @@ public actor PTAnnouncementManager {
 
     @discardableResult
     public func refresh(includeUnknownAsChange: Bool) async throws -> [PTAnnouncement] {
+        try Task.checkCancellation()
         guard !configuring else { throw CancellationError() }
+        guard admittedRefreshes < maximumAdmittedRefreshes else {
+            throw URLError(.resourceUnavailable)
+        }
+        admittedRefreshes += 1
+        defer { admittedRefreshes -= 1 }
+        let deadline = ProcessInfo.processInfo.systemUptime + maximumQueueWait
         let generation = configurationGeneration
         let previous = refreshTail
         let id = UUID()
@@ -59,6 +69,8 @@ public actor PTAnnouncementManager {
         // order; do not let a later remote response seed revisions first.
         let task = Task { [weak self] () throws -> [PTAnnouncement] in
             _ = try? await previous?.value
+            try Task.checkCancellation()
+            guard ProcessInfo.processInfo.systemUptime <= deadline else { throw URLError(.timedOut) }
             guard let self else { throw CancellationError() }
             return try await self.performRefresh(includeUnknownAsChange: includeUnknownAsChange, generation: generation)
         }
@@ -67,12 +79,18 @@ public actor PTAnnouncementManager {
         defer {
             if refreshID == id { refreshTail = nil; refreshID = nil }
         }
-        return try await task.value
+        // A cancelled list refresh may skip its queued read. Push work is
+        // not cancelled merely because its awaiting UI has disappeared.
+        if includeUnknownAsChange { return try await task.value }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { task.cancel() }
     }
 
     private func performRefresh(includeUnknownAsChange: Bool, generation: UInt64) async throws -> [PTAnnouncement] {
         guard generation == configurationGeneration else { throw CancellationError() }
         let remote = try await repository.fetchActive()
+        try Task.checkCancellation()
         guard generation == configurationGeneration else { throw CancellationError() }
         let currentBuild = Int(
             Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
