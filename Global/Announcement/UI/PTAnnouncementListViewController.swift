@@ -68,6 +68,7 @@ final class PTAnnouncementListViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        PTOrdinaryPageTheme.apply(to: view)
         visible = true
         reloadFromCache()
         if !didFinishRefresh || didFailRefresh { refreshRequested() }
