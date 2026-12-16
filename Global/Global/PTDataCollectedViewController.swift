@@ -216,8 +216,8 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             guard !Task.isCancelled,
                   let url = try? await PTDataPersistenceActor.shared.ensureLocalFileURL(fileName: gpxFileName, downloadTimeout: 8),
                   !Task.isCancelled else { return }
-            let worker = Task.detached(priority: .utility) {
-                guard !Task.isCancelled else { return [CLLocationCoordinate2D]() }
+            let coordinates: [CLLocationCoordinate2D] = (try? await PTOrdinaryAttachmentIO.reports.perform {
+                try Task.checkCancellation()
                 let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey]
                 guard let before = try? URL(fileURLWithPath: url.path).resourceValues(forKeys: keys),
                       before.isRegularFile == true, let size = before.fileSize,
@@ -229,12 +229,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
                       after.contentModificationDate == modified,
                       after.fileSize == size else { return [] }
                 return coordinates
-            }
-            let coordinates = await withTaskCancellationHandler {
-                await worker.value
-            } onCancel: {
-                worker.cancel()
-            }
+            }) ?? []
             guard !Task.isCancelled, let self, self.historyVisible,
                   self.snapshotRequestsInFlight[key] == requestID,
                   let latest = PTTripManager.shared.historyReport(id: report.id),
