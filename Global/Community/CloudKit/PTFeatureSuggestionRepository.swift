@@ -21,7 +21,7 @@ public actor PTFeatureSuggestionRepository {
     }
 
     public func fetchVisible() async throws -> [PTFeatureSuggestion] {
-        guard let configuration else { return [] }
+        guard let configuration else { throw PTFeedbackError.cloudAccountUnavailable }
         let container = PTCloudKitContainerProvider.makeContainer(
             identifier: configuration.containerIdentifier
         )
@@ -40,8 +40,10 @@ public actor PTFeatureSuggestionRepository {
             resultsLimit: 100
         )
 
-        return response.matchResults.compactMap { _, result in
-            guard case .success(let record) = result else { return nil }
+        // A per-record transport error is not evidence that the item
+        // disappeared. Retain the previous cache by failing this refresh.
+        return try response.matchResults.compactMap { _, result in
+            let record = try result.get()
             return Self.makeSuggestion(record)
         }
     }
