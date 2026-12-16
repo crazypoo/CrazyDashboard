@@ -117,7 +117,7 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
         tableView.refreshControl?.endRefreshing()
     }
 
-    deinit { refreshTask?.cancel() }
+    @MainActor deinit { refreshTask?.cancel() }
 
     @objc
     private func refreshRequested() {
@@ -127,6 +127,13 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
         let revision = generation
         didFailRefresh = false
         refreshTask = Task { @MainActor [weak self] in
+            defer {
+                if let self, self.generation == revision {
+                    self.refreshTask = nil
+                    self.tableView.refreshControl?.endRefreshing()
+                    self.renderState()
+                }
+            }
             let local = try? await PTFeedbackManager.shared.feedbackRecords()
             guard !Task.isCancelled, self?.generation == revision, self?.visible == true else { return }
             if let local { self?.applyRecords(local) }
@@ -136,12 +143,9 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
             guard !Task.isCancelled, self?.generation == revision, self?.visible == true else { return }
             let refreshed = try? await PTFeedbackManager.shared.feedbackRecords()
             guard !Task.isCancelled, let self, self.visible, self.generation == revision else { return }
-            self.refreshTask = nil
             self.didFinishRefresh = true
             self.didFailRefresh = outcome == .failed || refreshed == nil
             if let refreshed { self.applyRecords(refreshed) }
-            self.tableView.refreshControl?.endRefreshing()
-            self.renderState()
         }
         renderState()
     }
