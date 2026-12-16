@@ -746,10 +746,9 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
                     self?.showMessage(PTDashboardConfig.languageFunc(text: "ride_black_box_no_data"))
                     return
                 }
-                let worker = Task.detached(priority: .utility) {
+                try await PTOrdinaryAttachmentIO.reports.perform {
                     try PTRideBlackBoxExporter.writeFile(for: clips, format: format, to: fileURL)
                 }
-                try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
                 guard !Task.isCancelled, let self, self.blackBoxExportGeneration == generation,
                       self.ownsPresentation else { return }
                 let activity = UIActivityViewController(activityItems: [fileURL], applicationActivities: nil)
