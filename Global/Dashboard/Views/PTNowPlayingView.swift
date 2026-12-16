@@ -140,6 +140,10 @@ public class PTNowPlayingView: UIView {
     private var pendingEmptyStateWorkItem: DispatchWorkItem?
     private var emptyStateGeneration: UInt64 = 0
     private var artworkRetryWorkItem: DispatchWorkItem?
+    private var attemptedArtworkWasMissing = false
+    private var renderedBatteryState: UIDevice.BatteryState?
+    private var renderedBatteryText: String?
+    private var renderedBatteryLow = false
     private var renderedRingSize: CGSize?
     private let trackLayer = CAShapeLayer()
     private let progressLayer = CAShapeLayer()
@@ -309,7 +313,15 @@ public class PTNowPlayingView: UIView {
         UIView.animate(withDuration: 0.1, delay: 0, options: .curveEaseOut, animations: {
             self.artworkImageView.alpha = 0.4
             self.artworkImageView.transform = CGAffineTransform(scaleX: 0.95, y: 0.95) // 极其轻微的缩放
-        }) { _ in
+        }) { [weak self] _ in
+            guard let self else { return }
+            guard self.ordinaryPresentationActive, self.window != nil,
+                  !UIAccessibility.isReduceMotionEnabled else {
+                self.artworkImageView.layer.removeAllAnimations()
+                self.artworkImageView.alpha = 1
+                self.artworkImageView.transform = .identity
+                return
+            }
             UIView.animate(withDuration: 0.15, delay: 0, options: .curveEaseIn, animations: {
                 self.artworkImageView.alpha = 1.0
                 self.artworkImageView.transform = .identity
@@ -511,6 +523,10 @@ public class PTNowPlayingView: UIView {
     }
     
     @objc private func updateBatteryInfo() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.updateBatteryInfo() }
+            return
+        }
         // 为了避免 DeviceKit 的版本差异，直接用原生 UIDevice 获取更稳妥
         let state = UIDevice.current.batteryState
         let level = UIDevice.current.batteryLevel
@@ -520,7 +536,14 @@ public class PTNowPlayingView: UIView {
         let percentage = level >= 0 ? Int(level * 100) : 0
         let levelText = level >= 0 ? "\(percentage)%" : "--%"
         
-        batteryLevel.setTitle(levelText, state: .normal)
+        if renderedBatteryText != levelText {
+            renderedBatteryText = levelText
+            batteryLevel.setTitle(levelText, state: .normal)
+        }
+        let low = percentage <= 20
+        guard renderedBatteryState != state || renderedBatteryLow != low else { return }
+        renderedBatteryState = state
+        renderedBatteryLow = low
         
         // 根据状态智能切换图标和颜色
         switch state {
@@ -589,7 +612,8 @@ public class PTNowPlayingView: UIView {
         if titleLabel.text != title { titleLabel.text = title }
         if artistLabel.text != artist { artistLabel.text = artist }
         if lyricLabel.isHidden { lyricLabel.isHidden = false }
-        if renderedArtworkTrackIdentifier != snapshot.id {
+        if renderedArtworkTrackIdentifier != snapshot.id ||
+            (attemptedArtworkWasMissing && item.artwork != nil) {
             fetchArtwork(for: item, trackIdentifier: snapshot.id)
         }
         updateProgress()
@@ -788,6 +812,7 @@ public class PTNowPlayingView: UIView {
         let themeTrackIdentifier = trackIdentifier
         PTDashboardThemeEngine.shared.updateArtwork(nil, trackIdentifier: themeTrackIdentifier)
         
+        attemptedArtworkWasMissing = item.artwork == nil
         guard let artwork = item.artwork else {
             self.artworkImageView.image = nil
             return
