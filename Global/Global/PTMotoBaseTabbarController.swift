@@ -79,8 +79,7 @@ class PTMotoBaseTabbarController: PTBaseTabBarViewController {
         NotificationCenter.default.addObserver(self, selector: #selector(dashBoardReload), name: MotorcycleDashBoardChange, object: nil)
         
         pt_observerLanguage { [weak self] in
-            guard let self, self.vcLoaded else { return }
-            self.refreshTabMetadata()
+            self?.dashBoardReload()
         }
         vcLoaded = true
     }
