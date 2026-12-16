@@ -35,6 +35,7 @@ public final class PTMotoAlarmCoordinator: NSObject {
 
     private var didBootstrap = false
     private var alarmUpdatesTask: Task<Void, Never>?
+    private var permissionTask: Task<PTMotoAlarmCapability, Never>?
     private var garageObserver: NSObjectProtocol?
 
     private override init() {
@@ -43,6 +44,7 @@ public final class PTMotoAlarmCoordinator: NSObject {
 
     deinit {
         alarmUpdatesTask?.cancel()
+        permissionTask?.cancel()
         if let garageObserver {
             NotificationCenter.default.removeObserver(garageObserver)
         }
@@ -89,7 +91,19 @@ public final class PTMotoAlarmCoordinator: NSObject {
     // 中文：权限只在提醒中心或 Siri 的明确操作后申请。
     public func requestAuthorization() async -> PTMotoAlarmCapability {
         bootstrap()
+        if let permissionTask { return await permissionTask.value }
+        // A deliberate permission transaction belongs to the coordinator,
+        // not the first page or Siri caller awaiting the system prompt.
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return PTMotoAlarmCapability.unavailable }
+            defer { self.permissionTask = nil }
+            return await self.resolveExplicitAuthorization()
+        }
+        permissionTask = task
+        return await task.value
+    }
 
+    private func resolveExplicitAuthorization() async -> PTMotoAlarmCapability {
 #if canImport(AlarmKit)
         if #available(iOS 26.0, *) {
             let state = AlarmManager.shared.authorizationState
