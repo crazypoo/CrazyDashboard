@@ -37,11 +37,20 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
     private var lastNavigationTopInset: CGFloat?
     private var notificationUIRequestID: UUID?
     private var notificationPermissionRequestID: UUID?
+    private var notificationStatusTask: Task<Void, Never>?
+    private var notificationPermissionTask: Task<Void, Never>?
+    private var pendingNotificationPermissionMessage: String?
+    private var notificationPageVisible = false
 
     private var ownsNotificationUI: Bool {
-        navigationController?.topViewController === self &&
-        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
-        !isMovingFromParent && !isBeingDismissed
+        guard notificationPageVisible, navigationController?.topViewController === self,
+              viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive,
+              !isMovingFromParent, !isBeingDismissed else { return false }
+        if let tabBarController {
+            let selected = tabBarController.selectedViewController
+            if selected !== self && selected !== navigationController { return false }
+        }
+        return true
     }
 
 
@@ -356,6 +365,7 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        notificationPageVisible = true
         setLeftButtons(views: [appLogo])
         setCustomRightButtons(buttons: [feedbackButton,globalButton],buttonSpacing:CGFloat.GlobalItemSpacing)
         refreshOrdinaryPreferences()
@@ -372,13 +382,42 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
     // 中文：离开设置页后不再显示延迟到达的配置确认。
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        notificationPageVisible = false
         notificationUIRequestID = nil
+        notificationStatusTask?.cancel()
+        notificationStatusTask = nil
+        if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
+            notificationPermissionRequestID = nil
+            notificationPermissionTask?.cancel()
+            notificationPermissionTask = nil
+            pendingNotificationPermissionMessage = nil
+        }
         if notificationPermissionRequestID == nil { dashboardNotificationButton.isEnabled = true }
         cancelDashboardConfigurationWait()
     }
     
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        showPendingNotificationPermissionResult()
+    }
+
+    @objc private func notificationSceneDidActivate(_ notification: Notification) {
+        guard let scene = notification.object as? UIWindowScene,
+              scene === viewIfLoaded?.window?.windowScene else { return }
+        showPendingNotificationPermissionResult()
+    }
+
+    private func showPendingNotificationPermissionResult() {
+        guard ownsNotificationUI, presentedViewController == nil,
+              let message = pendingNotificationPermissionMessage else { return }
+        pendingNotificationPermissionMessage = nil
+        PTProgressHUD.show(text: message, in: view)
+    }
+
+    @MainActor deinit {
+        notificationStatusTask?.cancel()
+        notificationPermissionTask?.cancel()
+        NotificationCenter.default.removeObserver(self, name: UIScene.didActivateNotification, object: nil)
     }
     
     override func viewDidLayoutSubviews() {
@@ -395,6 +434,8 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        NotificationCenter.default.addObserver(self, selector: #selector(notificationSceneDidActivate(_:)),
+                                               name: UIScene.didActivateNotification, object: nil)
         view.backgroundColor = .black
         
         // EN: One vertical scroll hierarchy keeps every setting reachable on small screens.
@@ -901,25 +942,25 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
     // EN: Read the iOS notification permission and dashboard state before showing the support actions.
     // ES: Lee el permiso de notificaciones de iOS y el estado del tablero antes de mostrar las acciones.
     // 中文：显示支持操作前，先读取 iOS 通知权限和仪表连接状态。
+    @MainActor
     private func presentDashboardNotificationSupport() {
         guard ownsNotificationUI, presentedViewController == nil,
               notificationUIRequestID == nil, notificationPermissionRequestID == nil else { return }
         let id = UUID()
         notificationUIRequestID = id
         dashboardNotificationButton.isEnabled = false
-        PTNotificationCenter.authorizationStatus { [weak self] status in
-            let authorizationRawValue = status.rawValue
-            Task { @MainActor [weak self] in
-                guard let self, self.notificationUIRequestID == id else { return }
-                self.notificationUIRequestID = nil
-                self.dashboardNotificationButton.isEnabled = true
-                guard self.ownsNotificationUI, self.presentedViewController == nil else { return }
-                let isDashboardConnected = PTVehicleConnectivityCoordinator.shared.snapshot.isDashboardConnected
-                self.showDashboardNotificationSupport(
-                    authorizationStatus: UNAuthorizationStatus(rawValue: authorizationRawValue) ?? .notDetermined,
-                    isDashboardConnected: isDashboardConnected
-                )
-            }
+        notificationStatusTask = Task { @MainActor [weak self] in
+            let status = await PTNotificationCenter.authorizationStatus()
+            guard !Task.isCancelled, let self, self.notificationUIRequestID == id else { return }
+            self.notificationStatusTask = nil
+            self.notificationUIRequestID = nil
+            self.dashboardNotificationButton.isEnabled = true
+            guard self.ownsNotificationUI, self.presentedViewController == nil else { return }
+            let isDashboardConnected = PTVehicleConnectivityCoordinator.shared.snapshot.isDashboardConnected
+            self.showDashboardNotificationSupport(
+                authorizationStatus: status,
+                isDashboardConnected: isDashboardConnected
+            )
         }
     }
 
@@ -1025,28 +1066,29 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
     // EN: Request permission only after an explicit user action; system ANCS remains independent.
     // ES: Solicita permiso solo tras una acción explícita; el ANCS del sistema sigue siendo independiente.
     // 中文：仅在用户明确操作后申请权限；系统 ANCS 仍由系统独立管理。
+    @MainActor
     private func requestDashboardNotificationPermission() {
         guard ownsNotificationUI, notificationPermissionRequestID == nil else { return }
         let id = UUID()
         notificationPermissionRequestID = id
         dashboardNotificationButton.isEnabled = false
-        PTNotificationCenter.requestAuthorization { [weak self] granted, error in
-            let errorMessage = error?.localizedDescription
-            Task { @MainActor [weak self] in
-                guard let self, self.notificationPermissionRequestID == id else { return }
-                self.notificationPermissionRequestID = nil
-                self.dashboardNotificationButton.isEnabled = true
-                guard self.ownsNotificationUI else { return }
-                let message: String
-                if let errorMessage, !errorMessage.isEmpty {
-                    message = "\(PTDashboardConfig.languageFunc(text: "dashboard_notification_permission_failed")): \(errorMessage)"
-                } else if granted {
-                    message = PTDashboardConfig.languageFunc(text: "dashboard_notification_permission_updated")
-                } else {
-                    message = PTDashboardConfig.languageFunc(text: "dashboard_notification_test_denied")
-                }
-                PTProgressHUD.show(text: message)
+        pendingNotificationPermissionMessage = nil
+        notificationPermissionTask = Task { @MainActor [weak self] in
+            let result = await PTNotificationCenter.requestAuthorizationAsync()
+            guard !Task.isCancelled, let self, self.notificationPermissionRequestID == id else { return }
+            self.notificationPermissionTask = nil
+            self.notificationPermissionRequestID = nil
+            self.dashboardNotificationButton.isEnabled = true
+            let message: String
+            if let errorMessage = result.errorDescription, !errorMessage.isEmpty {
+                message = "\(PTDashboardConfig.languageFunc(text: "dashboard_notification_permission_failed")): \(errorMessage)"
+            } else if result.granted {
+                message = PTDashboardConfig.languageFunc(text: "dashboard_notification_permission_updated")
+            } else {
+                message = PTDashboardConfig.languageFunc(text: "dashboard_notification_test_denied")
             }
+            self.pendingNotificationPermissionMessage = message
+            self.showPendingNotificationPermissionResult()
         }
     }
 
