@@ -40,7 +40,8 @@ final class PTAppUpdateManager {
     private let failedCheckInterval: TimeInterval = 60
     private var lastCheckDate: Date?
     private var lastManifest: PTAppUpdateManifest?
-    private var inFlight: Task<PTAppUpdateManifest?, Never>?
+    private var inFlight: Task<Void, Never>?
+    private var waiters: [UUID: CheckedContinuation<PTAppUpdateResult, Never>] = [:]
 
     private let manifestURL = URL(
         string: "https://crazypoo.github.io/CrazyDashboard/testflight/version.json"
@@ -49,10 +50,8 @@ final class PTAppUpdateManager {
     private init() {}
 
     func checkIfNeeded(force: Bool = false) async -> PTAppUpdateResult {
-        if let inFlight {
-            return evaluate(await inFlight.value)
-        }
-        if !force, let lastCheckDate {
+        guard !Task.isCancelled else { return .unavailable }
+        if inFlight == nil, !force, let lastCheckDate {
             let elapsed = Date().timeIntervalSince(lastCheckDate)
             let cached = evaluate(lastManifest)
             let interval: TimeInterval
@@ -64,16 +63,45 @@ final class PTAppUpdateManager {
             if elapsed >= 0, elapsed < interval { return cached }
         }
 
-        let url = manifestURL
-        let task = Task.detached(priority: .utility) {
-            try? await Self.requestManifest(at: url)
+        let id = UUID()
+        let result = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<PTAppUpdateResult, Never>) in
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: .unavailable)
+                    return
+                }
+                waiters[id] = continuation
+                guard inFlight == nil else { return }
+                let url = manifestURL
+                // The shared manifest request outlives any single scene.
+                inFlight = Task { @MainActor [weak self] in
+                    let worker = Task.detached(priority: .utility) {
+                        try? await Self.requestManifest(at: url)
+                    }
+                    let manifest = await withTaskCancellationHandler {
+                        await worker.value
+                    } onCancel: {
+                        worker.cancel()
+                    }
+                    self?.finishManifestRequest(manifest)
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in
+                self?.waiters.removeValue(forKey: id)?.resume(returning: .unavailable)
+            }
         }
-        inFlight = task
-        let manifest = await task.value
+        return Task.isCancelled ? .unavailable : result
+    }
+
+    private func finishManifestRequest(_ manifest: PTAppUpdateManifest?) {
         lastManifest = manifest
         lastCheckDate = Date()
         inFlight = nil
-        return evaluate(manifest)
+        let pending = waiters
+        waiters.removeAll()
+        let result = evaluate(manifest)
+        for waiter in pending.values { waiter.resume(returning: result) }
     }
 
     private func evaluate(_ manifest: PTAppUpdateManifest?) -> PTAppUpdateResult {
