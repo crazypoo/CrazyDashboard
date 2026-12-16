@@ -197,6 +197,7 @@ class PTDashBoardView: UIView, PTVehicleTelemetryConsumer {
     private func updatePresentationActive(_ active: Bool) {
         guard ordinaryPresentationActive != active else { return }
         ordinaryPresentationActive = active
+        tripStatsView.setPresentationActive(active)
         if !active {
             speedometer.suspendPresentationAnimations()
             // Complete short decorative animations at their model values;
