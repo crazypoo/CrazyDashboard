@@ -15,6 +15,18 @@ public class PTGForceView: PTDashboardBaseView {
     private let crosshair = UIView()
     private let xLabel = UILabel()
     private let yLabel = UILabel()
+    private var accessibleX: Double?
+    private var accessibleY: Double?
+
+    public override var accessibilityValue: String? {
+        get {
+            guard let accessibleX, let accessibleY else { return nil }
+            return String(format: "%@: %.2f g, %@: %.2f g",
+                          PTDashboardConfig.languageFunc(text: "ride_analysis_g_force_x"), accessibleX,
+                          PTDashboardConfig.languageFunc(text: "ride_analysis_g_force_y"), accessibleY)
+        }
+        set { super.accessibilityValue = newValue }
+    }
     
     // 球的活动半径 (准星最大移动像素)
     private let maxRadius: CGFloat = 50.0
@@ -33,13 +45,17 @@ public class PTGForceView: PTDashboardBaseView {
     
     public override func layoutSubviews() {
         super.layoutSubviews()
-        self.layer.cornerRadius = self.bounds.width / 2
+        let radius = bounds.width / 2
+        if layer.cornerRadius != radius { layer.cornerRadius = radius }
     }
     
     private func setupUI() {
         self.backgroundColor = UIColor.black.withAlphaComponent(0.6)
         self.layer.borderWidth = 2
         self.layer.borderColor = UIColor.darkGray.cgColor
+        isAccessibilityElement = true
+        accessibilityTraits = .staticText
+        accessibilityLabel = "G"
         
         // 画十字底纹
         let vLine = UIView()
@@ -75,6 +91,8 @@ public class PTGForceView: PTDashboardBaseView {
     public func updateGForce(x: Double, y: Double) {
         // 限制在最大量程内
         guard x.isFinite, y.isFinite else { return }
+        accessibleX = x
+        accessibleY = y
         let safeX = min(max(x, -maxGForce), maxGForce)
         let safeY = min(max(y, -maxGForce), maxGForce)
         
