@@ -29,8 +29,15 @@ nonisolated public enum PTFeedbackRedactor {
             replacement: "[REDACTED_VIN]"
         ),
         .init(
-            // Explicit latitude/longitude fields need not be adjacent.
-            pattern: #"(?i)\b(?:latitude|longitude|lat|lon|lng)\s*[:=]\s*[+-]?\d{1,3}(?:\.\d+)?\b"#,
+            // Match explicitly labelled credentials before generic number
+            // rules so bearer/API secrets cannot leave partial values.
+            pattern: #"(?i)\b(?:authorization\s*[:=]\s*bearer\s+|bearer\s+|(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password)\s*[:=]\s*)[^\s,;]+"#,
+            replacement: "[REDACTED_SECRET]"
+        ),
+        .init(
+            // Explicit latitude/longitude fields need not be adjacent;
+            // include JSON-quoted keys, exponent form and Chinese labels.
+            pattern: #"(?i)(?:\b(?:latitude|longitude|lat|lon|lng)|纬度|经度|緯度|經度)["']?\s*[:=：]\s*["']?[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"#,
             replacement: "[REDACTED_COORDINATE]"
         ),
         .init(

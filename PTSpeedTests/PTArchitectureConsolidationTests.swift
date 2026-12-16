@@ -137,6 +137,20 @@ final class PTFeedbackPrivacyBoundaryTests: XCTestCase {
         XCTAssertTrue(result.contains("[REDACTED_UUID]"))
     }
 
+    func testStructuredMetadataDoesNotCarryArbitraryIdentifiers() throws {
+        XCTAssertEqual(PTFeedbackPrivacySanitizer.safeVehicleFamily("Peugeot XP400 GT"), "XP400 GT")
+        XCTAssertEqual(PTFeedbackPrivacySanitizer.safeVehicleFamily("private garage nickname"), "unknown")
+        XCTAssertEqual(PTFeedbackPrivacySanitizer.safeVehicleFamily("AB123456"), "unknown")
+        XCTAssertEqual(PTFeedbackPrivacySanitizer.safeDiagnosticValue(key: "preferredLanguage", value: "zh_Hans_CN@calendar=private"), "zh_Hans_CN")
+        XCTAssertEqual(PTFeedbackPrivacySanitizer.safeDiagnosticValue(key: "preferredLanguage", value: "en-US-x-private"), "en-US")
+        XCTAssertNil(PTFeedbackPrivacySanitizer.safeDiagnosticValue(key: "preferredLanguage", value: "private-identifier"))
+        let text = #"latitude": 1.23e1, "longitude": 1.04e2, 經度：103.5432, Authorization: Bearer test-secret, api_key=example-secret"#
+        let redacted = PTFeedbackRedactor.redact(text)
+        for value in ["1.23e1", "1.04e2", "103.5432", "test-secret", "example-secret"] {
+            XCTAssertFalse(redacted.contains(value))
+        }
+    }
+
     func testDiagnosticAllowlistAndConsentAreIndependent() throws {
         let id = UUID()
         let context = PTFeedbackContext(appVersion: "1.2.3", appBuild: "85",

@@ -102,18 +102,15 @@ nonisolated public enum PTFeedbackPrivacySanitizer {
     public static func safeVehicleFamily(
         _ value: String
     ) -> String {
-        let sanitized = PTFeedbackRedactor.redact(value)
-
-        guard !sanitized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              sanitized.count <= 40,
-              !sanitized.contains("[REDACTED_") else {
-            return "unknown"
+        // The current composer sends unknown; accept only explicitly
+        // supported coarse public family labels, never a garage nickname,
+        // serial number, registration, or arbitrary free-text identifier.
+        switch value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "xp400", "peugeot xp400": return "XP400"
+        case "xp400 gt", "peugeot xp400 gt": return "XP400 GT"
+        case "xp400 pro", "peugeot xp400 pro": return "XP400 Pro"
+        default: return "unknown"
         }
-
-        return normalized(
-            sanitized,
-            maxCharacters: 40
-        )
     }
 
     private static func sanitizeDiagnostics(
@@ -139,13 +136,22 @@ nonisolated public enum PTFeedbackPrivacySanitizer {
     private static let versionPattern = #"^(?:unknown|[0-9]+(?:\.[0-9]+){0,5})$"#
     // Foundation locale identifiers may carry script/region or ICU keywords.
     // Keep the base language identifier; drop free-form keyword values.
-    private static let localePattern = #"^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8}){0,5}$"#
+    private static let localePattern = #"^[A-Za-z]{2,3}(?:[-_][A-Za-z]{4})?(?:[-_](?:[A-Za-z]{2}|[0-9]{3}))?$"#
 
     private static func safeMetadata(_ value: String, maxCharacters: Int, pattern: String) -> String {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        let candidate = pattern == localePattern
-            ? String(trimmed.prefix(while: { $0 != "@" }))
-            : trimmed
+        // Preserve only language/script/region. Discard ICU extensions
+        // and BCP-47 private-use or Unicode extension values entirely.
+        let candidate: String
+        if pattern == localePattern {
+            let base = String(trimmed.prefix(while: { $0 != "@" }))
+            let parts = base.split(whereSeparator: { $0 == "-" || $0 == "_" })
+            let prefix = parts.prefix(while: { $0.count != 1 })
+            let separator = base.contains("_") ? "_" : "-"
+            candidate = prefix.map(String.init).joined(separator: separator)
+        } else {
+            candidate = trimmed
+        }
         guard candidate.count <= maxCharacters,
               candidate.range(of: pattern, options: .regularExpression) != nil,
               PTFeedbackRedactor.redact(candidate) == candidate else { return "unknown" }
