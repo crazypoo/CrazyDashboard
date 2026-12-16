@@ -75,6 +75,7 @@ public final class PTRidePhotoAttachmentStore {
     public private(set) var attachments: [PTRidePhotoAttachment]
     public private(set) var metadataReadable = true
     private var stagingRecoveryTask: Task<Void, Never>?
+    public var isRecoveringAttachments: Bool { stagingRecoveryTask != nil }
 
     public init(
         userDefaults: UserDefaults = .standard,
@@ -99,8 +100,11 @@ public final class PTRidePhotoAttachmentStore {
                 return PTLocalAttachmentStaging.readJournals(in: directory, kind: .ridePhoto, as: PTRidePhotoAttachment.self)
             }
             let entries = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
-            guard !Task.isCancelled, let self, self.metadataReadable else { return }
-            self.recoverImports(entries, persistedIDs: persistedIDs)
+            guard !Task.isCancelled, let self else { return }
+            if self.metadataReadable { self.recoverImports(entries, persistedIDs: persistedIDs) }
+            self.stagingRecoveryTask = nil
+            // Even an empty recovery scan is a terminal loading state.
+            NotificationCenter.default.post(name: PTLocalAttachmentStaging.didRecover, object: self)
         }
     }
 
@@ -350,7 +354,6 @@ private extension PTRidePhotoAttachmentStore {
         }
         if didRecover {
             persist()
-            NotificationCenter.default.post(name: PTLocalAttachmentStaging.didRecover, object: self)
         }
     }
 
@@ -678,7 +681,7 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
     private let tripID: String
     private let store: PTRidePhotoAttachmentStore
     private let tableView = UITableView(frame: .zero, style: .insetGrouped)
-    private let emptyStateLabel = UILabel()
+    private let emptyStateView = PTOrdinaryContentStateView(plainAction: true)
     private var displayed: [PTRidePhotoAttachment] = []
     private var displayedByID: [UUID: PTRidePhotoAttachment] = [:]
     private var pageVisible = false
@@ -728,17 +731,13 @@ final class PTRidePhotoGalleryViewController: PTMotoBaseViewController,
         super.viewDidLoad()
         _ = Self.memoryWarningRegistration
         pt_Title = PTDashboardConfig.languageFunc(text: "ride_replay_photos")
-        view.backgroundColor = .black
+        PTOrdinaryPageTheme.apply(to: view)
         tableView.backgroundColor = .clear
         tableView.delegate = self
         tableView.rowHeight = 76
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "PTRidePhotoCell")
-        emptyStateLabel.text = PTDashboardConfig.languageFunc(text: "ride_photo_empty")
-        emptyStateLabel.textColor = .systemGray
-        emptyStateLabel.textAlignment = .center
-        emptyStateLabel.numberOfLines = 0
-        emptyStateLabel.accessibilityIdentifier = "ridePhotos.emptyState"
-        tableView.backgroundView = emptyStateLabel
+        emptyStateView.accessibilityIdentifier = "ridePhotos.emptyState"
+        tableView.backgroundView = emptyStateView
         _ = dataSource
         var initial = NSDiffableDataSourceSnapshot<Int, UUID>()
         initial.appendSections([0])
@@ -1035,10 +1034,18 @@ private extension PTRidePhotoGalleryViewController {
     // ES: Mantiene el estado vacío fuera del origen de datos para que las celdas representen solo archivos reales.
     // 中文：将空状态放在数据源之外，确保照片单元格只代表真实文件。
     func updateEmptyState() {
-        emptyStateLabel.text = store.metadataReadable
-            ? PTDashboardConfig.languageFunc(text: "ride_photo_empty")
-            : PTRidePhotoError.storageUnavailable.localizedDescription
-        emptyStateLabel.isHidden = !displayed.isEmpty
+        if !displayed.isEmpty {
+            emptyStateView.render(message: nil, showsRetry: false, showsLoading: false)
+        } else if !store.metadataReadable {
+            emptyStateView.render(message: PTRidePhotoError.storageUnavailable.localizedDescription,
+                                  showsRetry: false, showsLoading: false)
+        } else if store.isRecoveringAttachments {
+            emptyStateView.render(message: PTDashboardConfig.languageFunc(text: "alert_loading"),
+                                  showsRetry: false, showsLoading: true, showsSkeleton: true)
+        } else {
+            emptyStateView.render(message: PTDashboardConfig.languageFunc(text: "ride_photo_empty"),
+                                  showsRetry: false, showsLoading: false)
+        }
     }
 }
 
