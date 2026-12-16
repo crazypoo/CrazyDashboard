@@ -21,10 +21,10 @@ public enum PTFeedbackDiagnosticsBuilder {
         ]
 
         for (key, value) in extra {
-            guard PTFeedbackPrivacySanitizer.allowedDiagnosticKeys.contains(key) else {
+            guard let safeValue = PTFeedbackPrivacySanitizer.safeDiagnosticValue(key: key, value: value) else {
                 continue
             }
-            values[key] = PTFeedbackRedactor.redact(value)
+            values[key] = safeValue
         }
 
         return .init(values: values)

@@ -21,12 +21,17 @@ nonisolated public enum PTFeedbackRedactor {
             replacement: "[REDACTED_MAC]"
         ),
         .init(
-            pattern: #"(?i)\b[0-9A-F]{8}-[0-9A-F]{4}-[1-5][0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}\b"#,
+            pattern: #"(?i)\b[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\b"#,
             replacement: "[REDACTED_UUID]"
         ),
         .init(
-            pattern: #"\b(?=[A-HJ-NPR-Z0-9]{17}\b)(?=.*[0-9])(?=.*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b"#,
+            pattern: #"(?i)\b(?=[A-HJ-NPR-Z0-9]{17}\b)(?=[A-HJ-NPR-Z0-9]*[0-9])(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b"#,
             replacement: "[REDACTED_VIN]"
+        ),
+        .init(
+            // Explicit latitude/longitude fields need not be adjacent.
+            pattern: #"(?i)\b(?:latitude|longitude|lat|lon|lng)\s*[:=]\s*[+-]?\d{1,3}(?:\.\d+)?\b"#,
+            replacement: "[REDACTED_COORDINATE]"
         ),
         .init(
             pattern: #"(?<!\d)[+-]?(?:90(?:\.0+)?|[0-8]?\d(?:\.\d+)?)[,\s]+[+-]?(?:180(?:\.0+)?|1[0-7]\d(?:\.\d+)?|\d?\d(?:\.\d+)?)(?!\d)"#,
@@ -38,15 +43,23 @@ nonisolated public enum PTFeedbackRedactor {
         )
     ]
 
+    // Immutable regexes are compiled once. Fail closed rather than silently
+    // skip a privacy rule if a future edit introduces an invalid expression.
+    private static let compiledRules: [(NSRegularExpression, String)]? = {
+        do {
+            return try rules.map {
+                (try NSRegularExpression(pattern: $0.pattern), $0.replacement)
+            }
+        } catch {
+            return nil
+        }
+    }()
+
     public static func redact(_ input: String) -> String {
+        guard let compiledRules else { return "[REDACTED_TEXT]" }
         var output = input
 
-        for rule in rules {
-            guard let regex = try? NSRegularExpression(
-                pattern: rule.pattern
-            ) else {
-                continue
-            }
+        for (regex, replacement) in compiledRules {
 
             let range = NSRange(
                 output.startIndex..<output.endIndex,
@@ -56,7 +69,7 @@ nonisolated public enum PTFeedbackRedactor {
             output = regex.stringByReplacingMatches(
                 in: output,
                 range: range,
-                withTemplate: rule.replacement
+                withTemplate: replacement
             )
         }
 

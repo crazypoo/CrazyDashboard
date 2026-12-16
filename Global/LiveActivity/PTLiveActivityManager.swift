@@ -175,7 +175,7 @@ public final class PTLiveActivityManager: NSObject {
             }
         } catch {
             latestNavigationStatus = PTLiveActivityStatus(state: .failed, peerCount: 0, message: error.localizedDescription)
-            logger.error("Navigation activity start failed: \(error.localizedDescription, privacy: .public)")
+            logger.error("activity.navigation.start_failed")
         }
     }
     
@@ -348,7 +348,7 @@ public final class PTLiveActivityManager: NSObject {
                 currentIntercomActivity = activity
             } catch {
                 latestIntercomStatus = PTLiveActivityStatus(state: .failed, peerCount: peers.count, message: error.localizedDescription)
-                logger.error("PTT activity start failed: \(error.localizedDescription, privacy: .public)")
+                logger.error("activity.intercom.start_failed")
                 return
             }
         }

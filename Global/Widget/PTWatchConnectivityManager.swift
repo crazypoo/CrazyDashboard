@@ -138,7 +138,7 @@ public final class PTWatchConnectivityManager: NSObject, WCSessionDelegate {
             retryTask?.cancel()
             retryTask = nil
         } catch {
-            logger.error("updateApplicationContext failed: \(error.localizedDescription, privacy: .public)")
+            logger.error("watch.context_update.failed")
             scheduleRetry()
         }
     }
@@ -186,7 +186,7 @@ public final class PTWatchConnectivityManager: NSObject, WCSessionDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             if let error {
-                self.logger.error("activation failed: \(error.localizedDescription, privacy: .public)")
+                self.logger.error("watch.activation.failed")
             }
             if activationState == .activated {
                 self.reconcileActivatedSession()

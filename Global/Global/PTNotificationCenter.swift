@@ -9,6 +9,7 @@ import UIKit
 import UserNotifications
 import PooTools
 import PToolsNotifications
+import PToolsLogging
 
 // EN: Typed notification kinds keep safety, maintenance and diagnostic alerts deduplicated.
 // ES: Los tipos de notificación mantienen deduplicadas las alertas de seguridad, mantenimiento y diagnóstico.
@@ -171,7 +172,7 @@ public final class PTNotificationCenter: NSObject {
         // 将请求加入系统通知中心
         UNUserNotificationCenter.current().add(request) { error in
             if let error = error {
-                PTNSLogConsole("❌ [消息推送] 发送失败: \(error.localizedDescription)")
+                PTLogger.warning("notification.delivery.failed", category: .general)
             } else {
                 PTNSLogConsole("🚀 [消息推送] 消息已提交给 iOS 通知中心；是否由 XP400 通过系统 ANCS 显示取决于配对和系统设置。")
             }

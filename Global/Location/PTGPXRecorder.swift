@@ -8,6 +8,7 @@
 import Foundation
 import CoreLocation
 import PooTools
+import PToolsLogging
 
 extension PTiCloudFileManager {
     
@@ -25,10 +26,10 @@ extension PTiCloudFileManager {
                     fileName: fileName,
                     downloadTimeout: 8
                 )
-                PTNSLogConsole("☁️✅ 文件已准备好并缓存至本地: \(fileName)")
+                PTNSLogConsole("gpx.cache.ready")
                 completion(localURL)
             } catch {
-                PTNSLogConsole("❌ 文件恢复失败 [\(fileName)]: \(error.localizedDescription)")
+                PTLogger.warning("gpx.restore.failed", category: .general)
                 completion(nil)
             }
         }
@@ -47,14 +48,14 @@ extension PTiCloudFileManager {
             do {
                 let result = try await PTDataPersistenceActor.shared.deleteCloudFileOnly(fileName: fileName)
                 if let error = result.cloudErrorDescription {
-                    PTNSLogConsole("❌ 从 iCloud 删除文件失败 [\(fileName)]: \(error)")
+                    PTLogger.warning("gpx.cloud_delete.failed", category: .general)
                 } else if result.didDeleteCloud {
-                    PTNSLogConsole("☁️🗑️ 已从 iCloud 删除文件: \(fileName)")
+                    PTNSLogConsole("gpx.cloud_delete.completed")
                 } else {
-                    PTNSLogConsole("ℹ️ 云端不存在此文件，无需删除: \(fileName)")
+                    PTNSLogConsole("gpx.cloud_delete.not_found")
                 }
             } catch {
-                PTNSLogConsole("❌ 从 iCloud 删除文件失败 [\(fileName)]: \(error.localizedDescription)")
+                PTLogger.warning("gpx.cloud_delete.failed", category: .general)
             }
         }
     }
@@ -394,7 +395,7 @@ public class PTGPXRecorder: NSObject {
             do {
                 _ = try await self?.exportGPXAsync(from: points, fileName: fileName)
             } catch {
-                PTNSLogConsole("❌ [GPX 导出] 轨迹保存失败 [\(fileName)]: \(error.localizedDescription)")
+                PTLogger.warning("gpx.export.failed", category: .general)
             }
         }
         return fileName
@@ -421,9 +422,9 @@ public class PTGPXRecorder: NSObject {
             syncToICloud: true
         )
         if let cloudErrorDescription = result.cloudErrorDescription {
-            PTNSLogConsole("⚠️ [GPX 导出] 本地已保存，但 iCloud 同步失败: \(cloudErrorDescription)")
+            PTLogger.warning("gpx.export.cloud_sync_failed", category: .general)
         } else {
-            PTNSLogConsole("✅ [GPX 导出] 轨迹已原子保存: \(resolvedFileName)")
+            PTNSLogConsole("gpx.export.saved")
         }
         return resolvedFileName
     }
@@ -450,7 +451,7 @@ public class PTGPXRecorder: NSObject {
             syncToICloud: true
         )
         if let cloudErrorDescription = result.cloudErrorDescription {
-            PTNSLogConsole("⚠️ [Roadbook GPX] 本地已保存，但 iCloud 同步失败: \(cloudErrorDescription)")
+            PTLogger.warning("roadbook.export.cloud_sync_failed", category: .general)
         }
         return resolvedFileName
     }
@@ -475,7 +476,7 @@ public class PTGPXRecorder: NSObject {
             syncToICloud: true
         )
         if let cloudErrorDescription = result.cloudErrorDescription {
-            PTNSLogConsole("⚠️ [Roadbook 导入] 本地已保存，但 iCloud 同步失败: \(cloudErrorDescription)")
+            PTLogger.warning("roadbook.import.cloud_sync_failed", category: .general)
         }
         return fileName
     }
@@ -616,7 +617,7 @@ extension PTGPXRecorder {
             rideHistory.sort { $0.creationDate > $1.creationDate }
             
         } catch {
-            PTNSLogConsole("❌ [GPX 读取] 获取轨迹列表失败: \(error.localizedDescription)")
+            PTLogger.warning("gpx.list.failed", category: .general)
         }
         
         return rideHistory
@@ -628,10 +629,10 @@ extension PTGPXRecorder {
     public func deleteTrack(_ track: PTRideHistoryModel) -> Bool {
         do {
             try FileManager.default.removeItem(at: track.fileURL)
-            PTNSLogConsole("🗑️ [GPX 管理] 成功删除轨迹: \(track.fileName)")
+            PTNSLogConsole("gpx.delete.completed")
             return true
         } catch {
-            PTNSLogConsole("❌ [GPX 管理] 删除轨迹失败: \(error.localizedDescription)")
+            PTLogger.warning("gpx.delete.failed", category: .general)
             return false
         }
     }

@@ -121,3 +121,48 @@ final class PTArchitectureConsolidationTests: XCTestCase {
         XCTAssertNil(adapterFields.first { $0.key == "vehicle.vin" })
     }
 }
+
+
+// Ordinary feedback privacy fixtures; no protocol fixture changes.
+@MainActor
+final class PTFeedbackPrivacyBoundaryTests: XCTestCase {
+    func testRedactionCoversLowercaseVINAndNewUUIDVersions() {
+        let source = "vin vf1234567890abcde, id 018f0100-1234-7000-8000-123456789abc, lat=1.2345 lon: 103.5678"
+        let result = PTFeedbackRedactor.redact(source)
+        XCTAssertFalse(result.contains("vf1234567890abcde"))
+        XCTAssertFalse(result.contains("018f0100-1234-7000-8000-123456789abc"))
+        XCTAssertFalse(result.contains("1.2345"))
+        XCTAssertFalse(result.contains("103.5678"))
+        XCTAssertTrue(result.contains("[REDACTED_VIN]"))
+        XCTAssertTrue(result.contains("[REDACTED_UUID]"))
+    }
+
+    func testDiagnosticAllowlistAndConsentAreIndependent() throws {
+        let id = UUID()
+        let context = PTFeedbackContext(appVersion: "1.2.3", appBuild: "85",
+            osVersion: "17.6", deviceClass: "iPhone", localeIdentifier: "zh_Hans_CN",
+            vehicleFamily: "vf1234567890abcde")
+        let diagnostic = PTFeedbackDiagnosticsSnapshot(values: [
+            "lowPowerMode": "true", "thermalState": "2",
+            "cloudAccountState": "available", "lastVehicleErrorCategory": "private@example.com",
+            "gps": "1.234,103.567"
+        ])
+        let draft = PTFeedbackDraft(title: "Example", body: "Details",
+            includeDiagnostics: true, linkCurrentTelemetrySession: false)
+        let payload = try PTFeedbackPrivacySanitizer.sanitize(draft: draft, context: context,
+            diagnostics: diagnostic, telemetrySessionID: id, telemetrySessionOffsetMilliseconds: 42)
+        XCTAssertEqual(payload.app.version, "1.2.3")
+        XCTAssertEqual(payload.environment.vehicleFamily, "unknown")
+        XCTAssertEqual(payload.diagnostics.summary, ["lowPowerMode": "true", "thermalState": "2", "cloudAccountState": "available"])
+        XCTAssertFalse(payload.telemetry.linked)
+        XCTAssertNil(payload.telemetry.sessionID)
+        XCTAssertNil(payload.telemetry.sessionOffsetMilliseconds)
+
+        var optedOut = draft
+        optedOut.includeDiagnostics = false
+        let omitted = try PTFeedbackPrivacySanitizer.sanitize(draft: optedOut, context: context,
+            diagnostics: diagnostic, telemetrySessionID: id)
+        XCTAssertFalse(omitted.diagnostics.included)
+        XCTAssertTrue(omitted.diagnostics.summary.isEmpty)
+    }
+}

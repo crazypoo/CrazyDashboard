@@ -47,9 +47,10 @@ nonisolated public enum PTFeedbackPrivacySanitizer {
             throw PTFeedbackError.invalidBody
         }
 
-        let safeDiagnostics = diagnostics.map {
+        // Do not inspect optional diagnostic content when the user opted out.
+        let safeDiagnostics = draft.includeDiagnostics ? diagnostics.map {
             sanitizeDiagnostics($0)
-        }
+        } : nil
 
         let shouldLinkTelemetry =
             draft.linkCurrentTelemetrySession
@@ -71,15 +72,14 @@ nonisolated public enum PTFeedbackPrivacySanitizer {
             title: title,
             body: body,
             app: .init(
-                version: normalized(context.appVersion, maxCharacters: 32),
-                build: normalized(context.appBuild, maxCharacters: 32)
+                version: safeMetadata(context.appVersion, maxCharacters: 32, pattern: versionPattern),
+                build: safeMetadata(context.appBuild, maxCharacters: 32, pattern: versionPattern)
             ),
             environment: .init(
-                osVersion: normalized(context.osVersion, maxCharacters: 32),
-                deviceClass: normalized(context.deviceClass, maxCharacters: 32),
-                localeIdentifier: normalized(
-                    context.localeIdentifier,
-                    maxCharacters: 64
+                osVersion: safeMetadata(context.osVersion, maxCharacters: 32, pattern: versionPattern),
+                deviceClass: safeMetadata(context.deviceClass, maxCharacters: 32, pattern: #"^(?:iPhone|iPad|CarPlay|other|unknown)$"#),
+                localeIdentifier: safeMetadata(
+                    context.localeIdentifier, maxCharacters: 64, pattern: localePattern
                 ),
                 vehicleFamily: safeVehicleFamily(context.vehicleFamily)
             ),
@@ -104,7 +104,8 @@ nonisolated public enum PTFeedbackPrivacySanitizer {
     ) -> String {
         let sanitized = PTFeedbackRedactor.redact(value)
 
-        guard sanitized.count <= 40,
+        guard !sanitized.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              sanitized.count <= 40,
               !sanitized.contains("[REDACTED_") else {
             return "unknown"
         }
@@ -125,14 +126,56 @@ nonisolated public enum PTFeedbackPrivacySanitizer {
                 continue
             }
 
-            let redacted = PTFeedbackRedactor.redact(value)
-            output[key] = normalized(
-                redacted,
-                maxCharacters: 256
-            )
+            // Diagnostics are coarse states, not arbitrary free-form messages.
+            // Reject unexpected values rather than truncating potentially identifying text.
+            if let safeValue = safeDiagnosticValue(key: key, value: value) {
+                output[key] = safeValue
+            }
         }
 
         return .init(values: output)
+    }
+
+    private static let versionPattern = #"^(?:unknown|[0-9]+(?:\.[0-9]+){0,5})$"#
+    // Foundation locale identifiers may carry script/region or ICU keywords.
+    // Keep the base language identifier; drop free-form keyword values.
+    private static let localePattern = #"^[A-Za-z]{2,8}(?:[-_][A-Za-z0-9]{1,8}){0,5}$"#
+
+    private static func safeMetadata(_ value: String, maxCharacters: Int, pattern: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidate = pattern == localePattern
+            ? String(trimmed.prefix(while: { $0 != "@" }))
+            : trimmed
+        guard candidate.count <= maxCharacters,
+              candidate.range(of: pattern, options: .regularExpression) != nil,
+              PTFeedbackRedactor.redact(candidate) == candidate else { return "unknown" }
+        return candidate
+    }
+
+    static func safeDiagnosticValue(key: String, value: String) -> String? {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch key {
+        case "lowPowerMode":
+            return ["true", "false"].contains(trimmed) ? trimmed : nil
+        case "thermalState":
+            return ["0", "1", "2", "3", "nominal", "fair", "serious", "critical", "unknown"].contains(trimmed) ? trimmed : nil
+        case "preferredLanguage":
+            let candidate = safeMetadata(trimmed, maxCharacters: 64, pattern: localePattern)
+            return candidate == "unknown" ? nil : candidate
+        case "interfaceIdiom":
+            return ["phone", "pad", "carPlay", "other", "unknown"].contains(trimmed) ? trimmed : nil
+        case "dashboardConnectionState", "obdConnectionState":
+            return ["unknown", "connected", "connecting", "disconnected", "disconnecting", "unavailable", "idle", "failed", "ready", "reconnecting"].contains(trimmed) ? trimmed : nil
+        case "lastVehicleErrorCategory":
+            // No arbitrary error strings or diagnostic identifiers.
+            return ["unknown", "none", "timeout", "connection", "permission", "unavailable", "transport", "authentication", "unsupported", "other"].contains(trimmed) ? trimmed : nil
+        case "musicAuthorizationState":
+            return ["unknown", "notDetermined", "denied", "restricted", "authorized"].contains(trimmed) ? trimmed : nil
+        case "cloudAccountState":
+            return ["unknown", "available", "noAccount", "restricted", "couldNotDetermine", "temporarilyUnavailable"].contains(trimmed) ? trimmed : nil
+        default:
+            return nil
+        }
     }
 
     private static func normalized(

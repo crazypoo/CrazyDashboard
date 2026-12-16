@@ -117,7 +117,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let requestedLanguage = PTDashboardConfig.selectedLanguageIdentifier
         PTLanguage.share.language = requestedLanguage
         if PTLanguage.share.language != requestedLanguage {
-            PTNSLogConsole("⚠️ [语言] 语言 \(requestedLanguage) 未被资源解析，当前使用 \(PTLanguage.share.language)")
+            PTLogger.warning("startup.language.fallback", category: .general)
         }
         if let sharedDefaults = UserDefaults(suiteName: PTWidgetDataKeys.appGroupID),
            sharedDefaults.object(forKey: PTWidgetDataKeys.lastUpdateTime) != nil {
@@ -185,7 +185,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 PTRouteWeatherRiskService.shared.configureQWeather(configuredService)
                 PTNSLogConsole("✅ [天气服务] 和风天气备用服务已注入当前天气和路线风险服务")
             } catch {
-                PTNSLogConsole("❌ [天气服务] 和风天气备用服务初始化失败，继续使用 WeatherKit: \(error.localizedDescription)")
+                PTLogger.warning("startup.weather_fallback.configuration_failed", category: .general)
             }
         }
     }
