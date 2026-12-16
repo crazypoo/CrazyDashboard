@@ -16,6 +16,7 @@ import PooTools
 final class PTRoadbookEditorViewController: PTMotoBaseViewController {
     private let manager = PTCustomRouteManager.shared
     private let originalRoadbook: PTRoadbook?
+    private let draftRoadbookID: UUID
     private var roadbookName: String
     private let coordinateSystem: PTRoadbookCoordinateSystem
     private let sourceFileName: String?
@@ -27,6 +28,14 @@ final class PTRoadbookEditorViewController: PTMotoBaseViewController {
     private let addCurrentLocationButton = UIButton(type: .system)
     private let addCoordinateButton = UIButton(type: .system)
     private var saveTask: Task<Void, Never>?
+    private var saveID: UUID?
+    private var editorVisible = false
+
+    private var ownsEditorPresentation: Bool {
+        editorVisible && navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        !isMovingFromParent && !isBeingDismissed && presentedViewController == nil
+    }
 
     lazy var titleButton:PTBaseButton = {
         let view = PTBaseButton(type: .custom)
@@ -34,8 +43,8 @@ final class PTRoadbookEditorViewController: PTMotoBaseViewController {
         view.setTitleColor(.white, for: .normal)
         view.setTitle(roadbookName, for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: view.sizeFor().width + 15, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            self.renameRoadbook()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.renameRoadbook()
         })
         return view
     }()
@@ -46,8 +55,8 @@ final class PTRoadbookEditorViewController: PTMotoBaseViewController {
         view.setTitleColor(.white, for: .normal)
         view.setTitle(localized("roadbook_save"), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: view.sizeFor().width + 20, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            self.saveRoadbook()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.saveRoadbook()
         })
         return view
     }()
@@ -58,14 +67,15 @@ final class PTRoadbookEditorViewController: PTMotoBaseViewController {
         view.setTitleColor(.white, for: .normal)
         view.setTitle(localized("Edit"), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: view.sizeFor().width + 20, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            self.toggleEditing()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.toggleEditing()
         })
         return view
     }()
     
     init(roadbook: PTRoadbook? = nil) {
         self.originalRoadbook = roadbook
+        self.draftRoadbookID = roadbook?.id ?? UUID()
         self.roadbookName = roadbook?.name ?? "ADV Roadbook"
         self.coordinateSystem = roadbook?.coordinateSystem ?? .wgs84
         self.sourceFileName = roadbook?.sourceFileName
@@ -88,12 +98,18 @@ final class PTRoadbookEditorViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        editorVisible = true
         setCustomTitleView(titleButton)
         setCustomRightButtons(buttons: [editButton,saveButton], buttonSpacing: CGFloat.GlobalItemSpacing)
     }
     
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        editorVisible = false
+        saveTask?.cancel()
+    }
+
+    @MainActor deinit {
         saveTask?.cancel()
     }
 
@@ -229,7 +245,7 @@ final class PTRoadbookEditorViewController: PTMotoBaseViewController {
     }
 
     @objc private func saveRoadbook() {
-        guard saveTask == nil else { return }
+        guard ownsEditorPresentation, saveTask == nil else { return }
         let trimmedName = roadbookName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
             showMessage(localized("roadbook_name_required"))
@@ -241,7 +257,7 @@ final class PTRoadbookEditorViewController: PTMotoBaseViewController {
         }
 
         let roadbook = PTRoadbook(
-            id: originalRoadbook?.id ?? UUID(),
+            id: draftRoadbookID,
             name: trimmedName,
             coordinateSystem: coordinateSystem,
             sourceFileName: sourceFileName,
@@ -249,15 +265,28 @@ final class PTRoadbookEditorViewController: PTMotoBaseViewController {
             createdAt: createdAt,
             updatedAt: Date()
         )
+        let id = UUID()
+        saveID = id
+        saveButton.isEnabled = false
+        let manager = self.manager
         saveTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+            defer {
+                if let self, self.saveID == id {
+                    self.saveID = nil
+                    self.saveTask = nil
+                    self.saveButton.isEnabled = true
+                }
+            }
             do {
                 try await manager.saveRoadbook(roadbook)
-                navigationController?.popViewController(animated: true)
+                guard !Task.isCancelled, let self, self.saveID == id,
+                      self.ownsEditorPresentation else { return }
+                self.navigationController?.popViewController(animated: true)
             } catch {
-                showMessage(error.localizedDescription)
+                guard !Task.isCancelled, let self, self.saveID == id,
+                      self.ownsEditorPresentation else { return }
+                self.showMessage(error.localizedDescription)
             }
-            saveTask = nil
         }
     }
 
