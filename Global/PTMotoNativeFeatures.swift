@@ -230,25 +230,25 @@ public final class PTMotoSpotlightIndexer: NSObject {
         UserDefaults.standard.register(defaults: [Self.enabledFlag.key.rawValue: Self.enabledFlag.defaultValue])
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(scheduleReindex),
+            selector: #selector(receiveIndexInvalidation),
             name: PTMotorcycleGarageStore.didChangeNotification,
             object: nil
         )
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(scheduleReindex),
+            selector: #selector(receiveIndexInvalidation),
             name: MotorcycleTripReportGenerated,
             object: nil
         )
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(scheduleReindex),
+            selector: #selector(receiveIndexInvalidation),
             name: MotorcycleTripHistoryLoaded,
             object: nil
         )
         NotificationCenter.default.addObserver(
             self,
-            selector: #selector(scheduleReindex),
+            selector: #selector(receiveIndexInvalidation),
             name: PTRoadbookLibraryDidChange,
             object: nil
         )
@@ -291,6 +291,12 @@ public final class PTMotoSpotlightIndexer: NSObject {
     // EN: Delay indexing briefly so navigation heartbeats never trigger a full index rebuild.
     // ES: Retrasa brevemente la indexación para que los latidos de navegación no reconstruyan todo el índice.
     // 中文：短暂延迟索引，确保导航心跳不会触发整库重建。
+    // NotificationCenter selector delivery follows the posting thread.
+    // Only the invalidation signal crosses to MainActor, not its payload.
+    @objc nonisolated private func receiveIndexInvalidation() {
+        Task { @MainActor [weak self] in self?.scheduleReindex() }
+    }
+
     @objc public func scheduleReindex() {
         guard isEnabled else { return }
         reindexGeneration &+= 1
@@ -306,6 +312,7 @@ public final class PTMotoSpotlightIndexer: NSObject {
                   let self,
                   self.isEnabled,
                   generation == self.reindexGeneration else { return }
+            self.reindexTask = nil
             self.reindexAll(generation: generation)
         }
     }
