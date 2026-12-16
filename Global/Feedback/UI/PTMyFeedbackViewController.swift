@@ -160,6 +160,9 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
     }
 
     private func applyRecords(_ next: [PTFeedbackLocalRecord]) {
+        let metrics = PTOrdinaryPerformanceMetrics.shared
+        let token = metrics.begin(.feedbackList)
+        defer { metrics.end(token) }
         var seen = Set<UUID>()
         let unique = next.filter { seen.insert($0.feedbackID).inserted }
         let language = PTDashboardConfig.selectedLanguageIdentifier
