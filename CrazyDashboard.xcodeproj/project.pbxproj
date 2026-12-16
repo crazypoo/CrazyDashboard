@@ -467,6 +467,11 @@
 		850000010000000000000002 /* PTVehicleIntelligenceBuild85Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 850000020000000000000002 /* PTVehicleIntelligenceBuild85Tests.swift */; };
 		CD9000000000000000000003 /* CrazyDashboardPToolsCompatibility in Frameworks */ = {isa = PBXBuildFile; productRef = CD9000000000000000000002 /* CrazyDashboardPToolsCompatibility */; };
 		CD9000000000000000000005 /* CrazyDashboardPToolsCompatibility in Frameworks */ = {isa = PBXBuildFile; productRef = CD9000000000000000000004 /* CrazyDashboardPToolsCompatibility */; };
+		CD9100000000000000000011 /* PToolsTheme in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000010 /* PToolsTheme */; };
+		CD9100000000000000000013 /* PToolsConfiguration in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000012 /* PToolsConfiguration */; };
+		CD9100000000000000000015 /* PToolsConstraintLayout in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000014 /* PToolsConstraintLayout */; };
+		CD9100000000000000000017 /* PToolsContentState in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000016 /* PToolsContentState */; };
+		CD9100000000000000000019 /* PToolsObservabilityCore in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000018 /* PToolsObservabilityCore */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1067,6 +1072,11 @@
 				5A200D40EF300920887AD052 /* Pods_PTSpeed.framework in Frameworks */,
 				55E61692301B45B50075F883 /* QWeatherSDK in Frameworks */,
 				CD9000000000000000000003 /* CrazyDashboardPToolsCompatibility in Frameworks */,
+				CD9100000000000000000011 /* PToolsTheme in Frameworks */,
+				CD9100000000000000000013 /* PToolsConfiguration in Frameworks */,
+				CD9100000000000000000015 /* PToolsConstraintLayout in Frameworks */,
+				CD9100000000000000000017 /* PToolsContentState in Frameworks */,
+				CD9100000000000000000019 /* PToolsObservabilityCore in Frameworks */,
 				5577E6762FD657F30004733F /* libz.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -2349,6 +2359,11 @@
 			packageProductDependencies = (
 				55E61691301B45B50075F883 /* QWeatherSDK */,
 				CD9000000000000000000002 /* CrazyDashboardPToolsCompatibility */,
+				CD9100000000000000000010 /* PToolsTheme */,
+				CD9100000000000000000012 /* PToolsConfiguration */,
+				CD9100000000000000000014 /* PToolsConstraintLayout */,
+				CD9100000000000000000016 /* PToolsContentState */,
+				CD9100000000000000000018 /* PToolsObservabilityCore */,
 			);
 			productName = PTSpeed;
 			productReference = 5577E6382FD657030004733F /* XP400Ride.app */;
@@ -2443,6 +2458,7 @@
 			packageReferences = (
 				55E61690301B45B50075F883 /* XCRemoteSwiftPackageReference "qweather-ios-sdk" */,
 				CD9000000000000000000001 /* XCLocalSwiftPackageReference "Packages/PToolsCompatibility" */,
+				CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 5577E5BE2FD5C1DB0004733F /* Products */;
@@ -3719,6 +3735,14 @@
 				minimumVersion = 5.2.2;
 			};
 		};
+		CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/crazypoo/PTools.git";
+			requirement = {
+				kind = revision;
+				revision = bb0fdadbfe61a9daa467e9703c235b665685e908;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -3736,6 +3760,31 @@
 			isa = XCSwiftPackageProductDependency;
 			package = CD9000000000000000000001 /* XCLocalSwiftPackageReference "Packages/PToolsCompatibility" */;
 			productName = CrazyDashboardPToolsCompatibility;
+		};
+		CD9100000000000000000010 /* PToolsTheme */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
+			productName = PToolsTheme;
+		};
+		CD9100000000000000000012 /* PToolsConfiguration */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
+			productName = PToolsConfiguration;
+		};
+		CD9100000000000000000014 /* PToolsConstraintLayout */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
+			productName = PToolsConstraintLayout;
+		};
+		CD9100000000000000000016 /* PToolsContentState */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
+			productName = PToolsContentState;
+		};
+		CD9100000000000000000018 /* PToolsObservabilityCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */;
+			productName = PToolsObservabilityCore;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
