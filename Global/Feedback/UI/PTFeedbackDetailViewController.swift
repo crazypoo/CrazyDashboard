@@ -32,6 +32,7 @@ final class PTFeedbackDetailViewController: PTMotoBaseViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        PTOrdinaryPageTheme.apply(to: view)
         pt_Title = PTFeedbackPresentation.text("feedback_detail", fallback: "反馈详情")
 
         view.addSubview(scrollView)
