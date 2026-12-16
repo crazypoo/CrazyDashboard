@@ -1343,11 +1343,13 @@ private final class PTLocalPerformanceViewController: PTMotoBaseViewController {
         let metrics = PTOrdinaryPerformanceMetrics.shared
         enabledSwitch.setOn(metrics.enabled, animated: false)
         let rows = metrics.summaries()
-        output.text = rows.isEmpty ? (metrics.enabled ? "No samples yet." : "Recording is off.") : rows.map {
+        let timings = rows.isEmpty ? (metrics.enabled ? "No samples yet." : "Recording is off.") : rows.map {
             "\($0.operation) — n=\($0.sampleCount)\n" +
             String(format: "Mean %.2f ms · P95 %.2f ms · Max %.2f ms",
                    $0.meanMilliseconds, $0.p95Milliseconds, $0.maximumMilliseconds)
         }.joined(separator: "\n\n")
+        let markers = metrics.localBreadcrumbs()
+        output.text = markers.isEmpty ? timings : timings + "\n\n" + markers.joined(separator: " · ")
     }
 }
 #endif
