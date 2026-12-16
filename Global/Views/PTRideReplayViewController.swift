@@ -373,15 +373,14 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
                     do {
                         let historical = try await Self.loadSession(for: comparison)
                         try Task.checkCancellation()
-                        let worker = Task.detached(priority: .utility) { () -> PTRideGhostSession? in
-                            guard !Task.isCancelled else { return nil }
+                        ghostSession = try await PTOrdinaryAttachmentIO.reports.perform {
+                            try Task.checkCancellation()
                             let current = PTRideGhostRouteNormalizer.make(session: session)
-                            guard !Task.isCancelled else { return nil }
+                            try Task.checkCancellation()
                             let previous = PTRideGhostRouteNormalizer.make(session: historical)
-                            guard !Task.isCancelled else { return nil }
+                            try Task.checkCancellation()
                             return PTRideGhostSession(currentRoute: current, historicalRoute: previous)
                         }
-                        ghostSession = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
                     } catch {
                         try Task.checkCancellation()
                         // Missing comparison never blocks the current replay.
@@ -408,7 +407,7 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
             fileName: gpxFileName, restoreFromICloud: true
         )
         try Task.checkCancellation()
-        let worker = Task.detached(priority: .utility) {
+        return try await PTOrdinaryAttachmentIO.reports.perform {
             try Task.checkCancellation()
             let points = try PTGPXParser.parseTrack(data: data)
             try Task.checkCancellation()
@@ -416,7 +415,6 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
             try Task.checkCancellation()
             return result
         }
-        return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
     }
 
     // EN: Localize replay failures while preserving unknown persistence errors for diagnostics.
