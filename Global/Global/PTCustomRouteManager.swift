@@ -448,6 +448,10 @@ public class PTCustomRouteManager: NSObject {
     public func saveRoadbook(_ roadbook: PTRoadbook) async throws {
         await acquireLibrary()
         defer { releaseLibrary() }
+        try await saveLibraryRoadbook(roadbook)
+    }
+
+    @nonobjc private func saveLibraryRoadbook(_ roadbook: PTRoadbook) async throws {
         try Task.checkCancellation()
         try validate(roadbook)
         if !libraryLoaded {
@@ -495,6 +499,11 @@ public class PTCustomRouteManager: NSObject {
     // ES: Importa los bytes GPX, conserva el archivo original y crea una ruta ordenada y acotada.
     // 中文：导入 GPX 数据、保存原文件，再生成有界的有序路线。
     public func importRoadbook(gpxData: Data, suggestedName: String) async throws -> PTRoadbook {
+        // A single admitted library operation also bounds concurrent GPX
+        // decoding across multiple windows. Call the already-owned save
+        // helper below rather than recursively acquiring the gate.
+        await acquireLibrary()
+        defer { releaseLibrary() }
         try Task.checkCancellation()
         let worker = Task.detached(priority: .utility) {
             try Task.checkCancellation()
@@ -529,7 +538,7 @@ public class PTCustomRouteManager: NSObject {
         )
 
         do {
-            try await saveRoadbook(roadbook)
+            try await saveLibraryRoadbook(roadbook)
             return roadbook
         } catch {
             _ = try? await PTDataPersistenceActor.shared.delete(
