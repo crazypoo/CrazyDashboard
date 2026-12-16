@@ -49,20 +49,47 @@ public class PTTripStatsView: UIView {
     }()   // 0_100时间
     
     private var clockTimer: Timer?
+    private var presentationActive = false
+    private var renderedTitles: [ObjectIdentifier: String] = [:]
     private let dateFormatter = DateFormatter()
     
     public override init(frame: CGRect) {
         super.init(frame: frame)
         setupUI()
-        startClockTimer()
+        refreshClock()
     }
     
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
     
-    deinit {
+    @MainActor deinit {
         clockTimer?.invalidate()
+    }
+
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateClockOwnership()
+    }
+
+    func setPresentationActive(_ active: Bool) {
+        presentationActive = active
+        updateClockOwnership()
+    }
+
+    private func updateClockOwnership() {
+        guard presentationActive, window != nil else {
+            clockTimer?.invalidate()
+            clockTimer = nil
+            return
+        }
+        refreshClock()
+        startClockTimer()
+    }
+
+    private func refreshClock() {
+        let title = dateFormatter.string(from: Date())
+        if timeLabel.text != title { timeLabel.text = title }
     }
     
     private func setupUI() {
@@ -122,39 +149,45 @@ public class PTTripStatsView: UIView {
     
     // MARK: - 独立时钟更新
     private func startClockTimer() {
-        clockTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
-            guard let self = self else { return }
-            self.timeLabel.text = self.dateFormatter.string(from: Date())
+        guard clockTimer == nil else { return }
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.presentationActive, self.window != nil else { return }
+                self.refreshClock()
+            }
         }
-        RunLoop.main.add(clockTimer!, forMode: .common)
-        timeLabel.text = dateFormatter.string(from: Date()) // 立即触发一次
+        clockTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
     }
-    
-    // MARK: - 外部数据灌入
+
+    private func renderTitle(_ title: String, on button: PTActionLayoutButton) {
+        let id = ObjectIdentifier(button)
+        guard renderedTitles[id] != title else { return }
+        renderedTitles[id] = title
+        button.setTitle(title, state: .normal)
+    }
+
+    private func durationText(_ value: TimeInterval) -> String {
+        guard value.isFinite, value >= 0, value < Double(Int64.max) else { return "--:--:--" }
+        let seconds = Int64(value)
+        return String(format: "%02lld:%02lld:%02lld", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
+    }
+
+    private func speedText(_ value: Double) -> String {
+        guard value.isFinite, value >= Double(Int64.min), value < Double(Int64.max) else { return "-- km/h" }
+        return "\(Int64(value)) km/h"
+    }
+
+    // Purely display-side equality; sampling and stats semantics are unchanged.
     public func updateStats(with data: PTLiveTripStats) {
-        // 1. 格式化运行时长 (时:分:秒)
-        let totalSeconds = Int(data.runTime)
-        let hours = totalSeconds / 3600
-        let minutes = (totalSeconds % 3600) / 60
-        let seconds = totalSeconds % 60
-        runTimeLabel.setTitle(String(format: "%02d:%02d:%02d", hours, minutes, seconds), state: .normal)
-        
-        // 2. 格式化距离 (米转公里，保留两位小数)
-        let distanceKm = data.distanceKm
-        distanceLabel.setTitle(String(format: "%.2f km", distanceKm), state: .normal)
-
-        // 3. 速度数据
-        avgSpeedLabel.setTitle("\(Int(data.avgSpeedKmh)) km/h", state: .normal)
-        maxSpeedLabel.setTitle("\(Int(data.maxSpeedKmh)) km/h", state: .normal)
-        minSpeedLabel.setTitle("\(Int(data.minSpeedKmh)) km/h", state: .normal)
-        
-        let totalSeconds_idle = Int(data.idleTime)
-        let hours_idle = totalSeconds_idle / 3600
-        let minutes_idle = (totalSeconds_idle % 3600) / 60
-        let seconds_idle = totalSeconds_idle % 60
-        idleLabel.setTitle(String(format: "%02d:%02d:%02d", hours_idle, minutes_idle, seconds_idle), state: .normal)
-
-        bestLabel.setTitle("\(data.best0To100Time ?? 0)s", state: .normal)
+        renderTitle(durationText(data.runTime), on: runTimeLabel)
+        renderTitle(data.distanceKm.isFinite ? String(format: "%.2f km", data.distanceKm) : "-- km", on: distanceLabel)
+        renderTitle(speedText(data.avgSpeedKmh), on: avgSpeedLabel)
+        renderTitle(speedText(data.maxSpeedKmh), on: maxSpeedLabel)
+        renderTitle(speedText(data.minSpeedKmh), on: minSpeedLabel)
+        renderTitle(durationText(data.idleTime), on: idleLabel)
+        let best = data.best0To100Time ?? 0
+        renderTitle(best.isFinite ? "\(best)s" : "--s", on: bestLabel)
     }
     
     private func baseLabel(image:UIImage) -> PTActionLayoutButton {
