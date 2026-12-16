@@ -1345,8 +1345,8 @@ private final class PTLocalPerformanceViewController: PTMotoBaseViewController {
         let rows = metrics.summaries()
         let timings = rows.isEmpty ? (metrics.enabled ? "No samples yet." : "Recording is off.") : rows.map {
             "\($0.operation) — n=\($0.sampleCount)\n" +
-            String(format: "Mean %.2f ms · P95 %.2f ms · Max %.2f ms",
-                   $0.meanMilliseconds, $0.p95Milliseconds, $0.maximumMilliseconds)
+            String(format: "Mean %.2f ms · Median %.2f ms · P95 %.2f ms · Max %.2f ms",
+                   $0.meanMilliseconds, $0.medianMilliseconds, $0.p95Milliseconds, $0.maximumMilliseconds)
         }.joined(separator: "\n\n")
         let markers = metrics.localBreadcrumbs()
         output.text = markers.isEmpty ? timings : timings + "\n\n" + markers.joined(separator: " · ")

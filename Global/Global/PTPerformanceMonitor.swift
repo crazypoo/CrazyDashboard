@@ -81,6 +81,7 @@ final class PTOrdinaryPerformanceMetrics {
         fileprivate let operation: Operation
         fileprivate let start: TimeInterval
         fileprivate let generation: UInt64
+        fileprivate let id: UUID
     }
 
     private(set) var enabled = PTLocalAppFlags.localPerformanceMetrics.isEnabled()
@@ -88,6 +89,9 @@ final class PTOrdinaryPerformanceMetrics {
     private var counts: [Operation: UInt64] = [:]
     private var samples: [Operation: [PTObservabilityRecord]] = [:]
     private var breadcrumbs: [PTObservabilityBreadcrumb] = []
+    // Bound open measurement ownership as well as completed samples.
+    private var activeTokens = Set<UUID>()
+    private let maximumActiveTokens = 128
 
     private init() {}
 
@@ -102,6 +106,7 @@ final class PTOrdinaryPerformanceMetrics {
     func reset() {
         generation &+= 1
         counts.removeAll()
+        activeTokens.removeAll()
         samples.removeAll()
         breadcrumbs.removeAll()
         if enabled { breadcrumbs.append(.init(message: "samples.reset", category: "ordinary.performance")) }
@@ -118,11 +123,15 @@ final class PTOrdinaryPerformanceMetrics {
             guard count % 4 == 0 else { return nil }
         default: break
         }
-        return Token(operation: operation, start: ProcessInfo.processInfo.systemUptime, generation: generation)
+        guard activeTokens.count < maximumActiveTokens else { return nil }
+        let id = UUID()
+        activeTokens.insert(id)
+        return Token(operation: operation, start: ProcessInfo.processInfo.systemUptime, generation: generation, id: id)
     }
 
     func end(_ token: Token?) {
-        guard enabled, let token, token.generation == generation else { return }
+        guard enabled, let token, token.generation == generation,
+              activeTokens.remove(token.id) != nil else { return }
         let milliseconds = (ProcessInfo.processInfo.systemUptime - token.start) * 1000
         guard milliseconds.isFinite, milliseconds >= 0 else { return }
         let record: PTObservabilityRecord
@@ -138,24 +147,35 @@ final class PTOrdinaryPerformanceMetrics {
         samples[token.operation] = recent
     }
 
-    struct Summary: Sendable {
+    nonisolated struct Summary: Sendable {
         let operation: String
         let sampleCount: Int
         let meanMilliseconds: Double
+        let medianMilliseconds: Double
         let p95Milliseconds: Double
         let maximumMilliseconds: Double
     }
 
+    // Use nearest-rank P95 and the conventional median of the observed
+    // sample window. Never mix operations or include invalid durations.
+    nonisolated static func summarize(operation: String, milliseconds: [Double]) -> Summary? {
+        let sorted = milliseconds.filter { $0.isFinite && $0 >= 0 }.sorted()
+        guard !sorted.isEmpty else { return nil }
+        let middle = sorted.count / 2
+        let median = sorted.count.isMultiple(of: 2)
+            ? sorted[middle - 1] / 2 + sorted[middle] / 2 : sorted[middle]
+        let p95Index = max(0, Int(ceil(Double(sorted.count) * 0.95)) - 1)
+        let mean = sorted.reduce(0.0) { $0 + $1 / Double(sorted.count) }
+        return Summary(operation: operation, sampleCount: sorted.count,
+                       meanMilliseconds: mean, medianMilliseconds: median,
+                       p95Milliseconds: sorted[p95Index],
+                       maximumMilliseconds: sorted[sorted.count - 1])
+    }
+
     func summaries() -> [Summary] {
         Operation.allCases.compactMap { operation in
-            guard let values = samples[operation], !values.isEmpty else { return nil }
-            let sorted = values.compactMap(Self.milliseconds).sorted()
-            guard !sorted.isEmpty else { return nil }
-            let p95Index = max(0, Int(ceil(Double(sorted.count) * 0.95)) - 1)
-            return Summary(operation: operation.rawValue, sampleCount: sorted.count,
-                           meanMilliseconds: sorted.reduce(0, +) / Double(sorted.count),
-                           p95Milliseconds: sorted[p95Index],
-                           maximumMilliseconds: sorted[sorted.count - 1])
+            guard let values = samples[operation] else { return nil }
+            return Self.summarize(operation: operation.rawValue, milliseconds: values.compactMap(Self.milliseconds))
         }
     }
 

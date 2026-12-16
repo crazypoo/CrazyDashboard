@@ -2017,6 +2017,23 @@ final class PTCoreTests: XCTestCase {
         XCTAssertTrue(deleted.didSkipStaleWrite)
     }
 
+    func testOrdinaryPerformanceSummaryReportsMedianAndNearestRankP95() throws {
+        let summary = try XCTUnwrap(PTOrdinaryPerformanceMetrics.summarize(
+            operation: "synthetic", milliseconds: [40, 10, 30, 20, .nan, .infinity, -1]
+        ))
+        XCTAssertEqual(summary.sampleCount, 4)
+        XCTAssertEqual(summary.meanMilliseconds, 25, accuracy: 0.001)
+        XCTAssertEqual(summary.medianMilliseconds, 25)
+        XCTAssertEqual(summary.p95Milliseconds, 40)
+        XCTAssertEqual(summary.maximumMilliseconds, 40)
+        let many = try XCTUnwrap(PTOrdinaryPerformanceMetrics.summarize(
+            operation: "synthetic", milliseconds: (1...100).map { Double($0) }
+        ))
+        XCTAssertEqual(many.medianMilliseconds, 50.5)
+        XCTAssertEqual(many.p95Milliseconds, 95)
+        XCTAssertNil(PTOrdinaryPerformanceMetrics.summarize(operation: "synthetic", milliseconds: [.nan, -1]))
+    }
+
     func testTemporaryRecoveryOnlyRemovesOwnedRegularFiles() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
