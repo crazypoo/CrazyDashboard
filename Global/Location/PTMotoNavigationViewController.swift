@@ -665,7 +665,9 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
         
         NotificationCenter.default.addObserver(self, selector: #selector(carplayIsInBackground), name: PTCarPlayDidEnterBackgroundNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(carplayIsNotInBackground), name: PTCarPlayDidBecomeActiveNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(handleIntercomStatusChange(_:)), name: PTIntercomGlobalStatusChanged, object: nil)
+        blockObserverTokens.append(NotificationCenter.default.addObserver(forName: PTIntercomGlobalStatusChanged, object: nil, queue: .main) { [weak self] notification in
+            MainActor.assumeIsolated { self?.handleIntercomStatusChange(notification) }
+        })
         
         blockObserverTokens.append(NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { notification in
             guard let scene = notification.object as? UIScene,
@@ -690,9 +692,15 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
             }
         })
         
-        NotificationCenter.default.addObserver(self, selector: #selector(handlePeerLocationUpdate(_:)), name: PTPeerLocationDidUpdateNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(handlePeerLeave(_:)), name: PTPeerDidLeaveNetworkNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(handlePeerAvatarUpdate(_:)), name: PTPeerAvatarDidUpdateNotification, object: nil)
+        blockObserverTokens.append(NotificationCenter.default.addObserver(forName: PTPeerLocationDidUpdateNotification, object: nil, queue: .main) { [weak self] notification in
+            MainActor.assumeIsolated { self?.handlePeerLocationUpdate(notification) }
+        })
+        blockObserverTokens.append(NotificationCenter.default.addObserver(forName: PTPeerDidLeaveNetworkNotification, object: nil, queue: .main) { [weak self] notification in
+            MainActor.assumeIsolated { self?.handlePeerLeave(notification) }
+        })
+        blockObserverTokens.append(NotificationCenter.default.addObserver(forName: PTPeerAvatarDidUpdateNotification, object: nil, queue: .main) { [weak self] notification in
+            MainActor.assumeIsolated { self?.handlePeerAvatarUpdate(notification) }
+        })
         NotificationCenter.default.addObserver(self, selector: #selector(carplayViewLoad), name: PTCarVCShowedNotification, object: nil)
         
         updateMicStatusUI(isRunning: PTLocalIntercomManager.shared.isRunning,
@@ -723,17 +731,11 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
               let avatarImage = userInfo["avatarImage"] as? UIImage else { return }
         
         // 找到该队友在地图上的数据模型
-        if let existingAnno = peerAnnotations[peerID] {
-            // 存入数据模型，防止滑出屏幕后复用丢失
+        if let existingAnno = peerAnnotations[peerID], existingAnno.avatarImage !== avatarImage {
             existingAnno.avatarImage = avatarImage
-            
-            // 立即刷新地图上正在显示的 View
-            if let annoView = amapView.view(for: existingAnno) {
-                DispatchQueue.main.async {
-                    // 使用切圆工具处理后贴到大头针上
-                    annoView.image = avatarImage.pt_toMapCircleAvatar()
-                }
-            }
+            // Resolve the current annotation view on main; do not enqueue a
+            // reference that the map SDK may reuse for a different peer.
+            amapView.view(for: existingAnno)?.image = avatarImage.pt_toMapCircleAvatar()
         }
     }
 
@@ -1490,18 +1492,27 @@ extension PTMotoNavigationViewController {
               let location = userInfo["location"] as? PTPeerLocation else { return }
         
         let coordinate = CLLocationCoordinate2D(latitude: location.lat, longitude: location.lon)
-        
+        guard CLLocationCoordinate2DIsValid(coordinate) else { return }
+        let validCourse = location.course.isFinite && location.course >= 0
+
         // 1. 如果队友已经在地图上了 -> 平滑更新位置和方向
         if let existingAnno = peerAnnotations[peerID] {
             // 高德地图支持直接修改 coordinate，大头针会自动平移
-            existingAnno.coordinate = coordinate
+            if existingAnno.coordinate.latitude != coordinate.latitude ||
+                existingAnno.coordinate.longitude != coordinate.longitude {
+                existingAnno.coordinate = coordinate
+            }
+            guard validCourse, existingAnno.course != location.course else { return }
             existingAnno.course = location.course
-            
-            // 找到对应的 View 并旋转它指向正确的车头方向
             if let annoView = amapView.view(for: existingAnno) {
-                UIView.animate(withDuration: 0.3) {
-                    // 将角度转换为弧度进行旋转
-                    annoView.transform = CGAffineTransform(rotationAngle: CGFloat(location.course * .pi / 180.0))
+                let transform = CGAffineTransform(rotationAngle: CGFloat(location.course * .pi / 180.0))
+                if amapView.window == nil || UIAccessibility.isReduceMotionEnabled {
+                    annoView.transform = transform
+                } else {
+                    UIView.animate(withDuration: 0.3, delay: 0,
+                                   options: [.beginFromCurrentState, .allowUserInteraction]) {
+                        annoView.transform = transform
+                    }
                 }
             }
         }
@@ -1510,7 +1521,7 @@ extension PTMotoNavigationViewController {
             let newAnno = PTPeerAnnotation()
             newAnno.peerID = peerID
             newAnno.coordinate = coordinate
-            newAnno.course = location.course
+            newAnno.course = validCourse ? location.course : 0
             newAnno.title = peerID.displayName
             
             peerAnnotations[peerID] = newAnno
