@@ -48,9 +48,8 @@ public actor PTFeedbackAttachmentQueue {
         let fileName = base + ".bin"
         let target = directory.appendingPathComponent(fileName)
         let marker = directory.appendingPathComponent(base + ".json")
-        if fm.fileExists(atPath: marker.path) {
-            guard let data = try? Data(contentsOf: marker),
-                  let existing = try? JSONDecoder().decode(Stored.self, from: data),
+        if let data = try PTFeedbackQueueTransaction.metadataIfPresent(marker, fileManager: fm) {
+            guard let existing = try? JSONDecoder().decode(Stored.self, from: data),
                   existing.attachmentID == envelope.attachmentID,
                   existing.feedbackID == envelope.feedbackID, existing.fileName == fileName,
                   PTFeedbackQueueTransaction.validPayload(target, bytes: existing.payloadByteCount,
@@ -59,6 +58,17 @@ public actor PTFeedbackAttachmentQueue {
             }
             return
         }
+        let staged = directory.appendingPathComponent(base + ".pending")
+        let metadata = try PTFeedbackQueueTransaction.metadataIfPresent(staged, fileManager: fm)
+        let pending = try metadata.map { try JSONDecoder().decode(Stored.self, from: $0) }
+        if let pending, pending.attachmentID != envelope.attachmentID ||
+            pending.feedbackID != envelope.feedbackID || pending.fileName != fileName {
+            throw PTFeedbackError.storageFailure("Invalid staged attachment identity.")
+        }
+        try PTFeedbackQueueTransaction.requireReplaceableStage(
+            base: base, directory: directory,
+            expectedBytes: pending?.payloadByteCount, expectedHash: pending?.payloadHash, fileManager: fm
+        )
         let stored = Stored(
             attachmentID: envelope.attachmentID,
             feedbackID: envelope.feedbackID,
@@ -126,8 +136,7 @@ public actor PTFeedbackAttachmentQueue {
                   let stored = try? JSONDecoder().decode(Stored.self, from: data),
                   stored.attachmentID == attachmentID, stored.payloadHash == matchingHash else { return }
         }
-        try? fm.removeItem(at: directory.appendingPathComponent(base + ".json"))
-        try? fm.removeItem(at: directory.appendingPathComponent(base + ".bin"))
+        PTFeedbackQueueTransaction.removeCommitted(base: base, directory: directory, fileManager: fm)
     }
 
     func markConflict(attachmentID: UUID, matchingHash: String) {
@@ -160,7 +169,7 @@ public actor PTFeedbackAttachmentQueue {
     private func recoverStagedEntries() {
         guard let files = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return }
         for url in files where url.pathExtension == "pending" {
-            guard let data = try? Data(contentsOf: url),
+            guard let data = try? PTFeedbackQueueTransaction.metadataIfPresent(url, fileManager: fm),
                   let item = try? JSONDecoder().decode(Stored.self, from: data) else { continue }
             let base = item.attachmentID.uuidString.lowercased()
             guard url.lastPathComponent == base + ".pending", item.fileName == base + ".bin" else { continue }

@@ -400,6 +400,79 @@ final class PTCoreTests: XCTestCase {
         }
     }
 
+    func testFeedbackQueueRecoveryDistinguishesMissingAndUnsafeCommitMarkers() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let queue = PTFeedbackUploadQueue(directoryURL: root)
+        let id = UUID()
+        let base = id.uuidString.lowercased()
+        let marker = root.appendingPathComponent(base + ".json")
+        let staged = root.appendingPathComponent(base + ".pending")
+        let absent = try await queue.committedHash(feedbackID: id)
+        XCTAssertNil(absent)
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+        do {
+            _ = try await queue.committedHash(feedbackID: id)
+            XCTFail("Invalid commit marker must not be treated as absence")
+        } catch {}
+        try FileManager.default.removeItem(at: marker)
+        try Data("broken metadata".utf8).write(to: staged)
+        do {
+            _ = try await queue.committedHash(feedbackID: id)
+            XCTFail("Malformed staged metadata must preserve recovery evidence")
+        } catch {}
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staged.path))
+    }
+
+    func testFeedbackQueueDoesNotOverwritePublishedCiphertextWithoutMarker() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let base = id.uuidString.lowercased()
+        let input = root.appendingPathComponent("input.bin")
+        let orphan = root.appendingPathComponent(base + ".bin")
+        let bytes = Data([1, 2, 3, 4])
+        try bytes.write(to: input)
+        try Data([9]).write(to: orphan)
+        let queue = PTFeedbackUploadQueue(directoryURL: root)
+        do {
+            _ = try await queue.enqueue(.init(schemaVersion: 1, feedbackID: id, appBuild: "test",
+                cryptoVersion: 1, ephemeralPublicKey: Data(), nonce: Data(), tag: Data(),
+                payloadHash: "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a",
+                payloadByteCount: bytes.count, payloadFileURL: input))
+            XCTFail("An unexplained published ciphertext must not be overwritten")
+        } catch {}
+        XCTAssertEqual(try Data(contentsOf: orphan), Data([9]))
+    }
+
+    func testFeedbackQueueCompleteStagingRollsForwardWithOriginalHash() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = UUID()
+        let base = id.uuidString.lowercased()
+        let input = root.appendingPathComponent("input.bin")
+        let bytes = Data([1, 2, 3, 4])
+        try bytes.write(to: input)
+        let hash = "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a"
+        let queue = PTFeedbackUploadQueue(directoryURL: root)
+        _ = try await queue.enqueue(.init(schemaVersion: 1, feedbackID: id, appBuild: "test",
+            cryptoVersion: 1, ephemeralPublicKey: Data(), nonce: Data(), tag: Data(),
+            payloadHash: hash, payloadByteCount: bytes.count, payloadFileURL: input))
+        let marker = root.appendingPathComponent(base + ".json")
+        let stagedMarker = root.appendingPathComponent(base + ".pending")
+        let payload = root.appendingPathComponent(base + ".bin")
+        let stagedPayload = root.appendingPathComponent(base + ".staging")
+        try FileManager.default.moveItem(at: marker, to: stagedMarker)
+        try FileManager.default.moveItem(at: payload, to: stagedPayload)
+        let restored = try await queue.committedHash(feedbackID: id)
+        XCTAssertEqual(restored, hash)
+        XCTAssertEqual(try Data(contentsOf: payload), bytes)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+    }
+
     func testFeedbackQueuesSkipMissingOrTruncatedCiphertextBeforeBatchLimit() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
