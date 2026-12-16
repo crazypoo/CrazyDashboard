@@ -8,6 +8,7 @@
 import UIKit
 import PooTools
 
+@MainActor
 class PTMotoBaseTabbarController: PTBaseTabBarViewController {
     
     var vcLoaded:Bool = false
@@ -105,6 +106,15 @@ class PTMotoBaseTabbarController: PTBaseTabBarViewController {
     }
 
     @objc func dashBoardReload() {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.dashBoardReload() }
+            return
+        }
+        guard vcLoaded else { return }
         refreshTabMetadata()
+    }
+
+    @MainActor deinit {
+        NotificationCenter.default.removeObserver(self, name: MotorcycleDashBoardChange, object: nil)
     }
 }
