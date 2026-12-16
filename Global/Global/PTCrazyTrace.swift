@@ -646,20 +646,35 @@ public final class PTCrazyTraceRecorder {
 
     public static func load(from url: URL) async throws -> PTCrazyTraceDocument {
         let worker = Task.detached(priority: .utility) {
-            try Task.checkCancellation()
-            let packageManifestURL = url.appendingPathComponent("manifest.json")
-            if FileManager.default.fileExists(atPath: packageManifestURL.path) {
-                return try PTCrazyTracePackageReader.load(from: url).document
-            }
-            // Preserve legacy single-document JSON. Decode on the same
-            // worker as the read, not on the replay/UI caller's actor.
-            let data = try Data(contentsOf: url, options: .mappedIfSafe)
-            try Task.checkCancellation()
-            let document = try JSONDecoder.crazyTraceDecoder.decode(PTCrazyTraceDocument.self, from: data)
-            try Task.checkCancellation()
-            return document
+            try Self.readTraceDocument(from: url)
         }
         return try await withTaskCancellationHandler { try await worker.value } onCancel: { worker.cancel() }
+    }
+
+    // Only the explicit UI import opts into report admission. Existing
+    // replay/bridge callers keep their independent compatibility API.
+    static func loadForInspection(from url: URL) async throws -> PTCrazyTraceDocument {
+        let document = try await PTOrdinaryAttachmentIO.reports.perform {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            return try Self.readTraceDocument(from: url)
+        }
+        try Task.checkCancellation()
+        return document
+    }
+
+    private nonisolated static func readTraceDocument(from url: URL) throws -> PTCrazyTraceDocument {
+        try Task.checkCancellation()
+        let packageManifestURL = url.appendingPathComponent("manifest.json")
+        if FileManager.default.fileExists(atPath: packageManifestURL.path) {
+            return try PTCrazyTracePackageReader.load(from: url).document
+        }
+        // Preserve legacy single-document JSON, off the UI actor.
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        try Task.checkCancellation()
+        let document = try JSONDecoder.crazyTraceDecoder.decode(PTCrazyTraceDocument.self, from: data)
+        try Task.checkCancellation()
+        return document
     }
 
     private static func encode(_ document: PTCrazyTraceDocument) async throws -> Data {
