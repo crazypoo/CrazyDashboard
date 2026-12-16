@@ -33,6 +33,7 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     private var renderedListState: ListRenderState?
     private var listContentRevision = 0
     private var importID: UUID?
+    private weak var activeGPXPicker: UIDocumentPickerViewController?
     private var shareTask: Task<Void, Never>?
     private var shareID: UUID?
     private var loadTask: Task<Void, Never>?
@@ -148,6 +149,7 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
         shareTask = nil
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true ||
             (navigationController != nil && navigationController?.topViewController !== self) {
+            activeGPXPicker = nil
             weatherID = nil
             weatherTask?.cancel()
             weatherTask = nil
@@ -254,10 +256,11 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     }
 
     @objc private func importGPX() {
-        guard canPresentLibraryResult, importID == nil else { return }
+        guard canPresentLibraryResult, importID == nil, activeGPXPicker == nil else { return }
         let contentType = UTType(filenameExtension: "gpx") ?? .data
         let picker = UIDocumentPickerViewController(forOpeningContentTypes: [contentType], asCopy: true)
         picker.delegate = self
+        activeGPXPicker = picker
         present(picker, animated: true)
     }
 
@@ -267,7 +270,11 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
 
     func documentPicker(_ controller: UIDocumentPickerViewController,
                         didPickDocumentsAt urls: [URL]) {
-        guard let url = urls.first, importID == nil else { return }
+        guard activeGPXPicker === controller else { return }
+        activeGPXPicker = nil
+        guard let url = urls.first, importID == nil,
+              !isMovingFromParent, !isBeingDismissed,
+              navigationController?.topViewController === self else { return }
         let id = UUID()
         importID = id
         importGPXButton.isEnabled = false
@@ -299,6 +306,10 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
                 self.showError(error)
             }
         }
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        if activeGPXPicker === controller { activeGPXPicker = nil }
     }
 
     private func presentActions(for roadbook: PTRoadbook, sourceView: UIView?) {
