@@ -17,7 +17,8 @@ public class PTMarqueeLabel: UIView {
 
     // 🌟 核心修复 1：状态锁缓存，避免重复渲染
     private var lastText: String?
-    private var lastWidth: CGFloat = 0
+    private var lastSize: CGSize = .zero
+    private var presentationActive = true
 
     public var text: String? {
         didSet {
@@ -34,17 +35,21 @@ public class PTMarqueeLabel: UIView {
     }
 
     public var font: UIFont = UIFont.systemFont(ofSize: 14) {
-        didSet { label.font = font }
+        didSet {
+            if oldValue != font { label.font = font; triggerMarquee() }
+        }
     }
 
     public var textAlignment: NSTextAlignment = .center {
-        didSet { label.textAlignment = textAlignment }
+        didSet { if oldValue != textAlignment { triggerMarquee() } }
     }
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
         self.clipsToBounds = true
         addSubview(label)
+        NotificationCenter.default.addObserver(self, selector: #selector(motionPreferenceChanged),
+                                               name: UIAccessibility.reduceMotionStatusDidChangeNotification, object: nil)
     }
 
     required init?(coder: NSCoder) {
@@ -54,11 +59,26 @@ public class PTMarqueeLabel: UIView {
     public override func layoutSubviews() {
         super.layoutSubviews()
         // 🌟 核心修复 2：只有当 AutoLayout 计算出的真实宽度发生变化时，才触发动画
-        if self.bounds.width != lastWidth {
-            lastWidth = self.bounds.width
+        if bounds.size != lastSize {
+            lastSize = bounds.size
             triggerMarquee()
         }
     }
+
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        triggerMarquee()
+    }
+
+    func setPresentationActive(_ active: Bool) {
+        guard presentationActive != active else { return }
+        presentationActive = active
+        triggerMarquee()
+    }
+
+    @objc private func motionPreferenceChanged() { triggerMarquee() }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
 
     private func triggerMarquee() {
         label.layer.removeAllAnimations()
@@ -69,6 +89,12 @@ public class PTMarqueeLabel: UIView {
         let viewWidth = self.bounds.width
 
         guard viewWidth > 0, let text = text, !text.isEmpty else { return }
+
+        guard presentationActive, window != nil, !UIAccessibility.isReduceMotionEnabled else {
+            label.frame = bounds
+            label.textAlignment = textAlignment
+            return
+        }
 
         if textWidth > viewWidth {
             label.frame = CGRect(x: 0, y: 0, width: textWidth, height: self.bounds.height)
@@ -112,6 +138,9 @@ public class PTNowPlayingView: UIView {
     private var renderedArtworkTrackIdentifier: String?
     private var artworkRequestGeneration = 0
     private var pendingEmptyStateWorkItem: DispatchWorkItem?
+    private var emptyStateGeneration: UInt64 = 0
+    private var artworkRetryWorkItem: DispatchWorkItem?
+    private var renderedRingSize: CGSize?
     private let trackLayer = CAShapeLayer()
     private let progressLayer = CAShapeLayer()
 
@@ -171,6 +200,7 @@ public class PTNowPlayingView: UIView {
         NotificationCenter.default.removeObserver(self)
         lyricsTask?.cancel()
         pendingEmptyStateWorkItem?.cancel()
+        artworkRetryWorkItem?.cancel()
         stopTimer()
     }
     
@@ -237,6 +267,8 @@ public class PTNowPlayingView: UIView {
     // MARK: - 生命周期绘图 (当视图大小确定时绘制圆弧)
     public override func layoutSubviews() {
         super.layoutSubviews()
+        guard bounds.width > 8, bounds.height > 0, renderedRingSize != bounds.size else { return }
+        renderedRingSize = bounds.size
         let center = CGPoint(x: bounds.width / 2, y: bounds.height / 2)
         let radius = bounds.width / 2 - 4
         let startAngle = CGFloat.pi * 3 / 4
@@ -357,9 +389,18 @@ public class PTNowPlayingView: UIView {
             deactivatePlaybackObservers()
             stopTimer()
             invalidateLyricsRequest()
-            pendingEmptyStateWorkItem?.cancel()
-            pendingEmptyStateWorkItem = nil
+            cancelPendingEmptyState()
+            if artworkRetryWorkItem != nil {
+                artworkRequestGeneration &+= 1
+                artworkRetryWorkItem?.cancel()
+                artworkRetryWorkItem = nil
+                renderedArtworkTrackIdentifier = nil
+            }
+            titleLabel.setPresentationActive(false)
+            artistLabel.setPresentationActive(false)
         } else {
+            titleLabel.setPresentationActive(ordinaryPresentationActive)
+            artistLabel.setPresentationActive(ordinaryPresentationActive)
             activatePlaybackObservers()
             updateNowPlayingInfo()
             playbackStateDidChange()
@@ -369,6 +410,8 @@ public class PTNowPlayingView: UIView {
     func setOrdinaryPresentationActive(_ active: Bool) {
         guard ordinaryPresentationActive != active else { return }
         ordinaryPresentationActive = active
+        titleLabel.setPresentationActive(active && window != nil)
+        artistLabel.setPresentationActive(active && window != nil)
         if active, window != nil {
             updateNowPlayingInfo()
             playbackStateDidChange()
@@ -469,8 +512,7 @@ public class PTNowPlayingView: UIView {
             return
         }
 
-        pendingEmptyStateWorkItem?.cancel()
-        pendingEmptyStateWorkItem = nil
+        cancelPendingEmptyState()
 
         let title = item.title ?? PTDashboardConfig.languageFunc(text: "music_unknow_music")
         let artist = item.artist ?? PTDashboardConfig.languageFunc(text: "music_unknow_artist")
@@ -522,10 +564,20 @@ public class PTNowPlayingView: UIView {
     // EN: Route changes can briefly report an empty item; clear the card only after the state remains empty.
     // ES: Los cambios de ruta pueden informar brevemente de una pista vacía; limpia la tarjeta solo si el estado persiste.
     // 中文：音频路由变化可能短暂返回空歌曲，只有空状态持续后才清空音乐卡片。
-    private func scheduleEmptyNowPlayingState() {
+    private func cancelPendingEmptyState() {
+        emptyStateGeneration &+= 1
         pendingEmptyStateWorkItem?.cancel()
+        pendingEmptyStateWorkItem = nil
+    }
+
+    private func scheduleEmptyNowPlayingState() {
+        guard window != nil, pendingEmptyStateWorkItem == nil else { return }
+        emptyStateGeneration &+= 1
+        let generation = emptyStateGeneration
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self, self.musicPlayer.nowPlayingItem == nil else { return }
+            guard let self, self.emptyStateGeneration == generation else { return }
+            self.pendingEmptyStateWorkItem = nil
+            guard self.window != nil, self.musicPlayer.nowPlayingItem == nil else { return }
 
             let hadTrack = self.currentTrackSnapshot != nil || self.renderedArtworkTrackIdentifier != nil
             self.invalidateLyricsRequest()
@@ -539,7 +591,9 @@ public class PTNowPlayingView: UIView {
             self.progressLayer.strokeEnd = 0
             self.timeLabel.text = "-00:00"
             if hadTrack {
-                self.artworkRequestGeneration += 1
+                self.artworkRequestGeneration &+= 1
+                self.artworkRetryWorkItem?.cancel()
+                self.artworkRetryWorkItem = nil
                 self.renderedArtworkTrackIdentifier = nil
                 self.artworkImageView.image = nil
                 PTDashboardThemeEngine.shared.updateArtwork(nil, trackIdentifier: "")
@@ -658,20 +712,24 @@ public class PTNowPlayingView: UIView {
             return
         }
         let currentTime = max(0, musicPlayer.currentPlaybackTime)
-        lyricLabel.text = document.lines.last {
+        let line = document.lines.last {
             guard let startTime = $0.startTime else { return false }
             return startTime <= currentTime
         }?.text ?? PTDashboardConfig.languageFunc(text: "lyrics_waiting")
+        if lyricLabel.text != line { lyricLabel.text = line }
     }
     
     // MARK: - 增强版封面获取器
     private func fetchArtwork(for item: MPMediaItem, trackIdentifier: String) {
-        artworkRequestGeneration += 1
+        artworkRequestGeneration &+= 1
+        artworkRetryWorkItem?.cancel()
+        artworkRetryWorkItem = nil
         let requestGeneration = artworkRequestGeneration
         renderedArtworkTrackIdentifier = trackIdentifier
 
         // 每次切歌先给个默认色/占位图，防止上一首歌的封面残留
         self.artworkImageView.backgroundColor = .darkGray
+        self.artworkImageView.image = nil
         let themeTrackIdentifier = trackIdentifier
         PTDashboardThemeEngine.shared.updateArtwork(nil, trackIdentifier: themeTrackIdentifier)
         
@@ -692,8 +750,10 @@ public class PTNowPlayingView: UIView {
             // 2. 第二波尝试 (核心黑科技)：
             // 如果走到这里，说明是流媒体歌曲，系统抛出了通知但图片还在解码。
             // 我们给它 0.5 秒的缓冲时间再次拉取。
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                guard let self = self else { return }
+            let retry = DispatchWorkItem { [weak self] in
+                guard let self, self.artworkRequestGeneration == requestGeneration else { return }
+                self.artworkRetryWorkItem = nil
+                guard self.window != nil else { return }
                 
                 // EN: A delayed artwork result must belong to the latest track request.
                 // ES: El resultado retrasado de la portada debe pertenecer a la última solicitud de pista.
@@ -721,6 +781,8 @@ public class PTNowPlayingView: UIView {
                     PTDashboardThemeEngine.shared.updateArtwork(nil, trackIdentifier: themeTrackIdentifier)
                 }
             }
+            artworkRetryWorkItem = retry
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: retry)
         }
     }
 
@@ -751,7 +813,7 @@ public class PTNowPlayingView: UIView {
     }
     
     @objc private func updateProgress() {
-        guard ordinaryPresentationActive, let item = musicPlayer.nowPlayingItem else { return }
+        guard ordinaryPresentationActive, window != nil, let item = musicPlayer.nowPlayingItem else { return }
 
         let duration = item.playbackDuration
         let currentPlaybackTime = musicPlayer.currentPlaybackTime
@@ -761,8 +823,10 @@ public class PTNowPlayingView: UIView {
         let remainingTime = duration - currentPlaybackTime
         
         // 更新 CAShapeLayer 的进度，系统自带极其平滑的过渡动画！
-        progressLayer.strokeEnd = min(1, max(0, progress))
-        timeLabel.text = "-\(formatTime(remainingTime))"
+        let clamped = min(1, max(0, progress))
+        if progressLayer.strokeEnd != clamped { progressLayer.strokeEnd = clamped }
+        let timeText = "-\(formatTime(remainingTime))"
+        if timeLabel.text != timeText { timeLabel.text = timeText }
         updateLyricsLine()
     }
     

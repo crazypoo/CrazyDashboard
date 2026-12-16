@@ -124,14 +124,23 @@ public actor PTDataPersistenceActor {
         guard fileManager.fileExists(atPath: localDirectoryURL.path) else { return 0 }
         let entries = try fileManager.contentsOfDirectory(
             at: localDirectoryURL,
-            includingPropertiesForKeys: [.isDirectoryKey],
+            includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
             options: []
         )
         var removedCount = 0
         for entry in entries {
             let name = entry.lastPathComponent
+            // Only the exact ".<destination>.<UUID>.tmp" format created
+            // by atomicReplacement belongs to this recovery routine.
             guard name.hasPrefix("."), name.hasSuffix(".tmp") else { continue }
-            guard try entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == false else { continue }
+            let stem = String(name.dropFirst().dropLast(4))
+            guard let separator = stem.lastIndex(of: "."),
+                  separator != stem.startIndex,
+                  UUID(uuidString: String(stem[stem.index(after: separator)...])) != nil else { continue }
+            let destination = String(stem[..<separator])
+            guard (try? validatedFileName(destination)) == destination else { continue }
+            let values = try entry.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values.isRegularFile == true, values.isSymbolicLink != true else { continue }
             do {
                 try fileManager.removeItem(at: entry)
                 removedCount += 1
@@ -203,11 +212,14 @@ public actor PTDataPersistenceActor {
         }
         try Task.checkCancellation()
         let existing: Data?
-        if fileManager.fileExists(atPath: url.path) {
-            do { existing = try Data(contentsOf: url) }
-            catch { throw PTDataPersistenceError.localReadFailed(error.localizedDescription) }
-        } else {
+        do {
+            existing = try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
             existing = nil
+        } catch {
+            // FileManager.fileExists may also return false for an
+            // inaccessible path. Never merge it as an empty history.
+            throw PTDataPersistenceError.localReadFailed(error.localizedDescription)
         }
         // Only an explicit caller may recover malformed local input, and
         // only after preserving the original bytes successfully.
@@ -294,9 +306,9 @@ public actor PTDataPersistenceActor {
             do {
                 try Task.checkCancellation()
                 let current: Data?
-                if fileManager.fileExists(atPath: coordinatedURL.path) {
+                do {
                     current = try readDownloadedHistory(at: coordinatedURL)
-                } else {
+                } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
                     current = nil
                 }
                 combined = try merge(combined, current)
@@ -705,10 +717,13 @@ public actor PTDataPersistenceActor {
             throw PTDataPersistenceError.iCloudReadFailed(error.localizedDescription)
         }
 
-        let deadline = Date().addingTimeInterval(max(timeout, 0))
-        while Date() < deadline {
+        let deadline = ProcessInfo.processInfo.systemUptime + (timeout.isFinite ? max(timeout, 0) : 0)
+        while ProcessInfo.processInfo.systemUptime < deadline {
             try Task.checkCancellation()
-            let values = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+            // Reconstruct the URL so previously cached resource values
+            // cannot obscure a completed iCloud download.
+            let refreshedURL = URL(fileURLWithPath: url.path)
+            let values = try refreshedURL.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
             if values.ubiquitousItemDownloadingStatus == .downloaded
                 || values.ubiquitousItemDownloadingStatus == .current {
                 return

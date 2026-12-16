@@ -2017,6 +2017,45 @@ final class PTCoreTests: XCTestCase {
         XCTAssertTrue(deleted.didSkipStaleWrite)
     }
 
+    func testTemporaryRecoveryOnlyRemovesOwnedRegularFiles() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let owned = root.appendingPathComponent(".history.json.\(UUID().uuidString).tmp")
+        let unrelated = root.appendingPathComponent(".another-module.tmp")
+        let directory = root.appendingPathComponent(".history.json.\(UUID().uuidString).tmp", isDirectory: true)
+        let symlink = root.appendingPathComponent(".history.json.\(UUID().uuidString).tmp")
+        let bytes = Data("preserve".utf8)
+        try bytes.write(to: owned)
+        try bytes.write(to: unrelated)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: unrelated)
+        let store = PTDataPersistenceActor(localDirectoryURL: root)
+        let removed = try await store.recoverOrphanedTemporaryFiles()
+        XCTAssertEqual(removed, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: owned.path))
+        XCTAssertEqual(try Data(contentsOf: unrelated), bytes)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: symlink.path))
+    }
+
+    func testHistoryMergeDoesNotTreatUnreadableInputAsEmpty() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let history = root.appendingPathComponent("history.json", isDirectory: true)
+        try FileManager.default.createDirectory(at: history, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = PTDataPersistenceActor(localDirectoryURL: root)
+        do {
+            _ = try await store.mergeAndWriteLocalData(fileName: "history.json", revision: 1, preserveCorruptInput: true) { _ in
+                Data("replacement".utf8)
+            }
+            XCTFail("An unreadable history is not an empty history")
+        } catch let error as PTDataPersistenceError {
+            guard case .localReadFailed = error else { return XCTFail("Expected local read failure") }
+        }
+        XCTAssertTrue(try history.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true)
+    }
+
     func testPersistenceActorRejectsUnsafeFileNames() async {
         let store = PTDataPersistenceActor(
             localDirectoryURL: FileManager.default.temporaryDirectory
