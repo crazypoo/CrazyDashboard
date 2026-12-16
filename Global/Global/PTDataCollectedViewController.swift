@@ -135,10 +135,11 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
             // EN: Open the synchronized offline replay when the route thumbnail is tapped.
             // ES: Abre la reproducción offline sincronizada al tocar la miniatura de la ruta.
             // 中文：点击路线缩略图时打开同步的离线回放页面。
-            cell.mapImageTapAction = { [weak owner, report] in
-                guard let owner else { return }
-                Task { @MainActor in
-                    guard owner.viewIfLoaded?.window != nil,
+            cell.mapImageTapAction = { [weak owner, weak cell, report] in
+                Task { @MainActor [weak owner, weak cell] in
+                    guard let owner, owner.canPresentHistoryShare,
+                          cell?.cellModel?.id == report.id,
+                          cell?.window === owner.viewIfLoaded?.window,
                           let latest = PTTripManager.shared.historyReport(id: report.id),
                           latest.vehicleID == report.vehicleID else { return }
                     owner.presentReplay(for: latest)
@@ -167,7 +168,8 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
         // ES: Abre la instantánea estable del informe al seleccionar la tarjeta de resumen.
         // 中文：选中摘要卡片时打开稳定的行程报告快照。
         view.collectionDidSelect = { [weak self] _, section, indexPath in
-            guard let self, let rows = section.rows, rows.indices.contains(indexPath.row),
+            guard let self, self.canPresentHistoryShare,
+                  let rows = section.rows, rows.indices.contains(indexPath.row),
                   let box = rows[indexPath.row].dataModel as? PTTripHistoryRowBox else { return }
             let manager = PTTripManager.shared
             guard let report = manager.historyReport(id: box.report.id),
@@ -502,6 +504,7 @@ class PTDataCollectedViewController: PTMotoBaseViewController {
     // ES: Presenta la reproducción en una pantalla de solo lectura para no alterar el borrado del historial.
     // 中文：以独立只读页面展示回放，不改变现有历史删除流程。
     private func presentReplay(for report: PTTripReport) {
+        guard canPresentHistoryShare else { return }
         let replayViewController = PTRideReplayViewController(report: report)
         let navigationController = PTBaseNavControl(rootViewController: replayViewController)
         present(navigationController, animated: true)
