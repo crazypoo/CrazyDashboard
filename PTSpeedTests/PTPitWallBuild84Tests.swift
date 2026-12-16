@@ -115,6 +115,45 @@ final class PTPitWallBuild84Tests: XCTestCase {
         XCTAssertEqual(oversized.append(Data(repeating: 65, count: PTPitWallHTTPRequest.maximumRequestBytes)), .rejected)
     }
 
+    func testLegacyStopCannotReleaseIdentifiedOwners() {
+        var owners = PTDashboardEngineOwners()
+        let dashboard = UUID()
+        let pitWall = UUID()
+        XCTAssertTrue(owners.insert(dashboard))
+        XCTAssertFalse(owners.releaseLegacy())
+        XCTAssertEqual(owners.count, 1)
+        XCTAssertTrue(owners.insert(pitWall))
+        owners.acquireLegacy()
+        XCTAssertEqual(owners.count, 3)
+        XCTAssertTrue(owners.releaseLegacy())
+        XCTAssertFalse(owners.releaseLegacy())
+        XCTAssertEqual(owners.count, 2)
+        XCTAssertTrue(owners.remove(pitWall))
+        XCTAssertEqual(owners.count, 1)
+        XCTAssertTrue(owners.remove(dashboard))
+        XCTAssertEqual(owners.count, 0)
+    }
+
+    func testRapidSceneAndConsumerTransitionsRetainRemainingOwner() {
+        var owners = PTDashboardEngineOwners()
+        let dashboard = UUID()
+        let pitWall = UUID()
+        let twin = UUID()
+        XCTAssertTrue(owners.insert(pitWall)) // Pit Wall alone
+        XCTAssertTrue(owners.insert(dashboard))
+        XCTAssertTrue(owners.insert(twin))
+        XCTAssertTrue(owners.remove(pitWall)) // last active phone scene leaves
+        XCTAssertFalse(owners.remove(pitWall))
+        XCTAssertEqual(owners.count, 2)
+        XCTAssertTrue(owners.insert(pitWall)) // scene reactivates
+        XCTAssertFalse(owners.insert(pitWall))
+        XCTAssertTrue(owners.remove(dashboard))
+        XCTAssertTrue(owners.remove(twin))
+        XCTAssertEqual(owners.count, 1)
+        XCTAssertTrue(owners.remove(pitWall))
+        XCTAssertEqual(owners.count, 0)
+    }
+
     func testOwnerLedgerDoesNotReleaseAnotherConsumer() {
         var owners = PTDashboardEngineOwners()
         let dashboard = UUID()

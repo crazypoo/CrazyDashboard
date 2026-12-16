@@ -60,8 +60,8 @@ public final class PTDashboardThemeEngine {
     private weak var lastArtworkImage: UIImage?
     private var lastTrackIdentifier: String?
     private var contextObserver: NSObjectProtocol?
-    private var clientCount = 0
-    private var identifiedOwners = PTDashboardEngineOwners()
+    private var owners = PTDashboardEngineOwners()
+    private var observerGeneration: UInt64 = 0
 
     internal init() {}
 
@@ -69,21 +69,32 @@ public final class PTDashboardThemeEngine {
     // ES: El tablero y Twin comparten un observador para no duplicar trabajo al cambiar el tema.
     // 中文：Dashboard 与 Twin 页面共享一个观察者，避免主题变化时重复计算。
     public func acquire(owner: UUID) {
-        guard identifiedOwners.insert(owner) else { return }
-        start()
+        guard owners.insert(owner) else { return }
+        startForCurrentOwners()
     }
 
     public func release(owner: UUID) {
-        guard identifiedOwners.remove(owner) else { return }
-        stop()
+        guard owners.remove(owner) else { return }
+        stopIfUnowned()
     }
 
     public func start() {
-        clientCount += 1
-        guard clientCount == 1 else {
+        owners.acquireLegacy()
+        startForCurrentOwners()
+    }
+
+    public func stop() {
+        guard owners.releaseLegacy() else { return }
+        stopIfUnowned()
+    }
+
+    private func startForCurrentOwners() {
+        guard owners.count == 1 else {
             update(context: PTDashboardContextEngine.shared.snapshot.primaryContext)
             return
         }
+        observerGeneration &+= 1
+        let generation = observerGeneration
 
         contextObserver = NotificationCenter.default.addObserver(
             forName: PTDashboardContextEngine.didChange,
@@ -92,16 +103,17 @@ public final class PTDashboardThemeEngine {
         ) { [weak self] notification in
             guard let snapshot = notification.userInfo?["snapshot"] as? PTDashboardContextSnapshot else { return }
             Task { @MainActor [weak self] in
-                self?.update(context: snapshot.primaryContext)
+                guard let self, self.observerGeneration == generation,
+                      self.owners.count > 0 else { return }
+                self.update(context: snapshot.primaryContext)
             }
         }
         update(context: PTDashboardContextEngine.shared.snapshot.primaryContext)
     }
 
-    public func stop() {
-        guard clientCount > 0 else { return }
-        clientCount -= 1
-        guard clientCount == 0 else { return }
+    private func stopIfUnowned() {
+        guard owners.count == 0 else { return }
+        observerGeneration &+= 1
         if let contextObserver {
             NotificationCenter.default.removeObserver(contextObserver)
             self.contextObserver = nil

@@ -16,9 +16,16 @@ import PooTools
 // 中文：Engine 只消费现有快照和通知，绝不直接接触 BLE、ELM327 或 YMOBD。
 nonisolated struct PTDashboardEngineOwners: Sendable {
     private var ids = Set<UUID>()
-    var count: Int { ids.count }
+    private var legacyCount = 0
+    var count: Int { ids.count + legacyCount }
     mutating func insert(_ id: UUID) -> Bool { ids.insert(id).inserted }
     mutating func remove(_ id: UUID) -> Bool { ids.remove(id) != nil }
+    mutating func acquireLegacy() { legacyCount += 1 }
+    mutating func releaseLegacy() -> Bool {
+        guard legacyCount > 0 else { return false }
+        legacyCount -= 1
+        return true
+    }
 }
 
 // Pure scheduling policy for presentation only. A return to the published state
@@ -54,8 +61,8 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
     )
     public var onChange: ((PTDashboardContextSnapshot) -> Void)?
 
-    private var clientCount = 0
-    private var identifiedOwners = PTDashboardEngineOwners()
+    private var owners = PTDashboardEngineOwners()
+    private var observerGeneration: UInt64 = 0
     private var notificationTokens: [NSObjectProtocol] = []
     private var input = PTDashboardContextInput()
     private var navigationDistanceMeters: Double?
@@ -75,21 +82,32 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
     // ES: El recuento de referencias permite que el tablero y la página Twin compartan un solo motor.
     // 中文：引用计数让主仪表盘和 Twin 页面安全共享同一个 Engine。
     public func acquire(owner: UUID) {
-        guard identifiedOwners.insert(owner) else { return }
-        start()
+        guard owners.insert(owner) else { return }
+        startForCurrentOwners()
     }
 
     public func release(owner: UUID) {
-        guard identifiedOwners.remove(owner) else { return }
-        stop()
+        guard owners.remove(owner) else { return }
+        stopIfUnowned()
     }
 
     public func start() {
-        clientCount += 1
-        guard clientCount == 1 else {
+        owners.acquireLegacy()
+        startForCurrentOwners()
+    }
+
+    public func stop() {
+        guard owners.releaseLegacy() else { return }
+        stopIfUnowned()
+    }
+
+    private func startForCurrentOwners() {
+        guard owners.count == 1 else {
             refresh()
             return
         }
+        observerGeneration &+= 1
+        let generation = observerGeneration
 
         notificationTokens.append(NotificationCenter.default.addObserver(
             forName: PTVehicleConnectivityCoordinator.snapshotDidChange,
@@ -97,7 +115,8 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.handleConnectionChange()
+                guard let self, self.observerGeneration == generation, self.owners.count > 0 else { return }
+                self.handleConnectionChange()
             }
         })
         notificationTokens.append(NotificationCenter.default.addObserver(
@@ -106,7 +125,8 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.handleNavigationChange()
+                guard let self, self.observerGeneration == generation, self.owners.count > 0 else { return }
+                self.handleNavigationChange()
             }
         })
         notificationTokens.append(NotificationCenter.default.addObserver(
@@ -115,7 +135,8 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.handleNavigationChange()
+                guard let self, self.observerGeneration == generation, self.owners.count > 0 else { return }
+                self.handleNavigationChange()
             }
         })
         notificationTokens.append(NotificationCenter.default.addObserver(
@@ -124,7 +145,8 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.handleMediaChange()
+                guard let self, self.observerGeneration == generation, self.owners.count > 0 else { return }
+                self.handleMediaChange()
             }
         })
 
@@ -132,10 +154,9 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
         refresh()
     }
 
-    public func stop() {
-        guard clientCount > 0 else { return }
-        clientCount -= 1
-        guard clientCount == 0 else { return }
+    private func stopIfUnowned() {
+        guard owners.count == 0 else { return }
+        observerGeneration &+= 1
 
         PTVehicleTelemetryConsumerHub.shared.unregister(self)
         notificationTokens.forEach(NotificationCenter.default.removeObserver)
