@@ -13,6 +13,7 @@ public actor PTFeedbackStatusStore {
     private let fileURL: URL
     private var cache: [UUID: PTFeedbackLocalRecord]?
     private var historyEpoch: UInt64 = 0
+    private var journalEpoch: UInt64 = 0
 
     // Local history recovery journal. Contains only the same sanitized
     // title/preview already stored in status.json, never raw feedback,
@@ -78,12 +79,31 @@ public actor PTFeedbackStatusStore {
         }
     }
 
+    struct RecoveryScope: Sendable {
+        let ids: [UUID]
+        let epoch: UInt64
+    }
+
+    func recoveryScope() throws -> RecoveryScope {
+        RecoveryScope(ids: try stagedHistoryIDs(), epoch: journalEpoch)
+    }
+
+    func recoverStagedHistory(feedbackID: UUID, payloadHash: String?, scope: RecoveryScope) throws {
+        guard journalEpoch == scope.epoch else { throw CancellationError() }
+        if let payloadHash {
+            try reconcileHistory(feedbackID: feedbackID, payloadHash: payloadHash)
+        } else {
+            try discardStagedHistory(feedbackID: feedbackID)
+        }
+    }
+
     func discardStagedHistory(feedbackID: UUID) throws {
         let url = journalURL(feedbackID)
         try removeIfPresent(at: url)
     }
 
     func discardAllStagedHistory() throws {
+        journalEpoch &+= 1
         try removeIfPresent(at: journalDirectory)
     }
 
@@ -135,6 +155,7 @@ public actor PTFeedbackStatusStore {
     }
 
     func apply(_ remote: [PTFeedbackRemoteStatus], scope: RefreshScope) throws -> [PTFeedbackStatusChange] {
+        try Task.checkCancellation()
         guard historyEpoch == scope.epoch else { throw CancellationError() }
         let allowed = Set(scope.ids)
         return try applyAndCollectChanges(remote.filter { allowed.contains($0.feedbackID) })
