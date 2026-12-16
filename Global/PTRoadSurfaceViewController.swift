@@ -33,6 +33,18 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
     private var observationGeneration: UInt64 = 0
     private var navigationTopConstraint: Constraint?
     private var lastNavigationTopInset: CGFloat?
+    private var renderedSummary: [[String]]?
+    private var renderedSegments: [[String]]?
+    private var renderedMap: [MapSegment]?
+    private var renderedMapTint: UIColor?
+
+    private struct MapSegment: Equatable {
+        let startLatitude: Double
+        let startLongitude: Double
+        let endLatitude: Double
+        let endLongitude: Double
+        let title: String
+    }
 
     init(vehicleID: UUID, repository: PTRoadSurfaceRepository? = nil) {
         self.vehicleID = vehicleID
@@ -240,6 +252,8 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
             sourceLabel.text = nil
             clearStack(summaryStack)
             clearStack(segmentsStack)
+            renderedSummary = nil
+            renderedSegments = nil
             renderMap([])
             return
         }
@@ -256,7 +270,6 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
     }
 
     private func rebuildSummary(_ summary: PTRoadSurfaceSummary) {
-        clearStack(summaryStack)
         let average = summary.averageScore.map { String(format: "%.0f / 100", $0) } ?? "--"
         let maximum = summary.maximumScore.map { String(format: "%.0f / 100", $0) } ?? "--"
         let impact = summary.maximumVerticalImpactG.map { String(format: "%.2f G", $0) } ?? "--"
@@ -270,6 +283,10 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
             (localized("road_surface_severe_segments", fallback: "Severe segments"), String(summary.severeSegmentCount))
         ]
 
+        let rendered = rows.map { [$0.0, $0.1] }
+        guard renderedSummary != rendered else { return }
+        renderedSummary = rendered
+        clearStack(summaryStack)
         for pair in stride(from: 0, to: rows.count, by: 2) {
             let end = min(pair + 2, rows.count)
             let row = UIStackView()
@@ -287,22 +304,20 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
     }
 
     private func rebuildSegments(_ segments: [PTRoadSurfaceSegment]) {
-        clearStack(segmentsStack)
-        let visible = segments.prefix(12)
-        guard !visible.isEmpty else {
-            segmentsStack.addArrangedSubview(summaryCard(
-                title: localized("road_surface_no_data", fallback: "No road-surface data"),
-                value: "--"
-            ))
-            return
+        var rows = segments.prefix(12).map { segment in
+            [
+                "\(formattedDate(segment.endedAt)) · \(qualityText(segment.quality))",
+                "\(localized("road_surface_score", fallback: "Score")): \(String(format: "%.0f", segment.score)) · \(String(format: "%.2f G", segment.maxVerticalImpactG)) · \(formatDistance(segment.distanceMeters))"
+            ]
         }
-
-        visible.forEach { segment in
-            let card = summaryCard(
-                title: "\(formattedDate(segment.endedAt)) · \(qualityText(segment.quality))",
-                value: "\(localized("road_surface_score", fallback: "Score")): \(String(format: "%.0f", segment.score)) · \(String(format: "%.2f G", segment.maxVerticalImpactG)) · \(formatDistance(segment.distanceMeters))"
-            )
-            segmentsStack.addArrangedSubview(card)
+        if rows.isEmpty {
+            rows = [[localized("road_surface_no_data", fallback: "No road-surface data"), "--"]]
+        }
+        guard renderedSegments != rows else { return }
+        renderedSegments = rows
+        clearStack(segmentsStack)
+        for row in rows {
+            segmentsStack.addArrangedSubview(summaryCard(title: row[0], value: row[1]))
         }
     }
 
@@ -381,9 +396,23 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
     }
 
     private func renderMap(_ segments: [PTRoadSurfaceSegment]) {
+        // Cache only the read-only map projection; do not change the
+        // repository's segment order, data or coordinate system.
+        let projection: [MapSegment] = segments.compactMap { segment in
+            let start = CLLocationCoordinate2D(latitude: segment.startLatitude, longitude: segment.startLongitude)
+            let end = CLLocationCoordinate2D(latitude: segment.endLatitude, longitude: segment.endLongitude)
+            guard CLLocationCoordinate2DIsValid(start), CLLocationCoordinate2DIsValid(end) else { return nil }
+            return MapSegment(startLatitude: start.latitude, startLongitude: start.longitude,
+                              endLatitude: end.latitude, endLongitude: end.longitude,
+                              title: qualityText(segment.quality))
+        }
+        let tint = PTDashboardConfig.shared.appMainColor
+        guard renderedMap != projection || renderedMapTint != tint else { return }
+        renderedMap = projection
+        renderedMapTint = tint
         mapView.removeOverlays(mapView.overlays)
         mapView.removeAnnotations(mapView.annotations)
-        let coordinates = segments.flatMap { segment in
+        let coordinates = projection.flatMap { segment in
             [
                 CLLocationCoordinate2D(latitude: segment.startLatitude, longitude: segment.startLongitude),
                 CLLocationCoordinate2D(latitude: segment.endLatitude, longitude: segment.endLongitude)
@@ -393,13 +422,13 @@ final class PTRoadSurfaceViewController: PTMotoBaseViewController, MKMapViewDele
         if coordinates.count > 1 {
             mapView.addOverlay(MKPolyline(coordinates: coordinates, count: coordinates.count))
         }
-        segments.prefix(20).forEach { segment in
+        projection.prefix(20).forEach { segment in
             let annotation = MKPointAnnotation()
             annotation.coordinate = CLLocationCoordinate2D(
                 latitude: segment.endLatitude,
                 longitude: segment.endLongitude
             )
-            annotation.title = qualityText(segment.quality)
+            annotation.title = segment.title
             mapView.addAnnotation(annotation)
         }
         var rect = MKMapRect.null
