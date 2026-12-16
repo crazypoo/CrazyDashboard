@@ -57,6 +57,7 @@ class PTPeugeotDashBoardViewController: PTMotoBaseViewController, PTVehicleTelem
     var tempValue:String = "0"
     var voltageValue:String = "0.0"
     private var lastUnifiedSpeedKmh: Double?
+    private var didInstallDashboardLayout = false
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
@@ -126,6 +127,15 @@ class PTPeugeotDashBoardViewController: PTMotoBaseViewController, PTVehicleTelem
             owner.updateWeatherOverlayLayout(in: windowScene)
         }
         
+        if !didInstallDashboardLayout {
+            didInstallDashboardLayout = true
+            installDashboardLayout()
+        }
+        outSideTemVoltageSet()
+        PTMotoTelemetryManager.shared.addDelegate(self)
+    }
+
+    private func installDashboardLayout() {
         view.addSubviews([speedometer,speedometerReversed,ledDashboard,lightControl])
         speedometer.snp.makeConstraints { make in
             make.width.equalToSuperview().multipliedBy(0.25)
@@ -148,15 +158,16 @@ class PTPeugeotDashBoardViewController: PTMotoBaseViewController, PTVehicleTelem
             make.top.equalToSuperview()
             make.bottom.equalTo(self.speedometer.snp.centerY)
         }
-        outSideTemVoltageSet()
-        
         lightControl.snp.makeConstraints { make in
             make.left.right.equalTo(self.ledDashboard)
             make.top.equalTo(self.ledDashboard.snp.bottom)
             make.height.equalTo(44)
         }
-                
-        PTMotoTelemetryManager.shared.addDelegate(self)
+    }
+
+    // Pure display diff: no change to raw values, availability or delivery.
+    private func setDisplayText(_ text: String, on label: UILabel) {
+        if label.text != text { label.text = text }
     }
     
     override func handleMotorcycleData(data: Any?) {
@@ -166,18 +177,18 @@ class PTPeugeotDashBoardViewController: PTMotoBaseViewController, PTVehicleTelem
                 // ES: Mantén visibles como no disponibles los campos Data1 no disponibles en el tablero principal.
                 // 中文：Data1 字段不可用时，在主仪表明确显示不可用。
                 let unavailable = PTDashboardConfig.languageFunc(text: "ride_not_available")
-                self.ledDashboard.odoLabel.text = data1.odometerAvailability.isAvailable
+                self.setDisplayText(data1.odometerAvailability.isAvailable
                     ? "\(String(format: "%.0f", data1.odoKm)) km"
-                    : unavailable
+                    : unavailable, on: self.ledDashboard.odoLabel)
                 self.ledDashboard.leftFuelGauge.progress = data1.fuelLevelAvailability.isAvailable
                     ? CGFloat(data1.fuelLevelPct) / 100
                     : 0
-                self.ledDashboard.consumptionLabel.text = data1.averageConsumptionAvailability.isAvailable
+                self.setDisplayText(data1.averageConsumptionAvailability.isAvailable
                     ? "✉️ \(data1.avgConsumptionLt) l/100"
-                    : unavailable
-                self.ledDashboard.tripLabel.text = data1.tripAvailability.isAvailable
+                    : unavailable, on: self.ledDashboard.consumptionLabel)
+                self.setDisplayText(data1.tripAvailability.isAvailable
                     ? "\(String(format: "%.1f", data1.tripKm)) km"
-                    : unavailable
+                    : unavailable, on: self.ledDashboard.tripLabel)
             }
         } else if let data1 = data as? PTDashboardData2 {
             DispatchQueue.main.async {
@@ -193,9 +204,9 @@ class PTPeugeotDashBoardViewController: PTMotoBaseViewController, PTVehicleTelem
         } else if let data1 = data as? PTDashboardData3 {
             DispatchQueue.main.async {
                 let unavailable = PTDashboardConfig.languageFunc(text: "ride_not_available")
-                self.ledDashboard.rangeLabel.text = data1.autonomyAvailability.isAvailable
+                self.setDisplayText(data1.autonomyAvailability.isAvailable
                     ? "⛽️ \(String(format: "%.0f", data1.autonomyKm)) km"
-                    : unavailable
+                    : unavailable, on: self.ledDashboard.rangeLabel)
             }
         } else if let control = data as? PTDashboardControl,!PTMotoTelemetryManager.shared.isConnected {
             // EN: RPM remains a dashboard-specific field; speed is rendered only by the unified resolver.
@@ -223,7 +234,7 @@ extension PTPeugeotDashBoardViewController {
         let unavailable = PTDashboardConfig.languageFunc(text: "ride_not_available")
         if let speed = projection.speedKmh {
             lastUnifiedSpeedKmh = speed
-            ledDashboard.speedLabel.text = String(format: "%.0f", PTDashboardConfig.shared.appShowMileage(speed))
+            setDisplayText(String(format: "%.0f", PTDashboardConfig.shared.appShowMileage(speed)), on: ledDashboard.speedLabel)
             speedometer.updateSpeed(
                 CGFloat(PTDashboardConfig.shared.appShowMileage(speed)),
                 animated: snapshot.mode == .live
@@ -233,7 +244,7 @@ extension PTPeugeotDashBoardViewController {
             // ES: Limpia una velocidad unificada caducada en vez de conservar un valor directo BLE/OBD.
             // 中文：统一车速过期时清除旧的 BLE/OBD 数值，避免残留显示。
             lastUnifiedSpeedKmh = nil
-            ledDashboard.speedLabel.text = unavailable
+            setDisplayText(unavailable, on: ledDashboard.speedLabel)
             speedometer.updateSpeed(0, animated: false)
         }
     }
@@ -260,6 +271,6 @@ extension PTPeugeotDashBoardViewController {
         let unavailable = PTDashboardConfig.languageFunc(text: "ride_not_available")
         let temperature = tempValue == unavailable ? tempValue : "\(tempValue)°C"
         let voltage = voltageValue == unavailable ? voltageValue : "\(voltageValue)V"
-        ledDashboard.tempVoltageLabel.text = "🌡 \(temperature)\n🔋 \(voltage)"
+        setDisplayText("🌡 \(temperature)\n🔋 \(voltage)", on: ledDashboard.tempVoltageLabel)
     }
 }
