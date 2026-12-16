@@ -32,11 +32,16 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     private var loadTask: Task<Void, Never>?
     private var weatherTask: Task<Void, Never>?
     private var lookAroundRequest: MKLookAroundSceneRequest?
+    private var navigationTop: Constraint?
+    private var lastNavigationInset: CGFloat?
+    private var libraryLoadID: UUID?
+    private var libraryPageVisible = false
 
     public override func installListViewConstraints(_ listView: PTCollectionView) {
         listView.snp.makeConstraints { make in
-            make.left.right.bottom.equalToSuperview()
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
+            make.left.right.equalToSuperview()
+            make.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom)
+            navigationTop = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
         }
     }
     
@@ -50,9 +55,9 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     }
     
     public override func configureListView(_ listView: PTCollectionView) {
-        listView.headerRefreshTask = {
-            PTGCDManager.shared.runOnMain {
-                self.refresh()
+        listView.headerRefreshTask = { [weak self] in
+            PTGCDManager.shared.runOnMain { [weak self] in
+                self?.refresh()
             }
         }
         listView.cellInCollection = { collectionView ,dataModel,indexPath in
@@ -65,6 +70,7 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
         listView.collectionDidSelect = { [weak self] collectionView, sectionModel, indexPath in
             guard let self else { return }
             let cell = collectionView.cellForItem(at: indexPath)
+            guard self.roadbooks.indices.contains(indexPath.row) else { return }
             self.presentActions(for: self.roadbooks[indexPath.row], sourceView: cell)
         }
     }
@@ -73,8 +79,8 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
         let view = PTBaseButton(type:.custom)
         view.setImage(UIImage(.plus).withTintColor(.white, renderingMode: .alwaysOriginal), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: PTAppBaseConfig.share.navBarButtonSize, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            self.importGPX()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.importGPX()
         })
         return view
     }()
@@ -85,8 +91,8 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
         view.setTitleColor(.white, for: .normal)
         view.setTitle(PTDashboardConfig.languageFunc(text: "roadbook_create"), for: .normal)
         view.bounds = .init(origin: .zero, size: .init(width: view.sizeFor().width + 20, height: PTAppBaseConfig.share.navBarButtonSize))
-        view.addActionHandlers(handler: { _ in
-            self.createRoadbook()
+        view.addActionHandlers(handler: { [weak self] _ in
+            self?.createRoadbook()
         })
         return view
     }()
@@ -115,8 +121,28 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        libraryPageVisible = true
         setCustomRightButtons(buttons: [createButton,importGPXButton], buttonSpacing: CGFloat.GlobalItemSpacing)
         reloadRoadbooks()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        libraryPageVisible = false
+        libraryLoadID = nil
+        loadTask?.cancel()
+        loadTask = nil
+        listView.endRefresh()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        guard let navigationController,
+              let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController) else { return }
+        let target = max(inset, view.safeAreaInsets.top)
+        guard lastNavigationInset.map({ abs($0 - target) > 0.5 }) ?? true else { return }
+        lastNavigationInset = target
+        navigationTop?.update(inset: target)
     }
 
     @MainActor
@@ -171,16 +197,30 @@ final class PTRoadbookViewController: PTListViewController, UIDocumentPickerDele
     }
 
     private func reloadRoadbooks() {
+        guard libraryPageVisible else { return }
         loadTask?.cancel()
+        let id = UUID()
+        libraryLoadID = id
+        let manager = self.manager
         loadTask = Task { @MainActor [weak self] in
-            guard let self else { return }
+            defer {
+                if let self, self.libraryLoadID == id {
+                    self.libraryLoadID = nil
+                    self.loadTask = nil
+                    self.listView.endRefresh()
+                }
+            }
             do {
-                self.roadbooks = try await self.manager.loadRoadbooks()
+                let books = try await manager.loadRoadbooks()
+                guard !Task.isCancelled, let self, self.libraryPageVisible,
+                      self.libraryLoadID == id else { return }
+                self.roadbooks = books
                 self.showDetail(force: true)
             } catch {
+                guard !Task.isCancelled, let self, self.libraryPageVisible,
+                      self.libraryLoadID == id else { return }
                 self.showError(error)
             }
-            self.listView.endRefresh()
         }
     }
 

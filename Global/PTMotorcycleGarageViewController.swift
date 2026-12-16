@@ -17,6 +17,9 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
 
     private let scrollView = UIScrollView()
     private let contentStack = UIStackView()
+    private var navigationTop: Constraint?
+    private var lastNavigationInset: CGFloat?
+    private var adaptiveButtonRows: [UIStackView] = []
 
     private let vehicleNameLabel = UILabel()
     private let vehicleDetailsLabel = UILabel()
@@ -121,6 +124,23 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
         refreshUI()
     }
 
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        if let navigationController,
+           let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController) {
+            let target = max(inset, view.safeAreaInsets.top)
+            if lastNavigationInset.map({ abs($0 - target) > 0.5 }) ?? true {
+                lastNavigationInset = target
+                navigationTop?.update(inset: target)
+            }
+        }
+        let vertical = traitCollection.preferredContentSizeCategory.isAccessibilityCategory || view.bounds.width < 360
+        for row in adaptiveButtonRows {
+            let axis: NSLayoutConstraint.Axis = vertical ? .vertical : .horizontal
+            if row.axis != axis { row.axis = axis }
+        }
+    }
+
     private func configureLabels() {
         [vehicleNameLabel, vehicleDetailsLabel, vehicleVINLabel, vehicleMileageLabel, vehicleFuelProfileLabel].forEach {
             $0.numberOfLines = 0
@@ -143,6 +163,16 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
         maintenanceStatusLabel.numberOfLines = 0
         maintenanceStatusLabel.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
         maintenanceStatusLabel.textColor = .systemGray2
+        let labels: [(UILabel, UIFont.TextStyle)] = [
+            (vehicleNameLabel, .title2), (vehicleDetailsLabel, .body), (vehicleVINLabel, .footnote),
+            (vehicleMileageLabel, .headline), (vehicleFuelProfileLabel, .footnote),
+            (tireSuspensionSummaryLabel, .footnote), (refuelSummaryLabel, .footnote),
+            (maintenanceStatusLabel, .footnote)
+        ]
+        for (label, style) in labels {
+            label.font = UIFontMetrics(forTextStyle: style).scaledFont(for: label.font)
+            label.adjustsFontForContentSizeCategory = true
+        }
     }
 
     private func configureStacks() {
@@ -237,14 +267,13 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
         contentStack.addArrangedSubview(makeCard(title: localized("garage_parts"), body: partsBody))
 
         scrollView.snp.makeConstraints { make in
-            make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total)
-            make.left.right.equalToSuperview()
-            make.bottom.equalToSuperview()
+            navigationTop = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total).constraint
+            make.leading.trailing.equalTo(view.safeAreaLayoutGuide)
+            make.bottom.equalTo(view.safeAreaLayoutGuide.snp.bottom)
         }
         contentStack.snp.makeConstraints { make in
-            make.top.bottom.equalToSuperview().inset(16)
-            make.leading.trailing.equalToSuperview().inset(16)
-            make.width.equalTo(scrollView.snp.width).offset(-32)
+            make.edges.equalTo(scrollView.contentLayoutGuide).inset(16)
+            make.width.equalTo(scrollView.frameLayoutGuide).offset(-32)
         }
     }
 
@@ -264,7 +293,10 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
         let titleLabel = UILabel()
         titleLabel.text = title
         titleLabel.textColor = PTDashboardConfig.shared.appMainColor
-        titleLabel.font = .systemFont(ofSize: 17, weight: .bold)
+        titleLabel.font = .preferredFont(forTextStyle: .headline)
+        titleLabel.adjustsFontForContentSizeCategory = true
+        titleLabel.numberOfLines = 0
+        titleLabel.accessibilityTraits.insert(.header)
         card.addSubview(titleLabel)
         card.addSubview(body)
 
@@ -283,24 +315,29 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
         row.axis = .horizontal
         row.spacing = 8
         row.distribution = .fillEqually
+        adaptiveButtonRows.append(row)
         return row
+    }
+
+    private func setText(_ label: UILabel, _ text: String?) {
+        if label.text != text { label.text = text }
     }
 
     private func refreshUI() {
         guard let vehicle = store.currentVehicle else {
-            vehicleNameLabel.text = localized("garage_no_vehicle")
-            vehicleDetailsLabel.text = nil
-            vehicleVINLabel.text = nil
-            vehicleMileageLabel.text = nil
-            maintenanceStatusLabel.text = nil
-            vehicleFuelProfileLabel.text = nil
-            tireSuspensionSummaryLabel.text = nil
-            refuelSummaryLabel.text = nil
+            setText(vehicleNameLabel, localized("garage_no_vehicle"))
+            setText(vehicleDetailsLabel, nil)
+            setText(vehicleVINLabel, nil)
+            setText(vehicleMileageLabel, nil)
+            setText(maintenanceStatusLabel, nil)
+            setText(vehicleFuelProfileLabel, nil)
+            setText(tireSuspensionSummaryLabel, nil)
+            setText(refuelSummaryLabel, nil)
             refreshRows()
             return
         }
 
-        vehicleNameLabel.text = vehicle.name
+        setText(vehicleNameLabel, vehicle.name)
         let detailParts = [vehicle.brand, vehicle.model, vehicle.year.map(String.init)]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
@@ -310,21 +347,21 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
         } else if let identifier = vehicle.dashboardBLEIdentifier {
             details.append("\(localized("garage_dashboard_identity")): \(identifier.uuidString.suffix(8))")
         }
-        vehicleDetailsLabel.text = details.isEmpty
+        setText(vehicleDetailsLabel, details.isEmpty
             ? localized("garage_no_vehicle_details")
-            : details.joined(separator: " · ")
-        vehicleVINLabel.text = "\(localized("garage_vin")): \(vehicle.vin.isEmpty ? localized("garage_no_vin") : vehicle.vin)"
+            : details.joined(separator: " · "))
+        setText(vehicleVINLabel, "\(localized("garage_vin")): \(vehicle.vin.isEmpty ? localized("garage_no_vin") : vehicle.vin)")
         let liveSnapshot = liveDashboardSnapshot(for: vehicle)
         let displayedOdometer = displayedOdometer(for: vehicle, liveSnapshot: liveSnapshot)
-        vehicleMileageLabel.text = "\(localized("garage_mileage")): \(formattedMileage(displayedOdometer))"
+        setText(vehicleMileageLabel, "\(localized("garage_mileage")): \(formattedMileage(displayedOdometer))")
         if let capacity = vehicle.tankCapacityLiters {
             let reserve = vehicle.reserveFuelPercent ?? 10
-            vehicleFuelProfileLabel.text = "\(localized("garage_fuel_profile")): \(String(format: "%.1f L", capacity)) · \(localized("garage_fuel_reserve")): \(reserve)%"
+            setText(vehicleFuelProfileLabel, "\(localized("garage_fuel_profile")): \(String(format: "%.1f L", capacity)) · \(localized("garage_fuel_reserve")): \(reserve)%")
         } else {
-            vehicleFuelProfileLabel.text = "\(localized("garage_fuel_profile")): \(localized("garage_not_set"))"
+            setText(vehicleFuelProfileLabel, "\(localized("garage_fuel_profile")): \(localized("garage_not_set"))")
         }
-        tireSuspensionSummaryLabel.text = tireSummary(for: vehicle)
-        refuelSummaryLabel.text = refuelSummary(for: vehicle)
+        setText(tireSuspensionSummaryLabel, tireSummary(for: vehicle))
+        setText(refuelSummaryLabel, refuelSummary(for: vehicle))
         refreshMaintenanceStatus()
         refreshRows()
     }
@@ -1250,10 +1287,12 @@ final class PTMotorcycleGarageViewController: PTMotoBaseViewController {
         configuration.baseBackgroundColor = color ?? PTDashboardConfig.shared.appMainColor
         configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
         button.configuration = configuration
-        button.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        button.titleLabel?.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
+        button.titleLabel?.adjustsFontForContentSizeCategory = true
+        button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         button.layer.cornerRadius = 8
         button.layer.masksToBounds = true
-        button.titleLabel?.numberOfLines = 2
+        button.titleLabel?.numberOfLines = 0
         button.titleLabel?.textAlignment = .center
         return button
     }

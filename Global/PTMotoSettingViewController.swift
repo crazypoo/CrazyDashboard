@@ -35,6 +35,14 @@ struct PTDashboardConfigurationExpectation {
 class PTMotoSettingViewController: PTMotoBaseViewController {
     private var navigationTopConstraint: Constraint?
     private var lastNavigationTopInset: CGFloat?
+    private var notificationUIRequestID: UUID?
+    private var notificationPermissionRequestID: UUID?
+
+    private var ownsNotificationUI: Bool {
+        navigationController?.topViewController === self &&
+        viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        !isMovingFromParent && !isBeingDismissed
+    }
 
 
     // EN: Keep only the latest configuration request while waiting for a Data3 echo.
@@ -364,6 +372,8 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
     // 中文：离开设置页后不再显示延迟到达的配置确认。
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        notificationUIRequestID = nil
+        if notificationPermissionRequestID == nil { dashboardNotificationButton.isEnabled = true }
         cancelDashboardConfigurationWait()
     }
     
@@ -892,10 +902,18 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
     // ES: Lee el permiso de notificaciones de iOS y el estado del tablero antes de mostrar las acciones.
     // 中文：显示支持操作前，先读取 iOS 通知权限和仪表连接状态。
     private func presentDashboardNotificationSupport() {
+        guard ownsNotificationUI, presentedViewController == nil,
+              notificationUIRequestID == nil, notificationPermissionRequestID == nil else { return }
+        let id = UUID()
+        notificationUIRequestID = id
+        dashboardNotificationButton.isEnabled = false
         PTNotificationCenter.authorizationStatus { [weak self] status in
             let authorizationRawValue = status.rawValue
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.notificationUIRequestID == id else { return }
+                self.notificationUIRequestID = nil
+                self.dashboardNotificationButton.isEnabled = true
+                guard self.ownsNotificationUI, self.presentedViewController == nil else { return }
                 let isDashboardConnected = PTVehicleConnectivityCoordinator.shared.snapshot.isDashboardConnected
                 self.showDashboardNotificationSupport(
                     authorizationStatus: UNAuthorizationStatus(rawValue: authorizationRawValue) ?? .notDetermined,
@@ -1008,10 +1026,17 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
     // ES: Solicita permiso solo tras una acción explícita; el ANCS del sistema sigue siendo independiente.
     // 中文：仅在用户明确操作后申请权限；系统 ANCS 仍由系统独立管理。
     private func requestDashboardNotificationPermission() {
+        guard ownsNotificationUI, notificationPermissionRequestID == nil else { return }
+        let id = UUID()
+        notificationPermissionRequestID = id
+        dashboardNotificationButton.isEnabled = false
         PTNotificationCenter.requestAuthorization { [weak self] granted, error in
             let errorMessage = error?.localizedDescription
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.notificationPermissionRequestID == id else { return }
+                self.notificationPermissionRequestID = nil
+                self.dashboardNotificationButton.isEnabled = true
+                guard self.ownsNotificationUI else { return }
                 let message: String
                 if let errorMessage, !errorMessage.isEmpty {
                     message = "\(PTDashboardConfig.languageFunc(text: "dashboard_notification_permission_failed")): \(errorMessage)"
@@ -1021,7 +1046,6 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
                     message = PTDashboardConfig.languageFunc(text: "dashboard_notification_test_denied")
                 }
                 PTProgressHUD.show(text: message)
-                self.dashboardNotificationButton.isEnabled = true
             }
         }
     }
