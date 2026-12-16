@@ -7,6 +7,7 @@
 import UIKit
 import PooTools
 import SnapKit
+import PToolsDate
 
 @MainActor
 final class PTFeedbackDetailViewController: PTMotoBaseViewController {
@@ -68,9 +69,15 @@ final class PTFeedbackDetailViewController: PTMotoBaseViewController {
             stackView.addArrangedSubview(replyLabel)
 
             if let epoch = record.developerReplyUpdatedAtEpochMilliseconds {
-                let date = Date(timeIntervalSince1970: TimeInterval(epoch) / 1000)
+                // Keep the server's millisecond contract explicit and
+                // preserve the existing medium/short presentation format.
+                let date = Date.fromTimestamp(TimeInterval(epoch), unit: .milliseconds)
+                let context = PTDateContext(calendar: .current, timeZone: .current,
+                                            locale: Locale(identifier: language))
                 let formatter = DateFormatter()
-                formatter.locale = Locale(identifier: language)
+                formatter.locale = context.locale
+                formatter.calendar = context.calendar
+                formatter.timeZone = context.timeZone
                 formatter.dateStyle = .medium
                 formatter.timeStyle = .short
                 let time = makeValueLabel(
