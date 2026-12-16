@@ -102,6 +102,7 @@ final class PTMyFeedbackViewController: PTMotoBaseViewController {
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        PTOrdinaryPageTheme.apply(to: view)
         visible = true
         refreshRequested()
     }
