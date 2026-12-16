@@ -18,6 +18,8 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
     private let report: PTTripReport
     private let comparisonPool: [PTTripReport]
     private var analysisTask: Task<Void, Never>?
+    private var exportTask: Task<Void, Never>?
+    private var exportID: UUID?
     private var snapshot: PTRideAnalysisSnapshot?
     private var dna: PTRideDNA?
     private var eventTimestamps: [Int: Date] = [:]
@@ -65,16 +67,26 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
         routeThumbnailGeneration &+= 1
         routeThumbnailTask?.cancel()
         routeThumbnailTask = nil
+        // An export is a presentation operation, unlike the report computation.
+        exportID = nil
+        exportTask?.cancel()
+        exportTask = nil
     }
 
-    // EN: Cancel pending analysis/export work only when this screen is actually removed from navigation.
-    // ES: Cancela el trabajo pendiente solo cuando esta pantalla se elimina realmente de la navegación.
-    // 中文：只有页面真正从导航栈移除时才取消未完成的分析或导出任务。
+    // EN: Cancel pending analysis work only when this screen is actually removed from navigation.
+    // ES: Cancela el análisis pendiente cuando esta pantalla se elimina de la navegación.
+    // 中文：页面真正从导航栈移除时取消未完成的分析任务。
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        guard isMovingFromParent || navigationController?.isBeingDismissed == true else { return }
+        guard isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true else { return }
         analysisTask?.cancel()
         analysisTask = nil
+    }
+
+    @MainActor deinit {
+        analysisTask?.cancel()
+        exportTask?.cancel()
+        routeThumbnailTask?.cancel()
     }
 
     private func configureScrollView() {
@@ -776,27 +788,49 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
         navigationController?.pushViewController(replay, animated: true)
     }
 
+    private var canPresentExport: Bool {
+        pageVisible && viewIfLoaded?.window?.windowScene?.activationState == .foregroundActive &&
+        (navigationController == nil || navigationController?.topViewController === self) &&
+        presentedViewController == nil && !isBeingDismissed && !isMovingFromParent
+    }
+
     @objc private func shareSummaryCard() {
-        guard let snapshot else { return }
+        guard canPresentExport, exportTask == nil, let snapshot else { return }
         let image = makeSummaryImage(snapshot)
         let activity = UIActivityViewController(activityItems: [image], applicationActivities: nil)
         presentActivity(activity)
     }
 
     @objc private func shareJSON() {
-        guard let snapshot, let dna else { return }
-        let urlTask = Task { [weak self] in
-            let url = await Task.detached(priority: .utility) {
+        guard canPresentExport, exportTask == nil, let snapshot, let dna else { return }
+        let id = UUID()
+        exportID = id
+        exportTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.exportID == id {
+                    self?.exportID = nil
+                    self?.exportTask = nil
+                }
+            }
+            let worker = Task.detached(priority: .utility) {
                 Self.makeJSONFile(snapshot: snapshot, dna: dna)
-            }.value
-            guard !Task.isCancelled, let self, let url else { return }
+            }
+            let url = await withTaskCancellationHandler {
+                await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            guard let url else { return }
+            guard !Task.isCancelled, let self, self.exportID == id, self.canPresentExport else {
+                try? FileManager.default.removeItem(at: url)
+                return
+            }
             let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
             activity.completionWithItemsHandler = { _, _, _, _ in
                 try? FileManager.default.removeItem(at: url)
             }
             self.presentActivity(activity)
         }
-        analysisTask = urlTask
     }
 
     private func presentActivity(_ activity: UIActivityViewController) {
@@ -808,15 +842,19 @@ final class PTRideAnalysisViewController: PTMotoBaseViewController {
     }
 
     nonisolated private static func makeJSONFile(snapshot: PTRideAnalysisSnapshot, dna: PTRideDNA) -> URL? {
+        guard !Task.isCancelled else { return nil }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        guard let data = try? encoder.encode(PTRideAnalysisExportDocument(analysis: snapshot, dna: dna)) else {
-            return nil
-        }
-        let fileName = "PTSpeed-Ride-Analysis-\(Int(Date().timeIntervalSince1970)).json"
+        guard let data = try? encoder.encode(PTRideAnalysisExportDocument(analysis: snapshot, dna: dna)),
+              !Task.isCancelled else { return nil }
+        let fileName = "PTSpeed-Ride-Analysis-\(UUID().uuidString).json"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
         guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+        guard !Task.isCancelled else {
+            try? FileManager.default.removeItem(at: url)
+            return nil
+        }
         return url
     }
 
