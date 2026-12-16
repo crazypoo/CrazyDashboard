@@ -5,13 +5,14 @@
 
 import UIKit
 import PooTools
-import SnapKit
+import PToolsConstraintLayout
 
 @MainActor
 final class PTAnnouncementDetailViewController: PTMotoBaseViewController {
     private let announcement: PTAnnouncement
     private let textView = UITextView()
-    private var topConstraint: Constraint?
+    private var topConstraint: PTLayoutConstraint?
+    private var fallbackTopConstraint: NSLayoutConstraint?
     private var lastTopInset: CGFloat?
     private var renderedLanguage: String?
 
@@ -33,10 +34,25 @@ final class PTAnnouncementDetailViewController: PTMotoBaseViewController {
         textView.adjustsFontForContentSizeCategory = true
         textView.accessibilityIdentifier = "announcement.body"
         view.addSubview(textView)
-        textView.snp.makeConstraints { make in
-            topConstraint = make.top.equalToSuperview().inset(CGFloat.kNavBarHeight_Total + 12).constraint
-            make.left.right.equalToSuperview().inset(16)
+        let initialInset = CGFloat.kNavBarHeight_Total + 12
+        let result = textView.ptLayout.makeConstraints { make in
+            topConstraint = make.top.equalToSuperview().offset(initialInset).constraint
+            make.leading.trailing.equalToSuperview().inset(16)
             make.bottom.equalTo(view.safeAreaLayoutGuide)
+        }
+        // The pinned layout engine validates before committing. If it
+        // rejects the transaction, use one native constraint set instead.
+        if !result.isSuccess {
+            topConstraint = nil
+            textView.translatesAutoresizingMaskIntoConstraints = false
+            let top = textView.topAnchor.constraint(equalTo: view.topAnchor, constant: initialInset)
+            fallbackTopConstraint = top
+            NSLayoutConstraint.activate([
+                top,
+                textView.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
+                textView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
+                textView.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
+            ])
         }
         renderLanguage()
     }
@@ -52,8 +68,12 @@ final class PTAnnouncementDetailViewController: PTMotoBaseViewController {
         guard let navigationController,
               let inset = PTNavigationBarManager.shared.measuredNavigationTopInset(in: view, navigationController: navigationController),
               lastTopInset.map({ abs($0 - inset) > 0.5 }) ?? true else { return }
+        if let topConstraint {
+            guard topConstraint.update(offset: inset + 12).isSuccess else { return }
+        } else {
+            fallbackTopConstraint?.constant = inset + 12
+        }
         lastTopInset = inset
-        topConstraint?.update(inset: inset + 12)
     }
 
     private func renderLanguage() {
