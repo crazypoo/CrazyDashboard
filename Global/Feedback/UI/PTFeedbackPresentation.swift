@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import UIKit
 
 @MainActor
 enum PTFeedbackPresentation {
@@ -87,5 +88,23 @@ enum PTFeedbackPresentation {
         case .rejected:
             return text("feedback_status_rejected", fallback: "无法处理")
         }
+    }
+}
+
+
+// Ordinary UI only. The existing app navigation/status bar is dark with
+// white titles, so opt these pages into the same local appearance rather
+// than changing the global window or the instrument safety palette.
+// UIKit semantic colors continue to respond to accessibility contrast.
+@MainActor
+enum PTOrdinaryPageTheme {
+    static func apply(to view: UIView) {
+        view.overrideUserInterfaceStyle = .dark
+        view.backgroundColor = .systemBackground
+    }
+
+    static func apply(to table: UITableView) {
+        table.backgroundColor = .systemGroupedBackground
+        table.separatorColor = .separator
     }
 }
