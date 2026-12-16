@@ -499,17 +499,88 @@ nonisolated enum PTLocalAttachmentStaging {
     }
 }
 
-// Serial physical IO for user-selected ordinary attachments. The work is
-// synchronous inside this independent actor, so it cannot release its slot
-// while the file operation is still running. Cancellation is checked before
-// admission; callers own cleanup once an exclusive staging write succeeds.
+// Bounded physical IO for user-selected ordinary attachments. A cancelled
+// queued operation is removed immediately; an admitted operation retains the
+// physical slot until Foundation returns. A successful exclusive staging
+// write must still report success to its caller for ownership/cleanup.
 // Never use this executor for vehicle recording or a provider-scoped URL.
+nonisolated enum PTOrdinaryAttachmentIOError: LocalizedError, Sendable {
+    case busy
+
+    var errorDescription: String? {
+        NSLocalizedString("Storage is busy. Please try again.", comment: "Attachment IO admission")
+    }
+}
+
 actor PTOrdinaryAttachmentIO {
     static let shared = PTOrdinaryAttachmentIO()
 
-    func perform<Value: Sendable>(_ operation: @Sendable () throws -> Value) throws -> Value {
+    private struct Job: Sendable {
+        let id: UUID
+        let run: @Sendable () -> Void
+        let cancel: @Sendable () -> Void
+    }
+
+    private let maximumPending = 8
+    private var pending: [Job] = []
+    private var activeID: UUID?
+    private var activeTask: Task<Void, Never>?
+
+    func perform<Value: Sendable>(_ operation: @escaping @Sendable () throws -> Value) async throws -> Value {
         try Task.checkCancellation()
-        return try operation()
+        let id = UUID()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Value, Error>) in
+                guard !Task.isCancelled else {
+                    continuation.resume(throwing: CancellationError())
+                    return
+                }
+                guard pending.count < maximumPending else {
+                    continuation.resume(throwing: PTOrdinaryAttachmentIOError.busy)
+                    return
+                }
+                pending.append(Job(id: id, run: {
+                    let result = Result<Value, Error> {
+                        try Task.checkCancellation()
+                        return try operation()
+                    }
+                    // Do not discard a successful write after cancellation:
+                    // its caller must acquire staging ownership and clean up.
+                    continuation.resume(with: result)
+                }, cancel: {
+                    continuation.resume(throwing: CancellationError())
+                }))
+                drain()
+            }
+        } onCancel: {
+            Task { await self.cancel(id) }
+        }
+    }
+
+    private func drain() {
+        guard activeID == nil, !pending.isEmpty else { return }
+        let job = pending.removeFirst()
+        activeID = job.id
+        activeTask = Task.detached(priority: .utility) {
+            job.run()
+            await self.finish(job.id)
+        }
+    }
+
+    private func cancel(_ id: UUID) {
+        if let index = pending.firstIndex(where: { $0.id == id }) {
+            let job = pending.remove(at: index)
+            job.cancel()
+            return
+        }
+        if activeID == id { activeTask?.cancel() }
+    }
+
+    private func finish(_ id: UUID) {
+        guard activeID == id else { return }
+        activeID = nil
+        activeTask = nil
+        drain()
     }
 }
 
