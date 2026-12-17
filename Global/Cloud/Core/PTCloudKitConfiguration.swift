@@ -18,6 +18,8 @@ nonisolated public struct PTCloudKitConfiguration: Sendable, Equatable {
     public static func feedbackFromInfoPlist(
         bundle: Bundle = .main
     ) throws -> PTCloudKitConfiguration {
+        // Do not inspect historic container identifiers when this build cannot use CloudKit.
+        try CDServiceRegistry.require(.cloudKit)
         let feedbackKey = "PTFeedbackCloudKitContainerIdentifier"
         let telemetryKey = "PTTelemetryCloudKitContainerIdentifier"
 
