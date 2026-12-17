@@ -21,11 +21,14 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
 
     let dashboardVC = PTCarPlayContainerViewController()
     private var carPlayBackObserver: NSObjectProtocol?
+    private var presentationGeneration: UInt64 = 0
     
     // 当插上数据线，CarPlay 启动时调用
     func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene,
                                   didConnect interfaceController: CPInterfaceController,
                                   to window: CPWindow) {
+
+        presentationGeneration &+= 1
 
         // EN: Initialize the coordinator for CarPlay state observation only; it never starts a scan here.
         // ES: Inicializamos el coordinador solo para observar el estado de CarPlay; aquí nunca iniciamos un escaneo.
@@ -91,16 +94,25 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
     }
     
     @objc private func handleCarPlayBack() {
+        guard let interfaceController else { return }
+        presentationGeneration &+= 1
+        let generation = presentationGeneration
         PTLogger.debug("carplay.template.back_requested", category: .ui)
         
         // 1. 让 CarPlay 系统的管家弹出模板 (返回主菜单)
-        self.interfaceController?.popTemplate(animated: true, completion: { [weak self] finished, error in
-            guard finished, error == nil else {
-                PTLogger.warning("carplay.template.back_incomplete", category: .ui)
-                return
+        interfaceController.popTemplate(animated: true, completion: { [weak self] finished, error in
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.presentationGeneration == generation,
+                          self.interfaceController === interfaceController else { return }
+                    guard finished, error == nil else {
+                        PTLogger.warning("carplay.template.back_incomplete", category: .ui)
+                        return
+                    }
+                    // 2. 动画结束后，同步清空底层的 UIViewController
+                    self.dashboardVC.clearChildVC()
+                }
             }
-            // 2. 动画结束后，同步清空底层的 UIViewController
-            self?.dashboardVC.clearChildVC()
         })
     }
 
@@ -115,20 +127,25 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
             return
         }
 
+        presentationGeneration &+= 1
+        let generation = presentationGeneration
         dashboardVC.switchTo(viewController: viewController)
         dashboardVC.prepareCurrentChildForDisplay()
 
         interfaceController.pushTemplate(template, animated: true) { [weak self] finished, error in
             DispatchQueue.main.async {
-                guard let self else { return }
-                guard finished, error == nil else {
+                MainActor.assumeIsolated {
+                    guard let self, self.presentationGeneration == generation,
+                          self.interfaceController === interfaceController else { return }
+                    guard finished, error == nil else {
                     PTLogger.warning("carplay.template.presentation_failed", category: .ui)
                     self.dashboardVC.clearChildVC()
                     return
                 }
 
-                self.dashboardVC.prepareCurrentChildForDisplay()
-                afterPresentation?()
+                    self.dashboardVC.prepareCurrentChildForDisplay()
+                    afterPresentation?()
+                }
             }
         }
     }
@@ -179,6 +196,7 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
     }
 
     func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene, didDisconnectInterfaceController interfaceController: CPInterfaceController) {
+        presentationGeneration &+= 1
         self.interfaceController = nil
         self.carWindow = nil
         self.dashboardVC.clearChildVC()
