@@ -6,3 +6,6 @@
 // 中文：`$()` 用来避免 xcconfig 把 URL 中的 `//` 识别成注释；Xcode 展开后会还原为空字符串。
 YMOBD_FIRMWARE_API_BASE_URL = https:/$()/ymobd.com
 #include? "Secrets.xcconfig"
+
+// Build intent only; this does not authorize signing or Apple service access.
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = CD_RELEASE
