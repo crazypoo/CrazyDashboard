@@ -1167,7 +1167,7 @@ public final class PTVehicleConnectivityCoordinator: NSObject {
         // ES: El Widget y el Watch usan PTWidgetSharedStatus; solo proyectamos el enlace del tablero y conservamos sus valores.
         // 中文：Widget 和 Watch 使用 PTWidgetSharedStatus，这里只投影仪表连接状态并保留原有数据。
         guard
-            let defaults = UserDefaults(suiteName: widgetAppGroupID),
+            let defaults = PTWidgetDataKeys.sharedDefaults(),
             let current = PTWidgetSharedStatus(defaults: defaults)
         else {
             return
