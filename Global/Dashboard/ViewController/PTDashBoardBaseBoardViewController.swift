@@ -92,7 +92,7 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
         blockObserverTokens.append(NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { [weak self] notification in
             guard let scene = notification.object as? UIScene,
                   scene.session.role == .carTemplateApplication else { return }
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 PTLogger.debug("carplay.presentation.connected", category: .ui)
                 self?.updateMapModeForCarPlayConnection(isActive: true)
             }
@@ -101,7 +101,7 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
         blockObserverTokens.append(NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { [weak self] notification in
             guard let scene = notification.object as? UIScene,
                   scene.session.role == .carTemplateApplication else { return }
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 PTLogger.debug("carplay.presentation.disconnected", category: .ui)
                 self?.updateMapModeForCarPlayConnection(isActive: false)
             }
