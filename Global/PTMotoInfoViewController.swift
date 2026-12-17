@@ -1003,10 +1003,10 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
             
         if isFirstLoad {
             isFirstLoad.toggle()
-            PTGCDManager.shared.delayOnMain(time: 1) {
-                if let tab = self.tabBarController as? PTMotoBaseTabbarController {
-                    tab.dashBoardReload()
-                }
+            PTGCDManager.shared.delayOnMain(time: 1) { [weak self] in
+                guard let self,
+                      let tab = self.tabBarController as? PTMotoBaseTabbarController else { return }
+                tab.dashBoardReload()
             }
         }
         
