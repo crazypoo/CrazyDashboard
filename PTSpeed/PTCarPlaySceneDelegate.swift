@@ -138,10 +138,10 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
                     guard let self, self.presentationGeneration == generation,
                           self.interfaceController === interfaceController else { return }
                     guard finished, error == nil else {
-                    PTLogger.warning("carplay.template.presentation_failed", category: .ui)
-                    self.dashboardVC.clearChildVC()
-                    return
-                }
+                        PTLogger.warning("carplay.template.presentation_failed", category: .ui)
+                        self.dashboardVC.clearChildVC()
+                        return
+                    }
 
                     self.dashboardVC.prepareCurrentChildForDisplay()
                     afterPresentation?()
