@@ -25,7 +25,7 @@ fi
 cd "$repo_root"
 exec xcodebuild \
   -workspace CrazyDashboard.xcworkspace \
-  -scheme PTSpeed-Unsigned \
+  -scheme PTSpeed \
   -configuration Debug \
   -destination 'generic/platform=iOS' \
   -xcconfig "$xcconfig" \
