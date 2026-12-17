@@ -102,7 +102,7 @@ public final class PTDashboardThemeEngine {
             queue: .main
         ) { [weak self] notification in
             guard let snapshot = notification.userInfo?["snapshot"] as? PTDashboardContextSnapshot else { return }
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 guard let self, self.observerGeneration == generation,
                       self.owners.count > 0 else { return }
                 self.update(context: snapshot.primaryContext)
