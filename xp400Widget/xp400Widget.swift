@@ -318,7 +318,8 @@ struct AvatarImageView: View {
     
     var body: some View {
         // 尝试从 App Group 中读取队友发来的自定义头像
-        if !filename.isEmpty,
+        if PTWidgetDataKeys.appGroupSharingReviewedAndAllowed,
+           !filename.isEmpty,
            let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID)?.appendingPathComponent(filename),
            let uiImage = UIImage(contentsOfFile: url.path) {
             
