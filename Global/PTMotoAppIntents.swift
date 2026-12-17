@@ -41,7 +41,7 @@ private enum PTAppIntentResources {
 
     nonisolated static func appGroupStatus() -> PTWidgetSharedStatus? {
         PTWidgetSharedStatus(
-            defaults: UserDefaults(suiteName: PTWidgetDataKeys.appGroupID)
+            defaults: PTWidgetDataKeys.sharedDefaults()
         )
     }
 
