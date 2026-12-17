@@ -14,9 +14,10 @@ public actor PTFeatureSuggestionSubscriptionManager {
     private init() {}
 
     public func ensureSubscription(configuration: PTCloudKitConfiguration) async {
-        let container = PTCloudKitContainerProvider.makeContainer(
+        guard CDCapabilityPolicy.isAvailable(.cloudKit) else { return }
+        guard let container = try? PTCloudKitContainerProvider.makeContainer(
             identifier: configuration.containerIdentifier
-        )
+        ) else { return }
         let database = container.publicCloudDatabase
         do {
             _ = try await database.subscription(for: Self.subscriptionID)
