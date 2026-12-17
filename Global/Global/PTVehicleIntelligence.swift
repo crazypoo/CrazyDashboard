@@ -1023,8 +1023,8 @@ final class PTVehicleIntelligenceRepository: NSObject {
     }
 
     private func deliver(_ summary: PTVehicleIntelligenceSummary, for vehicleID: UUID) {
-        let completions = pendingSummaryCompletions.removeValue(forKey: vehicleID)?.values ?? Dictionary<UUID, SummaryCompletion>().values
-        completions.forEach { $0(summary) }
+        let completions = pendingSummaryCompletions.removeValue(forKey: vehicleID) ?? [:]
+        completions.values.forEach { $0(summary) }
     }
 
     private func invalidateRideCacheIfNeeded() {
