@@ -9,3 +9,9 @@ YMOBD_FIRMWARE_API_BASE_URL = https:/$()/ymobd.com
 
 // Build intent only; Apple service access still requires explicit reviewed authorization.
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = CD_FULL_DEVELOPMENT
+
+// Secret values are injected only from the ignored local Secrets.xcconfig.
+INFOPLIST_KEY_QWeatherPrivateKey = $(QWEATHER_PRIVATE_KEY)
+INFOPLIST_KEY_QWeatherProjectID = $(QWEATHER_PROJECT_ID)
+INFOPLIST_KEY_QWeatherKeyID = $(QWEATHER_KEY_ID)
+INFOPLIST_KEY_QWeatherHost = $(QWEATHER_HOST)
