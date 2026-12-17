@@ -426,7 +426,7 @@ private extension PTRideSharedPointStore {
     ) -> PTRideSharedPoint {
         let location = coordinate()
         let widgetStatus = PTWidgetSharedStatus.read(
-            from: UserDefaults(suiteName: PTWidgetDataKeys.appGroupID)
+            from: PTWidgetDataKeys.sharedDefaults()
         )
         let address = widgetStatus.address == PTWidgetSharedStatus.placeholder.address ? "" : widgetStatus.address
         let now = Date()
