@@ -69,7 +69,7 @@ final class ViewController: UIViewController {
         blockObserverTokens.append(NotificationCenter.default.addObserver(forName: UIScene.willConnectNotification, object: nil, queue: .main) { [weak self] notification in
             guard let scene = notification.object as? UIScene,
                   scene.session.role == .carTemplateApplication else { return }
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 guard let self else { return }
                 PTLogger.debug("carplay.phone.connection_changed", category: .ui)
                 
@@ -84,14 +84,14 @@ final class ViewController: UIViewController {
         blockObserverTokens.append(NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { [weak self] notification in
             guard let scene = notification.object as? UIScene,
                   scene.session.role == .carTemplateApplication else { return }
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 PTLogger.debug("carplay.phone.disconnected", category: .ui)
                 self?.updateMapModeForCarPlayConnection(isActive: false)
             }
         })
 
         blockObserverTokens.append(NotificationCenter.default.addObserver(forName: PTCarPlayDidBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 // EN: Re-layout after CarPlay activation so the child view renders without waking the phone.
                 // ES: Rehacemos el diseño después de activar CarPlay para renderizar sin despertar el teléfono.
                 // 中文：CarPlay 激活后重新布局，确保不唤醒手机也能完成首帧渲染。
