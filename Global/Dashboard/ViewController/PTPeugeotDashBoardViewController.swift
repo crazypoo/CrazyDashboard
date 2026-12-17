@@ -172,7 +172,8 @@ class PTPeugeotDashBoardViewController: PTMotoBaseViewController, PTVehicleTelem
     
     override func handleMotorcycleData(data: Any?) {
         if let data1 = data as? PTDashboardData1 {
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
                 // EN: Keep unavailable Data1 fields visibly unavailable on the main dashboard.
                 // ES: Mantén visibles como no disponibles los campos Data1 no disponibles en el tablero principal.
                 // 中文：Data1 字段不可用时，在主仪表明确显示不可用。
@@ -191,7 +192,8 @@ class PTPeugeotDashBoardViewController: PTMotoBaseViewController, PTVehicleTelem
                     : unavailable, on: self.ledDashboard.tripLabel)
             }
         } else if let data1 = data as? PTDashboardData2 {
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
                 let unavailable = PTDashboardConfig.languageFunc(text: "ride_not_available")
                 self.tempValue = data1.outsideTemperatureAvailability.isAvailable
                     ? "\(data1.outsideTempC)"
@@ -202,7 +204,8 @@ class PTPeugeotDashBoardViewController: PTMotoBaseViewController, PTVehicleTelem
                 self.outSideTemVoltageSet()
             }
         } else if let data1 = data as? PTDashboardData3 {
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
                 let unavailable = PTDashboardConfig.languageFunc(text: "ride_not_available")
                 self.setDisplayText(data1.autonomyAvailability.isAvailable
                     ? "⛽️ \(String(format: "%.0f", data1.autonomyKm)) km"
@@ -212,7 +215,8 @@ class PTPeugeotDashBoardViewController: PTMotoBaseViewController, PTVehicleTelem
             // EN: RPM remains a dashboard-specific field; speed is rendered only by the unified resolver.
             // ES: Las RPM siguen siendo específicas del tablero; la velocidad solo la renderiza el resolvedor unificado.
             // 中文：转速仍由仪表专属路径处理，车速只由统一 Resolver 渲染。
-            DispatchQueue.main.async {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
                 if control.engineRpmAvailability.isAvailable {
                     self.speedometerReversed.updateSpeed(CGFloat(control.engineRpm))
                     self.speedometerReversed.applyShiftLightLogic(currentRpm: control.engineRpm)
