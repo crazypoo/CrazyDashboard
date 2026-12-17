@@ -174,8 +174,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 
     private func configureWeatherService() {
-        guard CDCapabilityPolicy.isAvailable(.weatherKit)
-                || CDCapabilityPolicy.isAvailable(.independentWeatherService) else { return }
+        guard CDCapabilityPolicy.isAvailable(.independentWeatherService) else { return }
         // EN: Configure one QWeather actor and inject it into every read-only weather service.
         // ES: Configura un solo actor de QWeather y lo inyecta en todos los servicios meteorológicos de solo lectura.
         // 中文：只初始化一个 QWeather actor，并将它注入所有只读天气服务。
