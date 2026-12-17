@@ -58,7 +58,12 @@ public enum PTFeedbackBootstrap {
             await PTCommunityBootstrap.configureLocal(cloudKit: cloudKit)
         }
         do {
-            let configuration = try PTFeedbackConfiguration.fromInfoPlist()
+            let configuration: PTFeedbackConfiguration
+            if CDCapabilityPolicy.isAvailable(.cloudKit) {
+                configuration = try PTFeedbackConfiguration.fromInfoPlist()
+            } else {
+                configuration = try PTFeedbackConfiguration.localDraftFromInfoPlist()
+            }
             await PTFeedbackManager.shared.configure(configuration)
             await PTFeedbackAttachmentManager.shared.configure(configuration)
             return true
