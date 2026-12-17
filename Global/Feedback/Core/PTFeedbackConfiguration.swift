@@ -41,6 +41,27 @@ nonisolated public struct PTFeedbackConfiguration: Sendable, Equatable {
         self.autoFlushAfterSubmit = autoFlushAfterSubmit
     }
 
+    public static func localDraftFromInfoPlist(
+        bundle: Bundle = .main
+    ) throws -> PTFeedbackConfiguration {
+        guard let key = bundle.object(
+            forInfoDictionaryKey: "PTFeedbackServerPublicKeyBase64"
+        ) as? String,
+              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw PTFeedbackError.missingConfiguration(
+                "Info.plist 缺少 PTFeedbackServerPublicKeyBase64。"
+            )
+        }
+
+        // The empty identifier is only a local draft marker. The guarded CloudKit provider
+        // rejects it before any container can be created.
+        return .init(
+            cloudKit: PTCloudKitConfiguration(containerIdentifier: ""),
+            serverPublicKeyBase64: key,
+            autoFlushAfterSubmit: false
+        )
+    }
+
     public static func fromInfoPlist(
         bundle: Bundle = .main
     ) throws -> PTFeedbackConfiguration {
