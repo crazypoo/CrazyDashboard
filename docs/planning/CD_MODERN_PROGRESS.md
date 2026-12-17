@@ -1184,3 +1184,20 @@ Start HEAD `b4c6be558484f4959386d86ca0d1938e3efb982a`. Original uploaded CD-MODE
 ### BQ cumulative accounting
 
 **95/120 (79.17%)** source implemented + retained + documented; **80 code/fixture implemented (66.67%)**, 15 partial, 8 retained, 7 documented, 10 pending. 102/103 strengthened but not promoted without exhaustive source evidence; 067 measurement-conditional. No claim of all-source closure.
+
+## Continuation BR — scene-owned map presentation and callback isolation
+
+Start HEAD `3f1e65d21e870355d3e384bcad1ffd4af719ad59`. Original uploaded CD-MODERN revision (4) and its freeze boundaries remain authoritative. The user owns build, test, device, vehicle and performance acceptance.
+
+- `5af1e5c20b1b596c48c289a75ef0b0f6005f1760`: 103, map-language refresh now uses an owned, cancellable MainActor task scheduled while `PTMapView` is attached to a window; leaving the window cancels the pending refresh and reattachment schedules a fresh pass. Existing immediate appearance configuration and 550 ms late-location fallback are preserved.
+- `81be26f12413efbadf7f6b9897ed0ba2cdeca80b`, `ddae591bd575206c927ec4d6f6ece2113fcd0f24`: 102, motion data-source callback computes the existing AirPods/phone presentation value and applies it on the main queue with a weak page capture. Source mapping and motion behavior are unchanged.
+- `f8707566f20b99e8c5e26737fa5f8e738738a4d3`, `6ce85b3fb140e3bb0bd58d9962e687e6a58c6a15`: 102/103, CarPlay scene callbacks delivered on `.main` now update presentation synchronously through the existing MainActor bridge, avoiding an extra unowned Task turn that could apply an obsolete connection state.
+- `86f8358ec7f7fe1ad3e79f30b58cabdc13f93cd3`, `464b12d6b3d70996f863171ec9fc370c16b1b631`, `2321eb78e50987f0b0885af39798d5a6d68e5b37`: 103, navigation and dashboard delayed map-presentation work uses weak-owner work items, replaces superseded pending refreshes, and cancels at controller teardown. Existing 350/550 ms layout and map initialization delays and the executed presentation decisions are retained.
+- `91615c0576af4b1d148f85d3d7158077aaf8fbda`: 105, navigation ETA rendering reuses a MainActor-owned `DateFormatter`; locale, time zone, fixed `HH:mm` format and ETA calculation are refreshed with each guidance update.
+- Scoped source review covers the five changed Swift files. It does not establish a full-repository compiler or lifecycle audit, so 102/103 and 105 remain partial and are not promoted.
+- Compare from the batch start to current main: 9 commits, 5 Swift files, 84 additions / 30 deletions. No changed path matched `Global/BLE/`, `Global/OBD/`, `Global/PTScooterAuth.swift`, `Global/Log/PTBLELogger.swift`, or `Global/Log/PTProtocolDiscoveryRecorder.swift`. This is a continuation delta check, not a new recursive baseline or target-membership audit.
+- No Xcode build, XCTest, Actions, freeze script, device/vehicle run or performance measurement was executed. No dependency, signing, entitlement, project target, publishing or scheduled automation changes.
+
+### BR cumulative accounting
+
+**95/120 (79.17%)** source implemented + retained + documented; **80 code/fixture implemented (66.67%)**, 15 partial, 8 retained, 7 documented, 10 pending. This batch strengthens source implementation within 102/103/105 without upgrading their status; 067 remains measurement-conditional. Runtime and performance acceptance remain with the user.
