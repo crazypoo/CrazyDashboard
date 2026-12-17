@@ -52,7 +52,7 @@ struct MotoWidgetProvider: TimelineProvider {
     
     /// 从共享沙盒读取主 App 写进来的数据
     private func readDataFromSharedDefaults() -> MotoStatusEntry {
-        let defaults = UserDefaults(suiteName: appGroupID)
+        let defaults = PTWidgetDataKeys.sharedDefaults()
         let status = PTWidgetSharedStatus.read(from: defaults)
         return MotoStatusEntry(
             date: Date(),
