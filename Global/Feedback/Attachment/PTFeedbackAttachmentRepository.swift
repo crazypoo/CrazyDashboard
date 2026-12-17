@@ -17,7 +17,7 @@ public actor PTFeedbackAttachmentRepository {
         configuration: PTFeedbackConfiguration,
         shouldContinue: @Sendable () async -> Bool = { true }
     ) async throws {
-        let container = PTCloudKitContainerProvider.makeContainer(
+        let container = try PTCloudKitContainerProvider.makeContainer(
             identifier: configuration.cloudKit.containerIdentifier
         )
         guard try await container.accountStatus() == .available else {
