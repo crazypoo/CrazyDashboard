@@ -1,0 +1,36 @@
+{
+  "plan": "CD-DUAL-PROFILE-001-100",
+  "capturedAt": "2026-12-17",
+  "sourceRepository": "crazypoo/CrazyDashboard",
+  "sourceBranch": "main",
+  "baselineCommit": "7bfdfb1b0a2c6ea6fdd8f2f04d0acd9b35cd6233",
+  "projectBlobBeforeImplementation": "433d8957ed5346b05fa047cb3679dc2919e1f69b",
+  "formalBundleIdentifiers": {
+    "PTSpeed": "com.cxl.xp400",
+    "xp400WidgetExtension": "com.cxl.xp400.xp400Widget",
+    "xp400watch Watch App": "com.cxl.xp400.watchkitapp",
+    "PTSpeedTests": "com.cxl.xp400Tests",
+    "PTSpeedUITests": "com.cxl.xp400UITests"
+  },
+  "retainedCloudContainers": [
+    "iCloud.com.cxl.xp400",
+    "iCloud.com.cxl.xp400.telemetry"
+  ],
+  "retainedAppGroup": "group.com.cxl.xp400",
+  "protectedFiles": {
+    "PTSpeed/PTSpeed.entitlements": "1a2b3b72a0e4379b615a60f85a2bc55020cb235a",
+    "xp400WidgetExtension.entitlements": "635ab450e44014971f120d0f8dc8610ac121209d",
+    "xp400watch Watch App/xp400watch Watch App.entitlements": "0c67376ebacb410fd873cac1d8d8dd431b262c02",
+    "PTSpeed/Info.plist": "28846bd0d6679c8c6936a09baeaba83ab8d6c623"
+  },
+  "pausedAutomation": {
+    ".github/workflows/sync-testflight-version.yml": "workflow_dispatch only; schedule and push triggers are commented",
+    "CrazyDashboard-Telemetry CloudKit automation": "not modified in this repository; remains paused per user instruction"
+  },
+  "authorization": {
+    "appleCases": ["103043918319", "103043959098"],
+    "status": "unresolved at plan capture",
+    "signingAllowedByThisPlan": false,
+    "productionAppleServicesEnabledByDefault": false
+  }
+}
