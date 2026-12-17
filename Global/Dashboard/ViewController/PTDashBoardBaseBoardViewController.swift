@@ -120,9 +120,11 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
     private func scheduleMapModeRefresh() {
         mapModeRefreshWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.mapModeRefreshWorkItem = nil
-            self.updateMapModeForCarPlayConnection(isActive: PTCarPlayManager.isCarPlayActive)
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.mapModeRefreshWorkItem = nil
+                self.updateMapModeForCarPlayConnection(isActive: PTCarPlayManager.isCarPlayActive)
+            }
         }
         mapModeRefreshWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: workItem)
