@@ -1293,7 +1293,9 @@ public class PTLocalIntercomManager: NSObject {
     
     private func savePeerAvatarToAppGroup(image: UIImage, peerID: MCPeerID) -> String {
         let fileName = "avatar_\(peerID.displayName).jpg"
-        guard let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else { return "" }
+        guard PTWidgetDataKeys.appGroupSharingReviewedAndAllowed,
+              CDCapabilityPolicy.isAvailable(.appGroups),
+              let groupURL = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupID) else { return "" }
         
         let fileURL = groupURL.appendingPathComponent(fileName)
         if let data = image.jpegData(compressionQuality: 0.8) {
