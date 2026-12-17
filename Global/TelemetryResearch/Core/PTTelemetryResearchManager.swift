@@ -89,6 +89,11 @@ public actor PTTelemetryResearchManager {
     public func configure(
         _ configuration: PTTelemetryConfiguration
     ) async {
+        guard CDCapabilityPolicy.isAvailable(.cloudKit) else {
+            self.configuration = nil
+            uploadRequestedWhileBusy = false
+            return
+        }
         self.configuration = configuration
 
         // 如果 Coordinator 比配置更早收到连接状态，
@@ -342,7 +347,8 @@ public actor PTTelemetryResearchManager {
 
     public func flushPendingUploads() async {
 
-        guard let configuration,
+        guard CDCapabilityPolicy.isAvailable(.cloudKit),
+              let configuration,
               isResearchEnabled() else {
             return
         }
