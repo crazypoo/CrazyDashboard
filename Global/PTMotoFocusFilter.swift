@@ -20,7 +20,7 @@ public enum PTMotoFocusDisplayPreferences {
     // Construct the suite handle in the caller's synchronous scope;
     // no shared non-Sendable reference crosses an actor boundary.
     nonisolated private static var defaults: UserDefaults {
-        UserDefaults(suiteName: PTWidgetDataKeys.appGroupID) ?? .standard
+        PTWidgetDataKeys.sharedDefaults() ?? .standard
     }
 
     nonisolated public static var isCompactDisplay: Bool {
