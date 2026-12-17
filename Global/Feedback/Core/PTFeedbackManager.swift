@@ -192,7 +192,8 @@ public actor PTFeedbackManager {
     public func flushPendingUploads(
         targetFeedbackID: UUID? = nil
     ) async -> Bool {
-        guard let configuration,
+        guard CDServiceAvailability(state: CDCapabilityPolicy.availability(for: .cloudKit).state, capability: .cloudKit).isAvailable,
+              let configuration,
               isFeedbackEnabled(), !purgingPendingData else {
             return false
         }
