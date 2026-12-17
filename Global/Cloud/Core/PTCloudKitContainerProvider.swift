@@ -11,7 +11,8 @@ import Foundation
 nonisolated public enum PTCloudKitContainerProvider {
     public static func makeContainer(
         identifier: String
-    ) -> CKContainer {
-        CKContainer(identifier: identifier)
+    ) throws -> CKContainer {
+        try CDServiceRegistry.require(.cloudKit)
+        return CKContainer(identifier: identifier)
     }
 }
