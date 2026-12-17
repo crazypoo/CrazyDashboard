@@ -27,7 +27,10 @@ final class PTCarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDeleg
     func templateApplicationScene(_ templateApplicationScene: CPTemplateApplicationScene,
                                   didConnect interfaceController: CPInterfaceController,
                                   to window: CPWindow) {
-
+        guard CDCapabilityPolicy.isAvailable(.carPlayDrivingTask) else {
+            PTLogger.warning("carplay.unavailable_by_profile", category: .lifecycle)
+            return
+        }
         presentationGeneration &+= 1
 
         // EN: Initialize the coordinator for CarPlay state observation only; it never starts a scan here.
