@@ -1169,29 +1169,32 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
     
     func globalChangeDashBoardData() {
         NotificationCenter.default.post(name: MotorcycleDashBoardChange, object: nil)
-        PTGCDManager.shared.delayOnMain(time: 0.5) {
-            self.dashBoardColorButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
-            self.dashBoardUniButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
-            self.dashBoardUniButton.setTitle(PTBluetoothServerManager.shared.latestData3?.unitType.getTypeName() ?? PTConfigUnit.metric.getTypeName(), for: .normal)
-            self.dashBoardLanguageButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
-            self.dashBoardLanguageButton.setTitle(PTBluetoothServerManager.shared.latestData3?.languageType.getTypeName() ?? PTConfigLanguage.english.getTypeName(), for: .normal)
-            self.dashBoardLanguageButton.snp.updateConstraints { make in
-                make.width.greaterThanOrEqualTo(self.dashBoardLanguageButton.sizeFor().width + CGFloat.GlobalItemSpacing * 2)
+        PTGCDManager.shared.delayOnMain(time: 0.5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.dashBoardColorButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
+                self.dashBoardUniButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
+                self.dashBoardUniButton.setTitle(PTBluetoothServerManager.shared.latestData3?.unitType.getTypeName() ?? PTConfigUnit.metric.getTypeName(), for: .normal)
+                self.dashBoardLanguageButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
+                self.dashBoardLanguageButton.setTitle(PTBluetoothServerManager.shared.latestData3?.languageType.getTypeName() ?? PTConfigLanguage.english.getTypeName(), for: .normal)
+                self.dashBoardLanguageButton.snp.updateConstraints { make in
+                    make.width.greaterThanOrEqualTo(self.dashBoardLanguageButton.sizeFor().width + CGFloat.GlobalItemSpacing * 2)
+                }
+                self.dashBoadColorTitle.textColor = PTDashboardConfig.shared.appMainColor
+                self.dashUniTitle.textColor = PTDashboardConfig.shared.appMainColor
+                self.dashLanguageTitle.textColor = PTDashboardConfig.shared.appMainColor
+                self.pttRestoreTitle.textColor = PTDashboardConfig.shared.appMainColor
+                self.dashboardNotificationTitle.textColor = PTDashboardConfig.shared.appMainColor
+                self.lyricsOnlineTitle.textColor = PTDashboardConfig.shared.appMainColor
+                self.artworkThemeTitle.textColor = PTDashboardConfig.shared.appMainColor
+                self.pttRestoreSwitch.onTintColor = PTDashboardConfig.shared.appMainColor
+                self.lyricsOnlineSwitch.onTintColor = PTDashboardConfig.shared.appMainColor
+                self.artworkThemeSwitch.onTintColor = PTDashboardConfig.shared.appMainColor
+                self.garageButton.setTitle(PTDashboardConfig.languageFunc(text: "garage_open"), for: .normal)
+                
+                self.garageButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
+                self.dashboardNotificationButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
             }
-            self.dashBoadColorTitle.textColor = PTDashboardConfig.shared.appMainColor
-            self.dashUniTitle.textColor = PTDashboardConfig.shared.appMainColor
-            self.dashLanguageTitle.textColor = PTDashboardConfig.shared.appMainColor
-            self.pttRestoreTitle.textColor = PTDashboardConfig.shared.appMainColor
-            self.dashboardNotificationTitle.textColor = PTDashboardConfig.shared.appMainColor
-            self.lyricsOnlineTitle.textColor = PTDashboardConfig.shared.appMainColor
-            self.artworkThemeTitle.textColor = PTDashboardConfig.shared.appMainColor
-            self.pttRestoreSwitch.onTintColor = PTDashboardConfig.shared.appMainColor
-            self.lyricsOnlineSwitch.onTintColor = PTDashboardConfig.shared.appMainColor
-            self.artworkThemeSwitch.onTintColor = PTDashboardConfig.shared.appMainColor
-            self.garageButton.setTitle(PTDashboardConfig.languageFunc(text: "garage_open"), for: .normal)
-                        
-            self.garageButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
-            self.dashboardNotificationButton.setBackgroundColor(color: PTDashboardConfig.shared.appMainColor, forState: .normal)
         }
     }
 }
