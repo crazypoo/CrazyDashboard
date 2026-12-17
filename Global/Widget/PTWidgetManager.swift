@@ -28,7 +28,7 @@ public class PTWidgetDataManager: NSObject {
     private var sharedDefaults: UserDefaults? {
         guard CDCapabilityPolicy.isAvailable(.appGroups),
               CDCapabilityPolicy.isAvailable(.widget) else { return nil }
-        return UserDefaults(suiteName: appGroupID)
+        return PTWidgetDataKeys.sharedDefaults()
     }
     
     private override init() { super.init() }
