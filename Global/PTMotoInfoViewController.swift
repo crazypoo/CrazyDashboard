@@ -1380,7 +1380,9 @@ extension PTMotoInfoViewController:PTMotionDelegate {
             isAirPods = true
         }
         DispatchQueue.main.async { [weak self] in
-            self?.motionDeviceButton.isSelected = isAirPods
+            MainActor.assumeIsolated {
+                self?.motionDeviceButton.isSelected = isAirPods
+            }
         }
     }
 }
