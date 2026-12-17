@@ -18,7 +18,7 @@ final class PTWeatherManager {
     public static let shared = PTWeatherManager()
         
     // 实例化官方的天气服务对象
-    private let weatherService = WeatherService.shared
+    private var weatherService: WeatherService?
 
     // EN: Keep the configured QWeather actor optional so an unavailable fallback never crashes the app.
     // ES: Mantiene opcional el actor de QWeather para que una reserva no disponible nunca bloquee la app.
@@ -73,7 +73,12 @@ final class PTWeatherManager {
     // EN: Both current-weather animation and route-risk analysis receive the same initialized service.
     // ES: La animación meteorológica actual y el análisis de ruta reciben el mismo servicio inicializado.
     // 中文：当前天气动画和路线风险分析共用同一个已经初始化完成的服务。
+    var serviceAvailability: CDServiceAvailability {
+        CDCapabilityPolicy.availability(for: .weatherKit)
+    }
+
     func configureQWeather(_ service: QWeather) {
+        guard CDCapabilityPolicy.isAvailable(.independentWeatherService) else { return }
         qWeatherService = service
     }
     
@@ -92,6 +97,10 @@ final class PTWeatherManager {
     // MARK: - 🌟 新增：强制刷新天气
     /// 无视时间和距离限制，立刻强制请求最新天气
     public func forceRefreshWeather(for location: CLLocation) {
+        guard CDCapabilityPolicy.isAvailable(.weatherKit) else {
+            PTLogger.debug("weather.unavailable_by_profile", category: .network)
+            return
+        }
         PTLogger.debug("weather.refresh.requested", category: .network)
         requestGeneration &+= 1
         requestTask?.cancel()
@@ -117,7 +126,11 @@ final class PTWeatherManager {
     }
 
     public func fetchCurrentWeather(for location: CLLocation) {
-        guard CLLocationCoordinate2DIsValid(location.coordinate) else { return }
+        guard CLLocationCoordinate2DIsValid(location.coordinate),
+              CDCapabilityPolicy.isAvailable(.weatherKit) else {
+            PTLogger.debug("weather.unavailable_by_profile", category: .network)
+            return
+        }
         loadThrottleStateIfNeeded()
         // Nearby updates join the in-flight lookup before creating a provider task.
         if requestTask != nil, let requestLocation,
@@ -154,10 +167,12 @@ final class PTWeatherManager {
         requestGeneration &+= 1
         let generation = requestGeneration
         requestTask?.cancel()
-        requestTask = Task { @MainActor [weak self] in
+        let service = weatherService ?? WeatherService.shared
+        weatherService = service
+        requestTask = Task { @MainActor [weak self, service] in
             guard let self else { return }
             do {
-                let weather = try await weatherService.weather(for: location)
+                let weather = try await service.weather(for: location)
                 guard !Task.isCancelled, self.requestGeneration == generation else { return }
                 let currentCondition = weather.currentWeather.condition
                 PTLogger.debug("weather.primary.success", category: .network)
