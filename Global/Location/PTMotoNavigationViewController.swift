@@ -530,7 +530,8 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
     lazy var stopCarplyButton:PTBaseButton = {
         let view = PTBaseButton(type: .custom)
         view.setImage(UIImage(.stop.circleFill), for: .normal)
-        view.addActionHandlers(handler: { sender in
+        view.addActionHandlers(handler: { [weak self] sender in
+            guard let self else { return }
             NotificationCenter.default.post(name: PTCarPlayStopNavNotification, object: nil)
             PTNavigationSessionCoordinator.shared.stop(reason: "carPlay")
             self.scheduleCarPlayMapModeRefresh(after: 0.3)
