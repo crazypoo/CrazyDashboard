@@ -765,7 +765,7 @@ final class PTVehicleIntelligenceRepository: NSObject {
     private var analysisTaskGeneration: UInt64?
     private var pendingAnalysisVehicleID: UUID?
     private var analysisGeneration: UInt64 = 0
-    private var pendingSummaryCompletions: [UUID: [SummaryCompletion]] = [:]
+    private var pendingSummaryCompletions: [UUID: [UUID: SummaryCompletion]] = [:]
     private var didStart = false
     private var lastNotificationSignature = ""
     private var lastPublishedSummary: PTVehicleIntelligenceSummary?
@@ -826,6 +826,7 @@ final class PTVehicleIntelligenceRepository: NSObject {
 
     func requestSummary(
         for vehicleID: UUID,
+        owner: UUID,
         completion: @escaping SummaryCompletion
     ) {
         if !didStart {
@@ -836,7 +837,7 @@ final class PTVehicleIntelligenceRepository: NSObject {
             completion(cached)
             return
         }
-        pendingSummaryCompletions[vehicleID, default: []].append(completion)
+        pendingSummaryCompletions[vehicleID, default: [:]][owner] = completion
         enqueueAnalysis(for: vehicleID)
     }
 
@@ -1012,8 +1013,17 @@ final class PTVehicleIntelligenceRepository: NSObject {
         }
     }
 
+    func cancelSummaryRequest(owner: UUID) {
+        for vehicleID in Array(pendingSummaryCompletions.keys) {
+            pendingSummaryCompletions[vehicleID]?.removeValue(forKey: owner)
+            if pendingSummaryCompletions[vehicleID]?.isEmpty == true {
+                pendingSummaryCompletions.removeValue(forKey: vehicleID)
+            }
+        }
+    }
+
     private func deliver(_ summary: PTVehicleIntelligenceSummary, for vehicleID: UUID) {
-        let completions = pendingSummaryCompletions.removeValue(forKey: vehicleID) ?? []
+        let completions = pendingSummaryCompletions.removeValue(forKey: vehicleID)?.values ?? Dictionary<UUID, SummaryCompletion>().values
         completions.forEach { $0(summary) }
     }
 
