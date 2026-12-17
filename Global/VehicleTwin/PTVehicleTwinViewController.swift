@@ -645,7 +645,8 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
             setText(intelligenceSummaryLabel, PTDashboardConfig.languageFunc(text: "vehicle_intelligence_no_evidence"))
         }
 
-        if intelligenceRequestVehicleID != nil {
+        if let requestedVehicleID = intelligenceRequestVehicleID,
+           requestedVehicleID != vehicleID {
             repository.cancelSummaryRequest(owner: intelligenceSummaryRequestOwner)
             intelligenceRequestVehicleID = nil
         }
