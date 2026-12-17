@@ -358,6 +358,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     // PTCloudNotificationRouter fetches the current CloudKit state before
     // completing the background fetch.
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard CDCapabilityPolicy.isAvailable(.remoteNotifications),
+              CDCapabilityPolicy.isAvailable(.cloudKit) else {
+            completionHandler(.noData)
+            return
+        }
         Task { @MainActor in
             let result = await PTCloudNotificationRouter
                 .shared
