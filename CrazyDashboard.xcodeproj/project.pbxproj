@@ -481,6 +481,7 @@
 		CD9100000000000000000051 /* PToolsDate in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000050 /* PToolsDate */; };
 		CD9100000000000000000053 /* PToolsModelCore in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000052 /* PToolsModelCore */; };
 		CD9100000000000000000055 /* PooToolsMotion in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000054 /* PooToolsMotion */; };
+		A11000000000000000000001 /* CDCapabilityRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11000000000000000000002 /* CDCapabilityRuntime.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -1011,6 +1012,7 @@
 		D09A390A369C6CD52A68264C /* Pods-CrazyDashboard.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-CrazyDashboard.debug.xcconfig"; path = "Target Support Files/Pods-CrazyDashboard/Pods-CrazyDashboard.debug.xcconfig"; sourceTree = "<group>"; };
 		D34B5AEEFEEEB370C9E04AED /* Pods-PTSpeed.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PTSpeed.debug.xcconfig"; path = "Target Support Files/Pods-PTSpeed/Pods-PTSpeed.debug.xcconfig"; sourceTree = "<group>"; };
 		FCB0604515CAED1E21FA36B8 /* Pods-PTSpeed.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PTSpeed.release.xcconfig"; path = "Target Support Files/Pods-PTSpeed/Pods-PTSpeed.release.xcconfig"; sourceTree = "<group>"; };
+		A11000000000000000000002 /* CDCapabilityRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CDCapabilityRuntime.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -1282,6 +1284,7 @@
 		5577E64D2FD657110004733F /* Global */ = {
 			isa = PBXGroup;
 			children = (
+				A11000000000000000000003 /* Capabilities */,
 				55E30689305E631400829DD9 /* Announcement */,
 				600000020000000000000162 /* AppShortcuts.xcstrings */,
 				55257B6F305C2D7E00DA16D7 /* AppUpdate */,
@@ -2310,6 +2313,14 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
+		A11000000000000000000003 /* Capabilities */ = {
+			isa = PBXGroup;
+			children = (
+				A11000000000000000000002 /* CDCapabilityRuntime.swift */,
+			);
+			path = Capabilities;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -2670,6 +2681,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A11000000000000000000001 /* CDCapabilityRuntime.swift in Sources */,
 				55F52C55303D4025007527C2 /* PTRideReviewAnalyzer.swift in Sources */,
 				600000010000000000000020 /* PTWidgetSharedStatus.swift in Sources */,
 				600000010000000000000210 /* PTMotoAlarmModels.swift in Sources */,
