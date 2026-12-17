@@ -6,10 +6,12 @@ profile="${1:-unsigned}"
 
 case "$profile" in
   unsigned)
-    xcconfig="PTSpeed/Config/Debug-Unsigned.xcconfig"
+    scheme="PTSpeed-Unsigned"
+    configuration="Debug-Unsigned"
     ;;
   free)
-    xcconfig="PTSpeed/Config/Debug-Free.xcconfig"
+    scheme="PTSpeed-Free"
+    configuration="Debug-Free"
     ;;
   *)
     echo "Usage: $0 [unsigned|free]" >&2
