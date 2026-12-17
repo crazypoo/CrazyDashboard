@@ -760,9 +760,17 @@ final class PTVehicleIntelligenceRepository: NSObject {
     private var historyRevision: UInt64?
     private let cacheLimit = 8
     private var recomputeTask: Task<Void, Never>?
+    private var analysisTask: Task<Void, Never>?
+    private var analysisTaskVehicleID: UUID?
+    private var analysisTaskGeneration: UInt64?
+    private var pendingAnalysisVehicleID: UUID?
+    private var analysisGeneration: UInt64 = 0
+    private var pendingSummaryCompletions: [UUID: [SummaryCompletion]] = [:]
     private var didStart = false
     private var lastNotificationSignature = ""
     private var lastPublishedSummary: PTVehicleIntelligenceSummary?
+
+    private typealias SummaryCompletion = @MainActor (PTVehicleIntelligenceSummary?) -> Void
 
     private override init() {
         super.init()
@@ -796,33 +804,51 @@ final class PTVehicleIntelligenceRepository: NSObject {
         scheduleRecompute()
     }
 
+    // EN: Synchronous compatibility reads are cache-only; misses are analyzed asynchronously.
+    // ES: Las lecturas síncronas solo consultan la caché; los fallos se analizan de forma asíncrona.
+    // 中文：同步兼容接口只读缓存；未命中时转为异步分析。
     func summary(for vehicleID: UUID) -> PTVehicleIntelligenceSummary? {
+        if let cached = cachedSummary(for: vehicleID) {
+            lastSummary = cached
+            return cached
+        }
+        enqueueAnalysis(for: vehicleID)
+        return nil
+    }
+
+    func cachedSummary(for vehicleID: UUID) -> PTVehicleIntelligenceSummary? {
         if !didStart {
             start()
         }
-        let now = Date()
         invalidateRideCacheIfNeeded()
-        let twin = twinForVehicle(vehicleID, now: now)
-        let hasConfirmedABSWarning = twin.absState.map {
-            $0.value == .warning && $0.source == .xp400BLE && $0.freshness == .fresh && !$0.isSynthetic
-        } ?? false
-        if let cached = summaries[vehicleID],
-           now >= cached.generatedAt, now.timeIntervalSince(cached.generatedAt) < 1,
-           cached.insights.contains(where: { $0.kind == .absWarning }) == hasConfirmedABSWarning,
-           !cached.insights.contains(where: { $0.expiresAt.map { $0 <= now } == true }) {
-            return cached
+        return cachedSummary(for: vehicleID, now: Date())
+    }
+
+    func requestSummary(
+        for vehicleID: UUID,
+        completion: @escaping SummaryCompletion
+    ) {
+        if !didStart {
+            start()
         }
-        let summary = makeSummary(for: vehicleID, now: now, twin: twin)
-        store(summary)
-        return summary
+        invalidateRideCacheIfNeeded()
+        if let cached = cachedSummary(for: vehicleID, now: Date()) {
+            completion(cached)
+            return
+        }
+        pendingSummaryCompletions[vehicleID, default: []].append(completion)
+        enqueueAnalysis(for: vehicleID)
     }
 
     @objc private func sourceDidChange() {
+        analysisGeneration &+= 1
         summaries.removeAll(keepingCapacity: true)
         scheduleRecompute()
     }
 
     @objc private func telemetryDidChange() {
+        // Invalidate only derived work. Raw telemetry and safety delivery remain immediate.
+        analysisGeneration &+= 1
         scheduleRecompute()
     }
 
@@ -843,16 +869,25 @@ final class PTVehicleIntelligenceRepository: NSObject {
     }
 
     private func recomputeCurrent() {
-        guard let vehicleID = PTVehicleConnectivityCoordinator.shared.dashboardGarageVehicleID
-                ?? PTMotorcycleGarageStore.shared.selectedVehicleID else {
+        guard let vehicleID = currentVehicleID else {
+            analysisGeneration &+= 1
             lastSummary = nil
             lastPublishedSummary = nil
             return
         }
-        // Reuse the same revision/expiry-checked entry as UI consumers.
-        // Continuous telemetry cannot cause a complete analysis four times
-        // per second when inputs have not invalidated the cached projection.
-        guard let summary = summary(for: vehicleID) else { return }
+        requestSummary(for: vehicleID) { [weak self] summary in
+            guard let self, let summary else { return }
+            self.publishCurrent(summary, vehicleID: vehicleID)
+        }
+    }
+
+    private var currentVehicleID: UUID? {
+        PTVehicleConnectivityCoordinator.shared.dashboardGarageVehicleID
+            ?? PTMotorcycleGarageStore.shared.selectedVehicleID
+    }
+
+    private func publishCurrent(_ summary: PTVehicleIntelligenceSummary, vehicleID: UUID) {
+        guard currentVehicleID == vehicleID else { return }
         lastSummary = summary
         guard lastPublishedSummary != summary else { return }
         lastPublishedSummary = summary
@@ -864,10 +899,129 @@ final class PTVehicleIntelligenceRepository: NSObject {
         )
     }
 
+    private func cachedSummary(
+        for vehicleID: UUID,
+        now: Date
+    ) -> PTVehicleIntelligenceSummary? {
+        let twin = twinForVehicle(vehicleID, now: now)
+        let hasConfirmedABSWarning = twin.absState.map {
+            $0.value == .warning && $0.source == .xp400BLE && $0.freshness == .fresh && !$0.isSynthetic
+        } ?? false
+        guard let cached = summaries[vehicleID],
+              now >= cached.generatedAt,
+              now.timeIntervalSince(cached.generatedAt) < 1,
+              cached.insights.contains(where: { $0.kind == .absWarning }) == hasConfirmedABSWarning,
+              !cached.insights.contains(where: { $0.expiresAt.map { $0 <= now } == true }) else {
+            return nil
+        }
+        return cached
+    }
+
+    private func enqueueAnalysis(for vehicleID: UUID) {
+        if analysisTask != nil {
+            guard analysisTaskVehicleID != vehicleID || analysisTaskGeneration != analysisGeneration else {
+                return
+            }
+            pendingAnalysisVehicleID = vehicleID
+            return
+        }
+        pendingAnalysisVehicleID = vehicleID
+        beginPendingAnalysis()
+    }
+
+    private func beginPendingAnalysis() {
+        guard analysisTask == nil, let vehicleID = pendingAnalysisVehicleID else { return }
+        pendingAnalysisVehicleID = nil
+        invalidateRideCacheIfNeeded()
+        let now = Date()
+        if let cached = cachedSummary(for: vehicleID, now: now) {
+            lastSummary = cached
+            deliver(cached, for: vehicleID)
+            if currentVehicleID == vehicleID {
+                publishCurrent(cached, vehicleID: vehicleID)
+            }
+            beginPendingAnalysis()
+            return
+        }
+
+        let generation = analysisGeneration
+        let snapshotHistoryRevision = historyRevision
+        let twin = twinForVehicle(vehicleID, now: now)
+        let reports = Array(PTTripManager.shared.historyReports(vehicleID: vehicleID).prefix(48))
+        let latestReport = reports.sorted(by: { $0.endTime < $1.endTime }).last
+        let cachedProjection = latestReport.flatMap { latest in
+            guard latest.endTime.addingTimeInterval(24 * 60 * 60) > now,
+                  let cached = rideProjections[vehicleID],
+                  cached.reportID == latest.id,
+                  cached.vehicleID == latest.vehicleID else {
+                return nil
+            }
+            return cached
+        }
+        let input = PTVehicleIntelligenceInput(
+            vehicleID: vehicleID,
+            healthPoints: PTVehicleHealthRepository.shared.points(for: vehicleID),
+            roadSegments: PTRoadSurfaceRepository.shared.segments(for: vehicleID),
+            tripReports: reports,
+            profile: PTMotorcycleGarageStore.shared.vehicle(id: vehicleID),
+            twin: twin,
+            now: now
+        )
+
+        analysisTaskVehicleID = vehicleID
+        analysisTaskGeneration = generation
+        analysisTask = Task { @MainActor [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                let projection: PTRideDNAIntelligenceProjection?
+                if let latestReport,
+                   latestReport.endTime.addingTimeInterval(24 * 60 * 60) > now {
+                    projection = cachedProjection
+                        ?? PTRideDNABuilder.intelligenceProjection(report: latestReport)
+                } else {
+                    projection = nil
+                }
+                let summary = PTVehicleIntelligenceAnalyzer.make(
+                    input: input,
+                    rideProjection: projection
+                )
+                return (
+                    summary: summary,
+                    rideProjection: projection,
+                    rideReportID: projection == nil ? nil : latestReport?.id
+                )
+            }.value
+
+            guard let self else { return }
+            self.analysisTask = nil
+            self.analysisTaskVehicleID = nil
+            self.analysisTaskGeneration = nil
+            self.invalidateRideCacheIfNeeded()
+            guard self.analysisGeneration == generation,
+                  self.historyRevision == snapshotHistoryRevision else {
+                self.beginPendingAnalysis()
+                return
+            }
+
+            if let reportID = result.rideReportID, let projection = result.rideProjection {
+                self.store(projection, for: vehicleID, reportID: reportID)
+            }
+            self.store(result.summary)
+            self.deliver(result.summary, for: vehicleID)
+            self.publishCurrent(result.summary, vehicleID: vehicleID)
+            self.beginPendingAnalysis()
+        }
+    }
+
+    private func deliver(_ summary: PTVehicleIntelligenceSummary, for vehicleID: UUID) {
+        let completions = pendingSummaryCompletions.removeValue(forKey: vehicleID) ?? []
+        completions.forEach { $0(summary) }
+    }
+
     private func invalidateRideCacheIfNeeded() {
         let revision = PTTripManager.shared.tripHistoryRevision
         guard historyRevision != revision else { return }
         historyRevision = revision
+        analysisGeneration &+= 1
         summaries.removeAll(keepingCapacity: true)
         rideProjections.removeAll(keepingCapacity: true)
     }
@@ -882,40 +1036,22 @@ final class PTVehicleIntelligenceRepository: NSObject {
         lastSummary = summary
     }
 
+    private func store(
+        _ projection: PTRideDNAIntelligenceProjection,
+        for vehicleID: UUID,
+        reportID: String
+    ) {
+        if rideProjections[vehicleID] == nil, rideProjections.count >= cacheLimit {
+            rideProjections.removeAll(keepingCapacity: true)
+        }
+        guard projection.reportID == reportID else { return }
+        rideProjections[vehicleID] = projection
+    }
+
     private func twinForVehicle(_ vehicleID: UUID, now: Date) -> PTVehicleTwinSnapshot {
         // A selected historical vehicle must not inherit a different connected
         // vehicle's current ABS evidence. The live mapper itself is unchanged.
-        let currentVehicle = PTVehicleConnectivityCoordinator.shared.dashboardGarageVehicleID
-            ?? PTMotorcycleGarageStore.shared.selectedVehicleID
-        return currentVehicle == vehicleID ? PTVehicleTwinStateMapper.makeCurrent(now: now) : .empty
-    }
-
-    private func makeSummary(for vehicleID: UUID, now: Date, twin: PTVehicleTwinSnapshot) -> PTVehicleIntelligenceSummary {
-        let reports = Array(PTTripManager.shared.historyReports(vehicleID: vehicleID).prefix(48))
-        var rideProjection: PTRideDNAIntelligenceProjection?
-        if let latest = reports.sorted(by: { $0.endTime < $1.endTime }).last,
-           latest.endTime.addingTimeInterval(24 * 60 * 60) > now {
-            if let cached = rideProjections[vehicleID], cached.reportID == latest.id {
-                rideProjection = cached
-            } else {
-                let projection = PTRideDNABuilder.intelligenceProjection(report: latest)
-                if rideProjections[vehicleID] == nil, rideProjections.count >= cacheLimit {
-                    rideProjections.removeAll(keepingCapacity: true)
-                }
-                rideProjections[vehicleID] = projection
-                rideProjection = projection
-            }
-        }
-        let input = PTVehicleIntelligenceInput(
-            vehicleID: vehicleID,
-            healthPoints: PTVehicleHealthRepository.shared.points(for: vehicleID),
-            roadSegments: PTRoadSurfaceRepository.shared.segments(for: vehicleID),
-            tripReports: reports,
-            profile: PTMotorcycleGarageStore.shared.vehicle(id: vehicleID),
-            twin: twin,
-            now: now
-        )
-        return PTVehicleIntelligenceAnalyzer.make(input: input, rideProjection: rideProjection)
+        return currentVehicleID == vehicleID ? PTVehicleTwinStateMapper.makeCurrent(now: now) : .empty
     }
 
     private func scheduleNotifications(for summary: PTVehicleIntelligenceSummary) {
