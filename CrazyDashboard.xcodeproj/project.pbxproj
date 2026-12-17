@@ -482,6 +482,7 @@
 		CD9100000000000000000053 /* PToolsModelCore in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000052 /* PToolsModelCore */; };
 		CD9100000000000000000055 /* PooToolsMotion in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000054 /* PooToolsMotion */; };
 		A11000000000000000000001 /* CDCapabilityRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11000000000000000000002 /* CDCapabilityRuntime.swift */; };
+		A11000000000000000000004 /* CDCapabilityRuntime.swift in Widget Sources */ = {isa = PBXBuildFile; fileRef = A11000000000000000000002 /* CDCapabilityRuntime.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -2663,6 +2664,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A11000000000000000000004 /* CDCapabilityRuntime.swift in Widget Sources */,
 				600000010000000000000211 /* PTMotoAlarmModels.swift in Sources */,
 				600000010000000000000216 /* PTMotoAlarmControlIntents.swift in Sources */,
 				600000010000000000000021 /* PTWidgetSharedStatus.swift in Sources */,
@@ -3337,7 +3339,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "CD_RELEASE";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
 			name = Debug;
