@@ -114,7 +114,7 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 guard let self, self.observerGeneration == generation, self.owners.count > 0 else { return }
                 self.handleConnectionChange()
             }
@@ -124,7 +124,7 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 guard let self, self.observerGeneration == generation, self.owners.count > 0 else { return }
                 self.handleNavigationChange()
             }
@@ -134,7 +134,7 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 guard let self, self.observerGeneration == generation, self.owners.count > 0 else { return }
                 self.handleNavigationChange()
             }
@@ -144,7 +144,7 @@ public final class PTDashboardContextEngine: NSObject, PTVehicleTelemetryConsume
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 guard let self, self.observerGeneration == generation, self.owners.count > 0 else { return }
                 self.handleMediaChange()
             }
