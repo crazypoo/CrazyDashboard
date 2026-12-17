@@ -69,6 +69,8 @@ public enum PTFeedbackBootstrap {
     }
 
     private static func runStartupMaintenance() async {
+        // Local drafts remain available, but cloud queues and subscription reconciliation stay dormant.
+        guard CDCapabilityPolicy.isAvailable(.cloudKit) else { return }
         if let cloudKit = try? PTCloudKitConfiguration.feedbackFromInfoPlist() {
             await PTCommunityBootstrap.reconcile(cloudKit: cloudKit)
         }
