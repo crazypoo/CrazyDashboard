@@ -231,7 +231,7 @@ public final class PTRideGroupSafetyCoordinator {
                 course: location.course,
                 updatedAt: Date()
             )
-            Task { @MainActor [weak self, sample] in
+            MainActor.assumeIsolated {
                 self?.handlePeerLocation(sample)
             }
         })
@@ -240,7 +240,7 @@ public final class PTRideGroupSafetyCoordinator {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.refresh()
             }
         })
