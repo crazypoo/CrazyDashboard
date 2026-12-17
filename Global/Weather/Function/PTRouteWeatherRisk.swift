@@ -726,6 +726,7 @@ private func fetchWeatherKitRouteSample(
     date: Date,
     maximumDifference: TimeInterval = 90 * 60
 ) async throws -> PTRouteWeatherSample {
+    try CDServiceRegistry.require(.weatherKit)
     let weather = try await WeatherService.shared.weather(
         for: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude)
     )
@@ -772,6 +773,7 @@ private func fetchQWeatherRouteSample(
     date: Date,
     maximumDifference: TimeInterval
 ) async throws -> PTRouteWeatherSample {
+    try CDServiceRegistry.require(.independentWeatherService)
     let locale = Locale(identifier: "en_US_POSIX")
     let longitude = String(format: "%.2f", locale: locale, coordinate.longitude)
     let latitude = String(format: "%.2f", locale: locale, coordinate.latitude)
