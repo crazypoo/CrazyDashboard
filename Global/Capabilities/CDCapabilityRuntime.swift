@@ -58,6 +58,7 @@ nonisolated public enum CDCapability: String, Sendable, CaseIterable {
     case iCloudDocuments
     case iCloudKeyValueStore
     case weatherKit
+    case independentWeatherService
     case wifiInformation
     case remoteNotifications
     case groupActivities
@@ -152,7 +153,8 @@ nonisolated public enum CDLocalDataScope: String, Sendable {
     }
 
     public func namespacedKey(_ key: String) -> String {
-        "com.crazypoo.CrazyDashboard.\(rawValue).\(key)"
+        guard self != .production else { return key }
+        return "com.crazypoo.CrazyDashboard.\(rawValue).\(key)"
     }
 
     public func storageDirectory(fileManager: FileManager = .default) throws -> URL {
