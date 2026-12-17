@@ -1202,3 +1202,18 @@ Start HEAD `3f1e65d21e870355d3e384bcad1ffd4af719ad59`. Original uploaded CD-MODE
 ### BR cumulative accounting
 
 **95/120 (79.17%)** source implemented + retained + documented; **80 code/fixture implemented (66.67%)**, 15 partial, 8 retained, 7 documented, 10 pending. This batch strengthens source implementation within 102/103/105 without upgrading their status; 067 remains measurement-conditional. Runtime and performance acceptance remain with the user.
+
+
+## Continuation BS — off-main Vehicle Intelligence analysis and request ownership
+
+Start HEAD \`2a9d8802cb34d7c823d6d40911638e152ed31b57\`; this batch continues the uploaded master plan revision (4). The user owns compilation, tests, performance measurement, simulator/device and vehicle acceptance.
+
+- \`dddb83e66fe16f863ac0f511b3d26fcf840910ae\`, \`0769acc87cfdd397f3e655f38b995cf6ab4b0838\`, \`ed8f5e1c4185d28fdce4f5e22c032c6db6b50b23\`, \`91d77fa63e62e4b180209d4976971053f70eae9b\`: 069/105, immutable health/road/trip/profile/twin snapshots now feed the existing Ride DNA projection and Vehicle Intelligence analyzer on one utility worker. Repository snapshots are still read on MainActor; the single-flight worker and one latest pending vehicle bound derived analysis. History revision, source invalidation and telemetry generation are rechecked before committing results; stale work is discarded. Ride projections are cached only for the accepted report and existing eight-vehicle limit. Existing one-second summary cache, ABS evidence checks, insight expiry, notification policy, source priorities, trip cap and raw/safety telemetry delivery are retained.
+- \`e5698d677eb0d525958ea8448aefa204e175df42\`, \`b96de7e3926d67195f81d7edda64902847215a51\`, \`d222131accdc43fbba933f351b1361264aa93c7e\`: Vehicle Twin now requests summary asynchronously, applies only a result matching the visible page generation and current vehicle, skips identical rendered summaries, and cancels owner-scoped callbacks on vehicle switch, disappearance and teardown. Synchronous repository reads remain cache-only and queue a miss instead of computing on MainActor.
+- No edits to BLE/OBD, vehicle protocol, capture/polling, source/freshness resolution, notification eligibility, dependencies, signing or project membership. The exact GitHub comparison from start HEAD is 7 commits, 2 Swift paths, 269 additions / 51 deletions; no protected-path match appears in this delta. This is compare-based path evidence, not a recursive freeze-manifest or target-membership run.
+- Source dispositions: 069 and the identified 105 full-analysis source gap advance to implemented within this scoped code review. 102/103 remain partial pending broader lifecycle/actor inventory; 067 remains conditional on measurement. Performance gain and cancellation/lifecycle behavior are not claimed verified.
+- No tests were added or run, and no Xcode build, Actions, simulator/device, vehicle or Instruments measurement was run. User acceptance remains pending.
+
+### BS cumulative accounting
+
+**97/120 (80.83%)** source implemented + retained + documented: **82 code/fixture implemented (68.33%)**, 13 partial, 8 retained, 7 documented, 10 pending. 069 and 105 advance for the identified source work; 102/103 remain partial and 067 remains measurement-conditional. This is not a claim that every task or all acceptance is complete.
