@@ -184,7 +184,8 @@ public actor PTDataPersistenceActor {
             throw PTDataPersistenceError.localWriteFailed(error.localizedDescription)
         }
 
-        guard syncToICloud else {
+        guard syncToICloud,
+              CDCapabilityPolicy.isAvailable(.iCloudDocuments) else {
             return PTDataPersistenceWriteResult(
                 fileName: validFileName,
                 localURL: localURL,
@@ -369,6 +370,16 @@ public actor PTDataPersistenceActor {
     // Retry the already committed local revision only. Never rewrite local data
     // or upload an obsolete snapshot after a newer local mutation or deletion.
     public func retryCloudWrite(fileName: String, revision: Int64) throws -> PTDataPersistenceWriteResult {
+        guard CDCapabilityPolicy.isAvailable(.iCloudDocuments) else {
+            let name = try validatedFileName(fileName)
+            return PTDataPersistenceWriteResult(
+                fileName: name,
+                localURL: localDirectoryURL.appendingPathComponent(name, isDirectory: false),
+                didWriteLocal: false,
+                didWriteCloud: false,
+                cloudErrorDescription: PTDataPersistenceError.iCloudUnavailable.localizedDescription
+            )
+        }
         let name = try validatedFileName(fileName)
         let localURL = localDirectoryURL.appendingPathComponent(name, isDirectory: false)
         guard committedRevisionByFileName[name] == revision,
