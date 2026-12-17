@@ -11,3 +11,9 @@ CODE_SIGN_ENTITLEMENTS =
 DEVELOPMENT_TEAM =
 PROVISIONING_PROFILE =
 PROVISIONING_PROFILE_SPECIFIER =
+
+// Explicitly omit the optional external weather credentials in local profiles.
+INFOPLIST_KEY_QWeatherPrivateKey =
+INFOPLIST_KEY_QWeatherProjectID =
+INFOPLIST_KEY_QWeatherKeyID =
+INFOPLIST_KEY_QWeatherHost =
