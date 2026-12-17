@@ -179,10 +179,17 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // EN: Configure one QWeather actor and inject it into every read-only weather service.
         // ES: Configura un solo actor de QWeather y lo inyecta en todos los servicios meteorológicos de solo lectura.
         // 中文：只初始化一个 QWeather actor，并将它注入所有只读天气服务。
+        guard let privateKey = qWeatherValue(forKey: "QWeatherPrivateKey"),
+              let projectID = qWeatherValue(forKey: "QWeatherProjectID"),
+              let keyID = qWeatherValue(forKey: "QWeatherKeyID"),
+              let host = qWeatherValue(forKey: "QWeatherHost") else {
+            PTLogger.warning("startup.weather_fallback.credentials_unavailable", category: .general)
+            return
+        }
         Task { @MainActor in
             do {
-                let jwt = JWTGenerator(privateKey: "MC4CAQAwBQYDK2VwBCIEIE/J2HAiPGXdCgaKWj8V9SNWngayd/UVVqKtdZ6wA4EZ", pid: "2C88VNJQXF", kid: "KMB2ME5R85")
-                let configuredService = try await QWeather.getInstance("nj5khxjpk2.re.qweatherapi.com")
+                let jwt = JWTGenerator(privateKey: privateKey, pid: projectID, kid: keyID)
+                let configuredService = try await QWeather.getInstance(host)
                     .setupTokenGenerator(jwt)
                     .setupLogEnable(true)
                 PTWeatherManager.shared.configureQWeather(configuredService)
