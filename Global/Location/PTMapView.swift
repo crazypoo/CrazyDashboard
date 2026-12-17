@@ -70,6 +70,7 @@ class PTMapView: UIView, MAMapViewDelegate {
     private weak var carPlayMapInstance: MAMapView?
     private var peerAvatarImages: [MCPeerID: UIImage] = [:]
     private var presentationObservers: [NSObjectProtocol] = []
+    private var mapAppearanceTask: Task<Void, Never>?
     private lazy var defaultPeerAvatar = UIImage(named: "placeholder")?.pt_toMapCircleAvatar()
     
     public override init(frame: CGRect) {
@@ -90,14 +91,10 @@ class PTMapView: UIView, MAMapViewDelegate {
             MainActor.assumeIsolated { self?.handleNavigationStateChange(notification) }
         })
         
-        PTGCDManager.shared.delayOnMain(time: 0.55) { [weak self] in
-            guard let self else { return }
-            if let map = self.phoneMapInstance { self.configureMapAppearance(map) }
-            if let map = self.carPlayMapInstance { self.configureMapAppearance(map) }
-        }
     }
     
     @MainActor deinit {
+        mapAppearanceTask?.cancel()
         presentationObservers.forEach { NotificationCenter.default.removeObserver($0) }
         NotificationCenter.default.removeObserver(self)
     }
@@ -112,6 +109,28 @@ class PTMapView: UIView, MAMapViewDelegate {
         
         // 1. 设置渐变蒙版的大小
         if gradientMaskLayer.frame != bounds { gradientMaskLayer.frame = bounds }
+    }
+
+    // EN: Scope the delayed language refresh to the map view's window lifetime.
+    // ES: Limita la actualización de idioma diferida al tiempo de vida de la vista en una ventana.
+    // 中文：延迟地图语言刷新仅在地图视图仍属于窗口时运行。
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        mapAppearanceTask?.cancel()
+        mapAppearanceTask = nil
+        guard window != nil else { return }
+
+        mapAppearanceTask = Task { @MainActor [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: 550_000_000)
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled, self.window != nil else { return }
+            if let map = self.phoneMapInstance { self.configureMapAppearance(map) }
+            if let map = self.carPlayMapInstance { self.configureMapAppearance(map) }
+            self.mapAppearanceTask = nil
+        }
     }
     
     func setNormalMapView() {
