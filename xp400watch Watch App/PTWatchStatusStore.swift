@@ -19,7 +19,9 @@ final class PTWatchStatusStore: NSObject, ObservableObject, WCSessionDelegate {
     private var lastReadinessHapticIdentifier: String?
 
     override init() {
-        let initialContext = WCSession.default.receivedApplicationContext
+        let initialContext = PTWidgetDataKeys.watchConnectivityReviewedAndAllowed
+            ? WCSession.default.receivedApplicationContext
+            : [:]
         let initialStatus = PTWidgetSharedStatus(applicationContext: initialContext) ?? .placeholder
         let initialNavigation = PTWatchRideAssistantState(applicationContext: initialContext) ?? .placeholder
         let initialReadiness = PTWatchReadinessStatus(applicationContext: initialContext) ?? .placeholder
@@ -31,7 +33,8 @@ final class PTWatchStatusStore: NSObject, ObservableObject, WCSessionDelegate {
 
         super.init()
 
-        guard WCSession.isSupported() else { return }
+        guard PTWidgetDataKeys.watchConnectivityReviewedAndAllowed,
+              WCSession.isSupported() else { return }
         session.delegate = self
         session.activate()
     }
@@ -41,13 +44,15 @@ final class PTWatchStatusStore: NSObject, ObservableObject, WCSessionDelegate {
         activationDidCompleteWith activationState: WCSessionActivationState,
         error: Error?
     ) {
-        guard activationState == .activated else { return }
+        guard PTWidgetDataKeys.watchConnectivityReviewedAndAllowed,
+              activationState == .activated else { return }
         Task { @MainActor [weak self] in
             self?.apply(applicationContext: session.receivedApplicationContext, playHaptic: false)
         }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        guard PTWidgetDataKeys.watchConnectivityReviewedAndAllowed else { return }
         Task { @MainActor [weak self] in
             self?.apply(applicationContext: applicationContext, playHaptic: true)
         }
@@ -57,6 +62,7 @@ final class PTWatchStatusStore: NSObject, ObservableObject, WCSessionDelegate {
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
 
     nonisolated func sessionDidDeactivate(_ session: WCSession) {
+        guard PTWidgetDataKeys.watchConnectivityReviewedAndAllowed else { return }
         session.activate()
     }
     #endif
