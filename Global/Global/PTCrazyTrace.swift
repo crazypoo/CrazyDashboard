@@ -740,7 +740,7 @@ public final class PTCrazyTraceReplayPlayer {
         lastTickAt = Date()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.tick()
             }
         }
