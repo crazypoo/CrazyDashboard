@@ -448,7 +448,7 @@ final class PTRideExperienceViewController: PTMotoBaseViewController {
         let connectivity = PTVehicleConnectivityCoordinator.shared
         let dashboardManager = PTBluetoothServerManager.shared
         let widgetStatus = PTWidgetSharedStatus.read(
-            from: UserDefaults(suiteName: PTWidgetDataKeys.appGroupID)
+            from: PTWidgetDataKeys.sharedDefaults()
         )
         let vehicle = connectivity.snapshot
         let telemetry = connectivity.telemetrySnapshot
