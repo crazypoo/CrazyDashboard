@@ -22,7 +22,7 @@ public actor PTFeatureSuggestionRepository {
 
     public func fetchVisible() async throws -> [PTFeatureSuggestion] {
         guard let configuration else { throw PTFeedbackError.cloudAccountUnavailable }
-        let container = PTCloudKitContainerProvider.makeContainer(
+        let container = try PTCloudKitContainerProvider.makeContainer(
             identifier: configuration.containerIdentifier
         )
         let database = container.publicCloudDatabase
@@ -90,7 +90,7 @@ public actor PTFeatureSuggestionRepository {
         suggestionID: String
     ) async throws -> (CKDatabase, CKRecord.ID)? {
         guard let configuration else { return nil }
-        let container = PTCloudKitContainerProvider.makeContainer(
+        let container = try PTCloudKitContainerProvider.makeContainer(
             identifier: configuration.containerIdentifier
         )
         guard try await container.accountStatus() == .available else { return nil }
