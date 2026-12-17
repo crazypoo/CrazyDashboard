@@ -204,6 +204,8 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
     private let navigationCoordinator = PTNavigationSessionCoordinator.shared
 
     private var blockObserverTokens: [NSObjectProtocol] = []
+    private var mapAppearanceWorkItem: DispatchWorkItem?
+    private var carPlayMapModeWorkItem: DispatchWorkItem?
     private var isNavigationViewVisible = false
     private var navigationLocationLeaseHeld = false
 
@@ -556,6 +558,8 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
     }()
 
     @MainActor deinit {
+        mapAppearanceWorkItem?.cancel()
+        carPlayMapModeWorkItem?.cancel()
         blockObserverTokens.forEach { NotificationCenter.default.removeObserver($0) }
         NotificationCenter.default.removeObserver(self)
         if navigationCoordinator.observer === self {
@@ -708,21 +712,34 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
                           isTalking: PTLocalIntercomManager.shared.isTalking,
                           otherMemberTalking:PTLocalIntercomManager.shared.otherMemberTalking)
         
-        PTGCDManager.shared.delayOnMain(time: 0.55) {
-            if !PTCarPlayManager.isCarPlayActive {
-                let flag = AMapLocationDataAvailableForCoordinate(PTLocationEngine.shared.lastLocation?.coordinate ?? .init(latitude: 0, longitude: 0))
-                self.amapNormalView.mapLanguage = flag ? 0 : 1
-                self.amapNormalView.mapType = .standardNight
-                self.amapView.mapLanguage = flag ? 0 : 1
-                self.amapView.mapType = .standardNight
-            }
-        }
+        scheduleMapAppearanceRefresh()
     }
     
+    private func scheduleMapAppearanceRefresh() {
+        mapAppearanceWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self, !PTCarPlayManager.isCarPlayActive else { return }
+            let flag = AMapLocationDataAvailableForCoordinate(
+                PTLocationEngine.shared.lastLocation?.coordinate ?? .init(latitude: 0, longitude: 0)
+            )
+            self.amapNormalView.mapLanguage = flag ? 0 : 1
+            self.amapNormalView.mapType = .standardNight
+            self.amapView.mapLanguage = flag ? 0 : 1
+            self.amapView.mapType = .standardNight
+            self.mapAppearanceWorkItem = nil
+        }
+        mapAppearanceWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: workItem)
+    }
+
     @objc func carplayViewLoad() {
-        PTGCDManager.shared.delayOnMain(time: 0.55, block: {
-            self.updateMapModeForCarPlayConnection(isActive: false)
-        })
+        carPlayMapModeWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            self?.updateMapModeForCarPlayConnection(isActive: false)
+            self?.carPlayMapModeWorkItem = nil
+        }
+        carPlayMapModeWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: workItem)
     }
     
     @objc private func handlePeerAvatarUpdate(_ notification: Notification) {
