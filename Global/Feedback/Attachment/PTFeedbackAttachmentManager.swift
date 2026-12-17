@@ -50,7 +50,8 @@ public actor PTFeedbackAttachmentManager {
     }
 
     public func flushPendingUploads() async {
-        guard let configuration, PTFeedbackConfiguration.isSubmissionEnabled(), !purgingPendingData else { return }
+        guard CDCapabilityPolicy.isAvailable(.cloudKit), let configuration,
+              PTFeedbackConfiguration.isSubmissionEnabled(), !purgingPendingData else { return }
         if flushing {
             flushRequestedWhileBusy = true
             return
