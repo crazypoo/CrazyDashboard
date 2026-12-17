@@ -1013,6 +1013,8 @@
 		D34B5AEEFEEEB370C9E04AED /* Pods-PTSpeed.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PTSpeed.debug.xcconfig"; path = "Target Support Files/Pods-PTSpeed/Pods-PTSpeed.debug.xcconfig"; sourceTree = "<group>"; };
 		FCB0604515CAED1E21FA36B8 /* Pods-PTSpeed.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PTSpeed.release.xcconfig"; path = "Target Support Files/Pods-PTSpeed/Pods-PTSpeed.release.xcconfig"; sourceTree = "<group>"; };
 		A11000000000000000000002 /* CDCapabilityRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CDCapabilityRuntime.swift; sourceTree = "<group>"; };
+		A11200000000000000000001 /* Debug-Unsigned.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug-Unsigned.xcconfig; sourceTree = "<group>"; };
+		A11200000000000000000002 /* Debug-Free.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug-Free.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -1978,6 +1980,8 @@
 			children = (
 				55F52C57303D4025007527C2 /* Debug.xcconfig */,
 				55F52C58303D4025007527C2 /* Release.xcconfig */,
+				A11200000000000000000001 /* Debug-Unsigned.xcconfig */,
+				A11200000000000000000002 /* Debug-Free.xcconfig */,
 				55F52C59303D4025007527C2 /* Secrets.example.xcconfig */,
 			);
 			path = Config;
@@ -3707,6 +3711,8 @@
 			buildConfigurations = (
 				55499E19301AFCEA00A1A2D9 /* Debug */,
 				55499E1A301AFCEA00A1A2D9 /* Release */,
+				A11100000000000000000003 /* Debug-Unsigned */,
+				A11100000000000000000004 /* Debug-Free */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -3716,6 +3722,8 @@
 			buildConfigurations = (
 				555DC84B303820E6002B003B /* Debug */,
 				555DC84C303820E6002B003B /* Release */,
+				A11100000000000000000005 /* Debug-Unsigned */,
+				A11100000000000000000006 /* Debug-Free */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -3725,6 +3733,8 @@
 			buildConfigurations = (
 				5577E5D32FD5C1DD0004733F /* Debug */,
 				5577E5D42FD5C1DD0004733F /* Release */,
+				A11100000000000000000001 /* Debug-Unsigned */,
+				A11100000000000000000002 /* Debug-Free */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -3734,6 +3744,8 @@
 			buildConfigurations = (
 				5577E64B2FD657040004733F /* Debug */,
 				5577E64C2FD657040004733F /* Release */,
+				A11100000000000000000007 /* Debug-Unsigned */,
+				A11100000000000000000008 /* Debug-Free */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -3743,6 +3755,8 @@
 			buildConfigurations = (
 				55F52C6A303D4025007527C2 /* Debug */,
 				55F52C6B303D4025007527C2 /* Release */,
+				A11100000000000000000009 /* Debug-Unsigned */,
+				A11100000000000000000010 /* Debug-Free */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
@@ -3752,6 +3766,8 @@
 			buildConfigurations = (
 				600000090000000000000080 /* Debug */,
 				600000090000000000000081 /* Release */,
+				A11100000000000000000011 /* Debug-Unsigned */,
+				A11100000000000000000012 /* Debug-Free */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
