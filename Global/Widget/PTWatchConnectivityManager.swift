@@ -20,9 +20,12 @@ public final class PTWatchConnectivityManager: NSObject, WCSessionDelegate {
     private let logger = Logger(subsystem: "com.cxl.xp400", category: "WatchConnectivity")
 
     private override init() {
-        latestContext = session.applicationContext
+        latestContext = CDCapabilityPolicy.isAvailable(.watchConnectivity)
+            ? session.applicationContext
+            : [:]
         super.init()
-        guard WCSession.isSupported() else { return }
+        guard CDCapabilityPolicy.isAvailable(.watchConnectivity),
+              WCSession.isSupported() else { return }
         session.delegate = self
         session.activate()
     }
@@ -114,6 +117,7 @@ public final class PTWatchConnectivityManager: NSObject, WCSessionDelegate {
     }
 
     private func mergeAndSend(_ values: [String: Any], removingKeys: [String] = []) {
+        guard CDCapabilityPolicy.isAvailable(.watchConnectivity) else { return }
         var merged = latestContext
         merged.merge(values) { _, newValue in newValue }
         for key in removingKeys { merged.removeValue(forKey: key) }
@@ -126,7 +130,8 @@ public final class PTWatchConnectivityManager: NSObject, WCSessionDelegate {
     }
 
     private func flushPendingContextIfPossible() {
-        guard WCSession.isSupported(), session.activationState == .activated,
+        guard CDCapabilityPolicy.isAvailable(.watchConnectivity),
+              WCSession.isSupported(), session.activationState == .activated,
               let context = pendingContext else { return }
         #if os(iOS)
         guard session.isPaired, session.isWatchAppInstalled else { return }
