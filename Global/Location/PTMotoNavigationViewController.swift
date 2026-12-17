@@ -678,7 +678,7 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
         blockObserverTokens.append(NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { [weak self] notification in
             guard let scene = notification.object as? UIScene,
                   scene.session.role == .carTemplateApplication else { return }
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.updateMapModeForCarPlayConnection(isActive: true)
             }
         })
@@ -686,7 +686,7 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
         blockObserverTokens.append(NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { [weak self] notification in
             guard let scene = notification.object as? UIScene,
                   scene.session.role == .carTemplateApplication else { return }
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 PTLogger.debug("carplay.presentation.disconnected", category: .ui)
                 self?.updateMapModeForCarPlayConnection(isActive: false)
             }
