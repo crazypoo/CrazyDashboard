@@ -17,6 +17,14 @@ public enum PTWidgetDataKeys {
     // ES: Conserva el identificador del App Group junto a las claves compartidas de todos los consumidores.
     // 中文：将所有状态消费者共用的 App Group 标识与共享键集中维护。
     nonisolated public static let appGroupID = "group.com.cxl.xp400"
+    // False until Apple confirms this project's App Group authorization; never remotely configurable.
+    nonisolated public static let appGroupSharingReviewedAndAllowed = false
+
+    nonisolated public static func sharedDefaults() -> UserDefaults? {
+        guard appGroupSharingReviewedAndAllowed else { return nil }
+        return UserDefaults(suiteName: appGroupID)
+    }
+
     nonisolated public static let fuelLevel = "widget_fuelLevel"
     nonisolated public static let tripKm = "widget_tripKm"
     nonisolated public static let isConnected = "widget_isConnected"
