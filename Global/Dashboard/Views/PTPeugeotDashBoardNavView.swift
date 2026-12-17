@@ -13,6 +13,7 @@ import SnapKit
 @MainActor
 class PTPeugeotDashBoardNavView: UIView {
     private var navigationObservers: [NSObjectProtocol] = []
+    private let arrivalTimeFormatter = DateFormatter()
     
     var navSuccess:PTActionTask?
     var currentRoadName:String = ""
@@ -170,10 +171,10 @@ class PTPeugeotDashBoardNavView: UIView {
         let routeDistanceLeast = CGFloat(naviInfo.routeRemainDistance) / 1000
         routeDistanceLabel.text = String(format: "%.1f km", routeDistanceLeast)
         let estimatedArrivalDate = Date().addingTimeInterval(TimeInterval(naviInfo.routeRemainTime))
-        let formatter = DateFormatter()
-        formatter.locale = Locale.current
-        formatter.dateFormat = "HH:mm"
-        arrivedTimeLabel.text = formatter.string(from: estimatedArrivalDate)
+        arrivalTimeFormatter.locale = Locale.current
+        arrivalTimeFormatter.timeZone = TimeZone.current
+        arrivalTimeFormatter.dateFormat = "HH:mm"
+        arrivedTimeLabel.text = arrivalTimeFormatter.string(from: estimatedArrivalDate)
         segmentRemainDistance(naviInfo: naviInfo)
         routeNameSet(naviInfo: naviInfo)
         navIcon.image = naviInfo.iconImage
