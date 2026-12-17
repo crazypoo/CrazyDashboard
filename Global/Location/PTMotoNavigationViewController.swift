@@ -533,9 +533,7 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
         view.addActionHandlers(handler: { sender in
             NotificationCenter.default.post(name: PTCarPlayStopNavNotification, object: nil)
             PTNavigationSessionCoordinator.shared.stop(reason: "carPlay")
-            PTGCDManager.shared.delayOnMain(time: 0.3, block: {
-                self.updateMapModeForCarPlayConnection(isActive: PTCarPlayManager.isCarPlayActive)
-            })
+            self.scheduleCarPlayMapModeRefresh(after: 0.3)
         })
         view.isEnabled = false
         view.bounds = .init(origin: .zero, size: .init(width: self.homeSize, height: self.homeSize))
@@ -735,16 +733,23 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: workItem)
     }
 
-    @objc func carplayViewLoad() {
+    private func scheduleCarPlayMapModeRefresh(after delay: TimeInterval, isActiveOverride: Bool? = nil) {
         carPlayMapModeWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
-                self?.updateMapModeForCarPlayConnection(isActive: false)
-                self?.carPlayMapModeWorkItem = nil
+                guard let self else { return }
+                self.carPlayMapModeWorkItem = nil
+                self.updateMapModeForCarPlayConnection(
+                    isActive: isActiveOverride ?? PTCarPlayManager.isCarPlayActive
+                )
             }
         }
         carPlayMapModeWorkItem = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: workItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+    }
+
+    @objc func carplayViewLoad() {
+        scheduleCarPlayMapModeRefresh(after: 0.55, isActiveOverride: false)
     }
     
     @objc private func handlePeerAvatarUpdate(_ notification: Notification) {
