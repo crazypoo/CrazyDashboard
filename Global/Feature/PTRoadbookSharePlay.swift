@@ -56,10 +56,15 @@ final class PTSharePlayRoadbookManager {
     private(set) var latestReceivedSnapshot: PTRoadbookShareSnapshot?
 
     private init() {
+        guard CDCapabilityPolicy.isAvailable(.groupActivities) else { return }
         startListening()
     }
 
     func share(roadbook: PTRoadbook, from presenter: UIViewController) {
+        guard CDCapabilityPolicy.isAvailable(.groupActivities) else {
+            presentStatus(key: "roadbook_shareplay_unavailable", presenter: presenter)
+            return
+        }
         let activity = PTRoadbookShareActivity(snapshot: PTRoadbookShareSnapshot(roadbook: roadbook))
         Task { @MainActor [weak self, weak presenter] in
             guard let self else { return }
@@ -88,7 +93,8 @@ final class PTSharePlayRoadbookManager {
     }
 
     private func startListening() {
-        guard sessionTask == nil else { return }
+        guard CDCapabilityPolicy.isAvailable(.groupActivities),
+              sessionTask == nil else { return }
         sessionTask = Task { @MainActor [weak self] in
             for await session in PTRoadbookShareActivity.sessions() {
                 guard let self else { return }
@@ -98,6 +104,10 @@ final class PTSharePlayRoadbookManager {
     }
 
     private func configure(_ session: GroupSession<PTRoadbookShareActivity>) {
+        guard CDCapabilityPolicy.isAvailable(.groupActivities) else {
+            session.leave()
+            return
+        }
         session.join()
         let messenger = GroupSessionMessenger(session: session)
         let receiveTask = Task { @MainActor [weak self, weak session] in
