@@ -21,7 +21,7 @@ public actor PTCloudKitFeedbackRepository {
             throw PTFeedbackError.storageFailure("加密反馈文件不存在。")
         }
 
-        let container = PTCloudKitContainerProvider.makeContainer(
+        let container = try PTCloudKitContainerProvider.makeContainer(
             identifier: configuration.cloudKit.containerIdentifier
         )
         let accountStatus = try await container.accountStatus()
@@ -69,7 +69,7 @@ public actor PTCloudKitFeedbackRepository {
     ) async throws -> [PTFeedbackRemoteStatus] {
         guard !feedbackIDs.isEmpty else { return [] }
 
-        let container = PTCloudKitContainerProvider.makeContainer(
+        let container = try PTCloudKitContainerProvider.makeContainer(
             identifier: configuration.cloudKit.containerIdentifier
         )
         let accountStatus = try await container.accountStatus()
