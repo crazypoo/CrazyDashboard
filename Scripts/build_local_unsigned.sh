@@ -27,10 +27,9 @@ fi
 cd "$repo_root"
 exec xcodebuild \
   -workspace CrazyDashboard.xcworkspace \
-  -scheme PTSpeed \
-  -configuration Debug \
+  -scheme "$scheme" \
+  -configuration "$configuration" \
   -destination 'generic/platform=iOS' \
-  -xcconfig "$xcconfig" \
   CODE_SIGNING_ALLOWED=NO \
   CODE_SIGNING_REQUIRED=NO \
   CODE_SIGN_IDENTITY= \
