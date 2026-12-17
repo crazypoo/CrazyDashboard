@@ -47,7 +47,6 @@ public actor PTCloudKitTelemetryUploader {
         _ envelope: PTTelemetryEnvelope,
         containerIdentifier: String
     ) async throws {
-        try CDServiceRegistry.require(.cloudKit)
         guard FileManager.default.fileExists(
             atPath:
                 envelope.payloadFileURL.path
@@ -56,9 +55,8 @@ public actor PTCloudKitTelemetryUploader {
                 .missingPayloadFile
         }
 
-        let container = CKContainer(
-            identifier:
-                containerIdentifier
+        let container = try PTCloudKitContainerProvider.makeContainer(
+            identifier: containerIdentifier
         )
 
         let status = try await container
