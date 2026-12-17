@@ -770,7 +770,7 @@ final class PTVehicleIntelligenceRepository: NSObject {
     private var lastNotificationSignature = ""
     private var lastPublishedSummary: PTVehicleIntelligenceSummary?
 
-    private typealias SummaryCompletion = @MainActor (PTVehicleIntelligenceSummary?) -> Void
+    typealias SummaryCompletion = @MainActor (PTVehicleIntelligenceSummary?) -> Void
 
     private override init() {
         super.init()
