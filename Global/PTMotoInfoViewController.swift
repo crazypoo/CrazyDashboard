@@ -1372,7 +1372,13 @@ extension PTMotoInfoViewController:PTMotionDelegate {
     func motionManager(_ manager: PooTools.PTMotion, didUpdateData data: PooTools.PTMotionData) { }
     
     func motionManager(_ manager: PTMotion, didChangeDataSource source: PTMotionDataSource) {
-        let isAirPods = source == .airpods
+        let isAirPods: Bool
+        switch source {
+        case .iphone:
+            isAirPods = false
+        case .airpods:
+            isAirPods = true
+        }
         DispatchQueue.main.async { [weak self] in
             self?.motionDeviceButton.isSelected = isAirPods
         }
