@@ -201,7 +201,6 @@ public final class PTVehicleConnectivityCoordinator: NSObject {
         try PTXP400BLETraceExport.exportReliabilityMetricsURL()
     }
 
-    private let widgetAppGroupID = PTWidgetDataKeys.appGroupID
     private let dashboardAutoSyncInterval: TimeInterval = 60
     private var dashboardBLELifecycle = PTXP400BLELifecycleMachine()
     // EN: Preserve the legacy 15-second connection contract through the centralized phase configuration.
