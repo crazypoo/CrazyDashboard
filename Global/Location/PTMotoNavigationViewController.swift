@@ -718,7 +718,9 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
     private func scheduleMapAppearanceRefresh() {
         mapAppearanceWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self, !PTCarPlayManager.isCarPlayActive else { return }
+            guard let self else { return }
+            self.mapAppearanceWorkItem = nil
+            guard !PTCarPlayManager.isCarPlayActive else { return }
             let flag = AMapLocationDataAvailableForCoordinate(
                 PTLocationEngine.shared.lastLocation?.coordinate ?? .init(latitude: 0, longitude: 0)
             )
