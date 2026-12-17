@@ -718,17 +718,18 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
     private func scheduleMapAppearanceRefresh() {
         mapAppearanceWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.mapAppearanceWorkItem = nil
-            guard !PTCarPlayManager.isCarPlayActive else { return }
-            let flag = AMapLocationDataAvailableForCoordinate(
-                PTLocationEngine.shared.lastLocation?.coordinate ?? .init(latitude: 0, longitude: 0)
-            )
-            self.amapNormalView.mapLanguage = flag ? 0 : 1
-            self.amapNormalView.mapType = .standardNight
-            self.amapView.mapLanguage = flag ? 0 : 1
-            self.amapView.mapType = .standardNight
-            self.mapAppearanceWorkItem = nil
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.mapAppearanceWorkItem = nil
+                guard !PTCarPlayManager.isCarPlayActive else { return }
+                let flag = AMapLocationDataAvailableForCoordinate(
+                    PTLocationEngine.shared.lastLocation?.coordinate ?? .init(latitude: 0, longitude: 0)
+                )
+                self.amapNormalView.mapLanguage = flag ? 0 : 1
+                self.amapNormalView.mapType = .standardNight
+                self.amapView.mapLanguage = flag ? 0 : 1
+                self.amapView.mapType = .standardNight
+            }
         }
         mapAppearanceWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: workItem)
@@ -737,8 +738,10 @@ class PTMotoNavigationViewController: PTMotoBaseViewController {
     @objc func carplayViewLoad() {
         carPlayMapModeWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
-            self?.updateMapModeForCarPlayConnection(isActive: false)
-            self?.carPlayMapModeWorkItem = nil
+            MainActor.assumeIsolated {
+                self?.updateMapModeForCarPlayConnection(isActive: false)
+                self?.carPlayMapModeWorkItem = nil
+            }
         }
         carPlayMapModeWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: workItem)
