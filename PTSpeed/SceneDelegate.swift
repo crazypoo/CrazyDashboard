@@ -60,6 +60,7 @@ class SceneDelegate: PTWindowSceneDelegate {
         PTMusicModuleBootstrap.start()
 
         Task {
+            guard CDCapabilityPolicy.isAvailable(.cloudKit) else { return }
             do {
                 let configuration =
                     try PTTelemetryConfiguration(
