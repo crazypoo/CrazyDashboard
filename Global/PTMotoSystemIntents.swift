@@ -51,7 +51,7 @@ public enum PTMotoSystemRouteRequest {
     // unchanged; this is not a cross-process transaction lock.
     nonisolated private static let handoffLock = NSLock()
     nonisolated private static var defaults: UserDefaults {
-        UserDefaults(suiteName: PTWidgetDataKeys.appGroupID) ?? .standard
+        PTWidgetDataKeys.sharedDefaults() ?? .standard
     }
 
     nonisolated public static func enqueue(_ destination: PTMotoSystemDestination) {
