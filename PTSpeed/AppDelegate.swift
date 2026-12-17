@@ -121,7 +121,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
         if CDCapabilityPolicy.isAvailable(.appGroups),
            CDCapabilityPolicy.isAvailable(.widget),
-           let sharedDefaults = UserDefaults(suiteName: PTWidgetDataKeys.appGroupID),
+           let sharedDefaults = PTWidgetDataKeys.sharedDefaults(),
            sharedDefaults.object(forKey: PTWidgetDataKeys.lastUpdateTime) != nil {
             PTWidgetDataManager.shared.updateLanguageIdentifier(requestedLanguage)
         }
