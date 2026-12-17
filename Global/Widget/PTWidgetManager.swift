@@ -26,6 +26,8 @@ public class PTWidgetDataManager: NSObject {
     private(set) var lastCloudSnapshotError: String?
     
     private var sharedDefaults: UserDefaults? {
+        guard CDCapabilityPolicy.isAvailable(.appGroups),
+              CDCapabilityPolicy.isAvailable(.widget) else { return nil }
         return UserDefaults(suiteName: appGroupID)
     }
     
@@ -63,6 +65,7 @@ public class PTWidgetDataManager: NSObject {
     }
 
     private func enqueueCloud(_ status: PTWidgetSharedStatus) {
+        guard CDCapabilityPolicy.isAvailable(.iCloudDocuments) else { return }
         cloudGeneration &+= 1
         cloudRetryTask?.cancel()
         cloudRetryTask = nil
@@ -75,6 +78,10 @@ public class PTWidgetDataManager: NSObject {
 
     private func drainCloudQueue() async {
         defer { cloudTask = nil }
+        guard CDCapabilityPolicy.isAvailable(.iCloudDocuments) else {
+            pendingCloudStatus = nil
+            return
+        }
         while let status = pendingCloudStatus {
             pendingCloudStatus = nil
             cloudRevision = max(cloudRevision + 1, Int64(Date().timeIntervalSince1970 * 1_000))
@@ -107,6 +114,7 @@ public class PTWidgetDataManager: NSObject {
     // Retry only the committed current revision, once, without re-writing the
     // local snapshot or delaying a newly queued publication.
     private func scheduleCloudRetry(generation: UInt64, revision: Int64) {
+        guard CDCapabilityPolicy.isAvailable(.iCloudDocuments) else { return }
         cloudRetryTask?.cancel()
         cloudRetryTask = Task { @MainActor [weak self] in
             do {
