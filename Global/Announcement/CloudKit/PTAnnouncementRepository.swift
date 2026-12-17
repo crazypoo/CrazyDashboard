@@ -20,7 +20,7 @@ public actor PTAnnouncementRepository {
 
     public func fetchActive() async throws -> [PTAnnouncement] {
         guard let configuration else { throw PTFeedbackError.cloudAccountUnavailable }
-        let container = PTCloudKitContainerProvider.makeContainer(
+        let container = try PTCloudKitContainerProvider.makeContainer(
             identifier: configuration.containerIdentifier
         )
         let database = container.publicCloudDatabase
