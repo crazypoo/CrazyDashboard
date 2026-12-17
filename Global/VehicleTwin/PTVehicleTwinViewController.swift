@@ -33,6 +33,7 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private let healthSummaryLabel = UILabel()
     private let roadSurfaceLabel = UILabel()
     private let intelligenceSummaryLabel = UILabel()
+    private let intelligenceSummaryRequestOwner = UUID()
     private var intelligenceRequestVehicleID: UUID?
     private var intelligenceRequestGeneration: UInt64 = 0
     private var displayedIntelligenceVehicleID: UUID?
@@ -144,6 +145,7 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
         isPresentingTwin = false
         intelligenceRequestGeneration &+= 1
         intelligenceRequestVehicleID = nil
+        PTVehicleIntelligenceRepository.shared.cancelSummaryRequest(owner: intelligenceSummaryRequestOwner)
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
             cancelTraceLoad()
             tracePicker = nil
@@ -443,6 +445,7 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     }
 
     @MainActor deinit {
+        PTVehicleIntelligenceRepository.shared.cancelSummaryRequest(owner: intelligenceSummaryRequestOwner)
         traceLoadTask?.cancel()
         roadImpactHideTask?.cancel()
         NotificationCenter.default.removeObserver(self)
@@ -614,6 +617,7 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
                 ?? PTMotorcycleGarageStore.shared.selectedVehicleID else {
             intelligenceRequestGeneration &+= 1
             intelligenceRequestVehicleID = nil
+            PTVehicleIntelligenceRepository.shared.cancelSummaryRequest(owner: intelligenceSummaryRequestOwner)
             displayedIntelligenceVehicleID = nil
             displayedIntelligenceSummary = nil
             setText(intelligenceSummaryLabel, PTDashboardConfig.languageFunc(text: "vehicle_intelligence_no_evidence"))
@@ -622,6 +626,7 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
 
         let repository = PTVehicleIntelligenceRepository.shared
         if let cached = repository.cachedSummary(for: vehicleID) {
+            repository.cancelSummaryRequest(owner: intelligenceSummaryRequestOwner)
             intelligenceRequestGeneration &+= 1
             intelligenceRequestVehicleID = nil
             applyVehicleIntelligenceSummary(cached, vehicleID: vehicleID)
@@ -640,11 +645,18 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
             setText(intelligenceSummaryLabel, PTDashboardConfig.languageFunc(text: "vehicle_intelligence_no_evidence"))
         }
 
+        if intelligenceRequestVehicleID != nil {
+            repository.cancelSummaryRequest(owner: intelligenceSummaryRequestOwner)
+            intelligenceRequestVehicleID = nil
+        }
         guard intelligenceRequestVehicleID != vehicleID else { return }
         intelligenceRequestGeneration &+= 1
         let requestGeneration = intelligenceRequestGeneration
         intelligenceRequestVehicleID = vehicleID
-        repository.requestSummary(for: vehicleID) { [weak self] summary in
+        repository.requestSummary(
+            for: vehicleID,
+            owner: intelligenceSummaryRequestOwner
+        ) { [weak self] summary in
             guard let self,
                   self.intelligenceRequestGeneration == requestGeneration,
                   self.intelligenceRequestVehicleID == vehicleID else { return }
