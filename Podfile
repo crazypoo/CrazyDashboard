@@ -2,6 +2,13 @@ platform :ios, '17.0'
 source 'https://github.com/CocoaPods/Specs.git'
 use_frameworks!
 
+project 'CrazyDashboard', {
+  'Debug' => :debug,
+  'Release' => :release,
+  'Debug-Unsigned' => :debug,
+  'Debug-Free' => :debug
+}
+
 post_install do |installer|
 
     installer.pods_project.targets.each do |target|
