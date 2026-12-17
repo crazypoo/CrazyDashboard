@@ -35,7 +35,7 @@ public actor PTFeedbackSubscriptionManager {
         feedbackID: UUID,
         configuration: PTFeedbackConfiguration
     ) async throws {
-        let container = PTCloudKitContainerProvider.makeContainer(
+        let container = try PTCloudKitContainerProvider.makeContainer(
             identifier: configuration.cloudKit.containerIdentifier
         )
         let database = container.publicCloudDatabase
