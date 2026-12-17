@@ -35,10 +35,8 @@ public actor PTCloudKitTelemetryUploader {
     public func accountStatus(
         containerIdentifier: String
     ) async throws -> CKAccountStatus {
-        try CDServiceRegistry.require(.cloudKit)
-        let container = CKContainer(
-            identifier:
-                containerIdentifier
+        let container = try PTCloudKitContainerProvider.makeContainer(
+            identifier: containerIdentifier
         )
 
         return try await container
