@@ -137,6 +137,7 @@ public final class PTLiveActivityManager: NSObject {
     
     /// 开始导航 Live Activity
     public func startNavigationActivity(destination: String, expectedArrival: Date) {
+        guard CDCapabilityPolicy.isAvailable(.liveActivities) else { return }
         navigationActivityGeneration &+= 1
         let generation = navigationActivityGeneration
         navigationCleanupTask?.cancel()
@@ -181,7 +182,8 @@ public final class PTLiveActivityManager: NSObject {
     
     /// 刷新导航实时数据 (在 AMapNaviDriveManager 的回调中调用)
     public func updateNavigationActivity(progress: Double, remainingKm: Double, expectedArrival: Date) {
-        guard currentNaviActivity != nil else { return }
+        guard CDCapabilityPolicy.isAvailable(.liveActivities),
+              currentNaviActivity != nil else { return }
         guard progress.isFinite, remainingKm.isFinite,
               expectedArrival.timeIntervalSinceReferenceDate.isFinite else { return }
         navigationPending.enqueue(MotoNaviAttributes.ContentState(
@@ -212,6 +214,7 @@ public final class PTLiveActivityManager: NSObject {
 
     /// 结束导航 Live Activity
     public func stopNavigationActivity() {
+        guard CDCapabilityPolicy.isAvailable(.liveActivities) else { return }
         navigationActivityGeneration &+= 1
         let generation = navigationActivityGeneration
         navigationCleanupTask?.cancel()
