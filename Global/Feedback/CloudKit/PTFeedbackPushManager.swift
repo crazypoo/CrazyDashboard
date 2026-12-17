@@ -20,11 +20,15 @@ final class PTFeedbackPushManager {
     private var foregroundRefreshTask: Task<Void, Never>?
 
     func registerForRemoteNotifications() {
+        guard CDCapabilityPolicy.isAvailable(.remoteNotifications),
+              CDCapabilityPolicy.isAvailable(.cloudKit) else { return }
         UIApplication.shared.registerForRemoteNotifications()
     }
 
     func canHandleRemoteNotification(_ userInfo: [AnyHashable: Any]) -> Bool {
-        guard let id = CKNotification(
+        guard CDCapabilityPolicy.isAvailable(.remoteNotifications),
+              CDCapabilityPolicy.isAvailable(.cloudKit),
+              let id = CKNotification(
             fromRemoteNotificationDictionary: userInfo
         )?.subscriptionID else { return false }
         return id.hasPrefix(PTFeedbackSubscriptionManager.subscriptionPrefix)
@@ -42,6 +46,7 @@ final class PTFeedbackPushManager {
     func refreshOnForeground() async {
         // Several iPhone scenes can activate together. Share one app-level reconciliation,
         // without coupling an existing consented upload to any particular UI scene.
+        guard CDCapabilityPolicy.isAvailable(.cloudKit) else { return }
         if let task = foregroundRefreshTask {
             await task.value
             return
