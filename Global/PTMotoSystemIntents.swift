@@ -45,7 +45,7 @@ public enum PTMotoSystemDestination: String, AppEnum, CaseIterable, Sendable {
 // 中文：App Group 中的记录只用于一次性页面交接，不包含任何车辆指令。
 @available(iOS 18.0, *)
 public enum PTMotoSystemRouteRequest {
-    nonisolated private static let key = "pt_moto_system_route_request"
+    nonisolated private static let key = CDLocalDataScope.current.namespacedKey("pt_moto_system_route_request")
     // Serializes the existing one-slot handoff within this process.
     // App Group storage and its existing cross-process contract remain
     // unchanged; this is not a cross-process transaction lock.
