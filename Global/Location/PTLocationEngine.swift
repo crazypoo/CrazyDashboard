@@ -408,7 +408,7 @@ public class PTLocationEngine: NSObject, AMapLocationManagerDelegate { // ðŸŒŸ ä
     private func currentWidgetVehicleValues() -> (fuelLevel: Int, tripKm: Double) {
         let latestData1 = PTBluetoothServerManager.shared.latestData1
         let storedStatus = PTWidgetSharedStatus.read(
-            from: UserDefaults(suiteName: PTWidgetDataKeys.appGroupID)
+            from: PTWidgetDataKeys.sharedDefaults()
         )
         return (
             latestData1.flatMap {
