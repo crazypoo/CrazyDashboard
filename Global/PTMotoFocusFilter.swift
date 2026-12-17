@@ -16,7 +16,7 @@ import Foundation
 public enum PTMotoFocusDisplayPreferences {
     nonisolated public static let didChangeNotification = Notification.Name("PTMotoFocusDisplayPreferencesDidChange")
 
-    nonisolated private static let compactDisplayKey = "pt_moto_focus_compact_display"
+    nonisolated private static let compactDisplayKey = CDLocalDataScope.current.namespacedKey("pt_moto_focus_compact_display")
     // Construct the suite handle in the caller's synchronous scope;
     // no shared non-Sendable reference crosses an actor boundary.
     nonisolated private static var defaults: UserDefaults {
