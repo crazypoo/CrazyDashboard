@@ -33,6 +33,10 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     private let healthSummaryLabel = UILabel()
     private let roadSurfaceLabel = UILabel()
     private let intelligenceSummaryLabel = UILabel()
+    private var intelligenceRequestVehicleID: UUID?
+    private var intelligenceRequestGeneration: UInt64 = 0
+    private var displayedIntelligenceVehicleID: UUID?
+    private var displayedIntelligenceSummary: PTVehicleIntelligenceSummary?
 
     private var selectedMode: PTVehicleTwinDisplayMode = .automatic
     private var currentSnapshot = PTVehicleTwinSnapshot.empty
@@ -138,6 +142,8 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         isPresentingTwin = false
+        intelligenceRequestGeneration &+= 1
+        intelligenceRequestVehicleID = nil
         if isMovingFromParent || isBeingDismissed || navigationController?.isBeingDismissed == true {
             cancelTraceLoad()
             tracePicker = nil
@@ -603,15 +609,68 @@ final class PTVehicleTwinViewController: PTMotoBaseViewController, UIDocumentPic
     // ES: El Twin recibe contexto breve y respaldado por evidencia sin convertir el renderizador en una animación de avería.
     // 中文：Twin 只接收简洁且有证据的上下文，不把渲染器变成故障动画。
     private func refreshVehicleIntelligenceSummary() {
+        guard isPresentingTwin else { return }
         guard let vehicleID = PTVehicleConnectivityCoordinator.shared.dashboardGarageVehicleID
                 ?? PTMotorcycleGarageStore.shared.selectedVehicleID else {
+            intelligenceRequestGeneration &+= 1
+            intelligenceRequestVehicleID = nil
+            displayedIntelligenceVehicleID = nil
+            displayedIntelligenceSummary = nil
             setText(intelligenceSummaryLabel, PTDashboardConfig.languageFunc(text: "vehicle_intelligence_no_evidence"))
             return
         }
-        guard let summary = PTVehicleIntelligenceRepository.shared.summary(for: vehicleID) else {
+
+        let repository = PTVehicleIntelligenceRepository.shared
+        if let cached = repository.cachedSummary(for: vehicleID) {
+            intelligenceRequestGeneration &+= 1
+            intelligenceRequestVehicleID = nil
+            applyVehicleIntelligenceSummary(cached, vehicleID: vehicleID)
+            return
+        }
+
+        if displayedIntelligenceVehicleID != vehicleID {
+            displayedIntelligenceVehicleID = nil
+            displayedIntelligenceSummary = nil
+            setText(intelligenceSummaryLabel, PTDashboardConfig.languageFunc(text: "vehicle_intelligence_no_evidence"))
+        } else if displayedIntelligenceSummary?.insights.contains(where: {
+            $0.expiresAt.map { $0 <= Date() } == true
+        }) == true {
+            displayedIntelligenceVehicleID = nil
+            displayedIntelligenceSummary = nil
+            setText(intelligenceSummaryLabel, PTDashboardConfig.languageFunc(text: "vehicle_intelligence_no_evidence"))
+        }
+
+        guard intelligenceRequestVehicleID != vehicleID else { return }
+        intelligenceRequestGeneration &+= 1
+        let requestGeneration = intelligenceRequestGeneration
+        intelligenceRequestVehicleID = vehicleID
+        repository.requestSummary(for: vehicleID) { [weak self] summary in
+            guard let self,
+                  self.intelligenceRequestGeneration == requestGeneration,
+                  self.intelligenceRequestVehicleID == vehicleID else { return }
+            self.intelligenceRequestVehicleID = nil
+            let currentVehicleID = PTVehicleConnectivityCoordinator.shared.dashboardGarageVehicleID
+                ?? PTMotorcycleGarageStore.shared.selectedVehicleID
+            guard self.isPresentingTwin, currentVehicleID == vehicleID else { return }
+            self.applyVehicleIntelligenceSummary(summary, vehicleID: vehicleID)
+        }
+    }
+
+    private func applyVehicleIntelligenceSummary(
+        _ summary: PTVehicleIntelligenceSummary?,
+        vehicleID: UUID
+    ) {
+        guard let summary else {
+            displayedIntelligenceVehicleID = nil
+            displayedIntelligenceSummary = nil
             setText(intelligenceSummaryLabel, PTDashboardConfig.languageFunc(text: "vehicle_intelligence_no_evidence"))
             return
         }
+        guard displayedIntelligenceVehicleID != vehicleID || displayedIntelligenceSummary != summary else {
+            return
+        }
+        displayedIntelligenceVehicleID = vehicleID
+        displayedIntelligenceSummary = summary
 
         let presentation = PTVehicleTwinIntelligenceAdapter.make(from: summary)
         let title = PTDashboardConfig.languageFunc(text: "vehicle_intelligence_summary")
