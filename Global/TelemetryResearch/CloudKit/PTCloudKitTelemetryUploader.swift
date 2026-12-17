@@ -35,6 +35,7 @@ public actor PTCloudKitTelemetryUploader {
     public func accountStatus(
         containerIdentifier: String
     ) async throws -> CKAccountStatus {
+        try CDServiceRegistry.require(.cloudKit)
         let container = CKContainer(
             identifier:
                 containerIdentifier
@@ -48,7 +49,7 @@ public actor PTCloudKitTelemetryUploader {
         _ envelope: PTTelemetryEnvelope,
         containerIdentifier: String
     ) async throws {
-
+        try CDServiceRegistry.require(.cloudKit)
         guard FileManager.default.fileExists(
             atPath:
                 envelope.payloadFileURL.path
