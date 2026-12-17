@@ -19,6 +19,7 @@ public enum PTWidgetDataKeys {
     nonisolated public static let appGroupID = "group.com.cxl.xp400"
     // False until Apple confirms this project's App Group authorization; never remotely configurable.
     nonisolated public static let appGroupSharingReviewedAndAllowed = false
+    nonisolated public static let watchConnectivityReviewedAndAllowed = false
 
     nonisolated public static func sharedDefaults() -> UserDefaults? {
         guard appGroupSharingReviewedAndAllowed else { return nil }
