@@ -32,6 +32,7 @@ public class PTCarPlayManager: NSObject {
 }
 
 class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
+    private var mapModeRefreshWorkItem: DispatchWorkItem?
 
     private var blockObserverTokens: [NSObjectProtocol] = []
 
@@ -114,6 +115,17 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
     
     func carplayIsNotInBackground() {
         updateMapModeForCarPlayConnection(isActive: true)
+    }
+
+    private func scheduleMapModeRefresh() {
+        mapModeRefreshWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.mapModeRefreshWorkItem = nil
+            self.updateMapModeForCarPlayConnection(isActive: PTCarPlayManager.isCarPlayActive)
+        }
+        mapModeRefreshWorkItem = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: workItem)
     }
     
     private func updateMapModeForCarPlayConnection(isActive: Bool) {
@@ -248,9 +260,7 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
                 make.edges.equalToSuperview()
             }
         }
-        PTGCDManager.shared.delayOnMain(time: 0.35) {
-            self.updateMapModeForCarPlayConnection(isActive: PTCarPlayManager.isCarPlayActive)
-        }
+        scheduleMapModeRefresh()
         switch orientationMask {
         case .landscapeRight:
             dashBoard.speedometer.snp.remakeConstraints { make in
@@ -275,6 +285,7 @@ class PTDashBoardBaseBoardViewController: PTMotoBaseViewController {
     }
             
     @MainActor deinit {
+        mapModeRefreshWorkItem?.cancel()
         blockObserverTokens.forEach { NotificationCenter.default.removeObserver($0) }
         NotificationCenter.default.removeObserver(self)
     }    
