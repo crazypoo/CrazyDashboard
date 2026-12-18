@@ -1,15 +1,13 @@
-// Free-development compile profile. Signing stays disabled until Apple confirms this project may use it.
-// Do not add a Team ID, provisioning profile, production secret, or capability here.
+// Free-development profile: Xcode-managed Apple Development signing for local device runs.
+// Entitlements remain empty so this profile does not request paid Apple capabilities.
 #include "../../Pods/Target Support Files/Pods-PTSpeed/Pods-PTSpeed.debug.xcconfig"
 
 YMOBD_FIRMWARE_API_BASE_URL = https:/$()/ymobd.com
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = CD_FREE_DEVELOPMENT
-CODE_SIGNING_ALLOWED = NO
-CODE_SIGNING_REQUIRED = NO
-CODE_SIGN_IDENTITY =
+CODE_SIGN_STYLE = Automatic
+CODE_SIGNING_ALLOWED = YES
+CODE_SIGNING_REQUIRED = YES
+CODE_SIGN_IDENTITY = Apple Development
 CODE_SIGN_ENTITLEMENTS =
-DEVELOPMENT_TEAM =
-PROVISIONING_PROFILE =
-PROVISIONING_PROFILE_SPECIFIER =
 
 // Explicitly omit the optional external weather credentials in local profiles.
