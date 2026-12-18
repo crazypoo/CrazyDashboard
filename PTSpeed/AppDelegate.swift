@@ -145,13 +145,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         )
         
         PTAppBaseConfig.share.viewControllerBaseBackgroundColor = .black
+        var motion = PTTabBarSelectionAnimationConfiguration.water
+        motion.allowsInteractiveDragging = true
+        PTAppBaseConfig.share.tabBarSelectionAnimationConfiguration = motion
         PTAppBaseConfig.share.tab26Mode = true
         PTAppBaseConfig.share.tabbarMetailMode = true
         PTAppBaseConfig.share.tabSelectedMetailColor = .grayCA
-        PTAppBaseConfig.share.tabTopSpacing = deviceInfo.isFaceIDCapable ? 12 : 2.5
-        PTAppBaseConfig.share.tabBottomSpacing = deviceInfo.isFaceIDCapable ? 12 : 2.5
-        PTAppBaseConfig.share.tab26BottomSpacing = deviceInfo.isFaceIDCapable ? PTAppBaseConfig.share.tab26BottomSpacing : 0
-        PTAppBaseConfig.share.tabContentSpacing = 2
+        PTAppBaseConfig.share.tabTopSpacing = 4.adapter
+        PTAppBaseConfig.share.tabBottomSpacing = 4.adapter
+        PTAppBaseConfig.share.tab26BottomSpacing = 20.adapter
+        PTAppBaseConfig.share.tabContentSpacing = 1.adapter
         PTAppBaseConfig.share.tabNormalFont = .appfont(size: 10.adapter)
         PTAppBaseConfig.share.tabSelectedFont = .appfont(size: 10.adapter,bold:true)
         PTAppBaseConfig.share.tabNormalColor = .gray7F

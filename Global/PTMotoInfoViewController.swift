@@ -562,16 +562,11 @@ class PTMotoInfoViewController: PTMotoBaseViewController, PTVehicleTelemetryCons
             }
         }
         
-         PTMotion.shared.addDelegate(self)
+        PTMotion.shared.addDelegate(self)
         NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(introductionSceneDidActivate(_:)), name: UIScene.didActivateNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(garageDidChange), name: PTMotorcycleGarageStore.didChangeNotification, object: nil)
-        NotificationCenter.default.addObserver(
-            self,
-            selector: #selector(dashboardThemeDidChange(_:)),
-            name: PTDashboardThemeEngine.didChange,
-            object: dashboardThemeEngine
-        )
+        NotificationCenter.default.addObserver(self, selector: #selector(dashboardThemeDidChange(_:)), name: PTDashboardThemeEngine.didChange, object: dashboardThemeEngine)
         setupMusicDashboard()
     }
 
