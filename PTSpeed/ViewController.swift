@@ -74,9 +74,9 @@ final class ViewController: UIViewController {
                 PTLogger.debug("carplay.phone.connection_changed", category: .ui)
                 
                 if PTDashboardConfig.shared.naving,PTDashboardConfig.shared.blueConnected {
-                    updateMapModeForCarPlayConnection(isActive: false)
+                    self.updateMapModeForCarPlayConnection(isActive: false)
                 } else {
-                    updateMapModeForCarPlayConnection(isActive: PTCarPlayManager.isCarPlayActive)
+                    self.updateMapModeForCarPlayConnection(isActive: PTCarPlayManager.isCarPlayActive)
                 }
             }
         })
