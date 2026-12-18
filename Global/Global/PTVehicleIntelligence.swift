@@ -766,6 +766,7 @@ final class PTVehicleIntelligenceRepository: NSObject {
     private var pendingAnalysisVehicleID: UUID?
     private var analysisGeneration: UInt64 = 0
     private var pendingSummaryCompletions: [UUID: [UUID: SummaryCompletion]] = [:]
+    private let repositorySummaryRequestOwner = UUID()
     private var didStart = false
     private var lastNotificationSignature = ""
     private var lastPublishedSummary: PTVehicleIntelligenceSummary?
@@ -870,13 +871,14 @@ final class PTVehicleIntelligenceRepository: NSObject {
     }
 
     private func recomputeCurrent() {
+        cancelSummaryRequest(owner: repositorySummaryRequestOwner)
         guard let vehicleID = currentVehicleID else {
             analysisGeneration &+= 1
             lastSummary = nil
             lastPublishedSummary = nil
             return
         }
-        requestSummary(for: vehicleID) { [weak self] summary in
+        requestSummary(for: vehicleID, owner: repositorySummaryRequestOwner) { [weak self] summary in
             guard let self, let summary else { return }
             self.publishCurrent(summary, vehicleID: vehicleID)
         }
@@ -950,14 +952,15 @@ final class PTVehicleIntelligenceRepository: NSObject {
         let twin = twinForVehicle(vehicleID, now: now)
         let reports = Array(PTTripManager.shared.historyReports(vehicleID: vehicleID).prefix(48))
         let latestReport = reports.sorted(by: { $0.endTime < $1.endTime }).last
-        let cachedProjection = latestReport.flatMap { latest in
-            guard latest.endTime.addingTimeInterval(24 * 60 * 60) > now,
-                  let cached = rideProjections[vehicleID],
-                  cached.reportID == latest.id,
-                  cached.vehicleID == latest.vehicleID else {
-                return nil
-            }
-            return cached
+        let cachedProjection: PTRideDNAIntelligenceProjection?
+        if let latestReport,
+           latestReport.endTime.addingTimeInterval(24 * 60 * 60) > now,
+           let cached = rideProjections[vehicleID],
+           cached.reportID == latestReport.id,
+           cached.vehicleID == latestReport.vehicleID {
+            cachedProjection = cached
+        } else {
+            cachedProjection = nil
         }
         let input = PTVehicleIntelligenceInput(
             vehicleID: vehicleID,
