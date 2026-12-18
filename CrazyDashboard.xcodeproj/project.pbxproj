@@ -419,7 +419,7 @@
 		6B0000010000000000000001 /* PTBuild68OBDDeepDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0000020000000000000001 /* PTBuild68OBDDeepDiagnostics.swift */; };
 		6B0000010000000000000002 /* PTBuild68OBDDeepDiagnosticsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B0000020000000000000002 /* PTBuild68OBDDeepDiagnosticsTests.swift */; };
 		6C0000010000000000000001 /* PTXP400SemanticEvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C0000020000000000000001 /* PTXP400SemanticEvidence.swift */; };
-		6C0000010000000000000002 /* ../ELM327/PTBuild69OBDProtocolLayers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C0000020000000000000002 /* ../ELM327/PTBuild69OBDProtocolLayers.swift */; };
+		6C0000010000000000000002 /* PTBuild69OBDProtocolLayers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C0000020000000000000002 /* PTBuild69OBDProtocolLayers.swift */; };
 		6C0000010000000000000003 /* PTBuild69ProtocolIntelligence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C0000020000000000000003 /* PTBuild69ProtocolIntelligence.swift */; };
 		6C0000010000000000000004 /* PTBuild69ProtocolSemanticTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C0000020000000000000004 /* PTBuild69ProtocolSemanticTests.swift */; };
 		6C0000010000000000000005 /* PTBuild69Replay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C0000020000000000000005 /* PTBuild69Replay.swift */; };
@@ -433,12 +433,12 @@
 		710000010000000000000002 /* PTXP400TwinView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710000020000000000000002 /* PTXP400TwinView.swift */; };
 		710000010000000000000003 /* PTVehicleTwinViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710000020000000000000003 /* PTVehicleTwinViewController.swift */; };
 		710000010000000000000004 /* PTVehicleTwinTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 710000020000000000000004 /* PTVehicleTwinTests.swift */; };
-		710000010000000000000005 /* Assets/XP400Twin2DAssets in Resources */ = {isa = PBXBuildFile; fileRef = 710000020000000000000005 /* Assets/XP400Twin2DAssets */; };
+		710000010000000000000005 /* XP400Twin2DAssets in Resources */ = {isa = PBXBuildFile; fileRef = 710000020000000000000005 /* XP400Twin2DAssets */; };
 		720000010000000000000001 /* PTVehicleTwinDisplayMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 720000020000000000000001 /* PTVehicleTwinDisplayMode.swift */; };
 		720000010000000000000002 /* PTVehicleTwin3DAsset.swift in Sources */ = {isa = PBXBuildFile; fileRef = 720000020000000000000002 /* PTVehicleTwin3DAsset.swift */; };
 		720000010000000000000003 /* PTVehicleTwin3DView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 720000020000000000000003 /* PTVehicleTwin3DView.swift */; };
 		720000010000000000000004 /* PTVehicleTwin3DTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 720000020000000000000004 /* PTVehicleTwin3DTests.swift */; };
-		720000010000000000000005 /* Assets/XP400Twin3DAssets in Resources */ = {isa = PBXBuildFile; fileRef = 720000020000000000000005 /* Assets/XP400Twin3DAssets */; };
+		720000010000000000000005 /* XP400Twin3DAssets in Resources */ = {isa = PBXBuildFile; fileRef = 720000020000000000000005 /* XP400Twin3DAssets */; };
 		720000010000000000000010 /* SceneKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 720000020000000000000010 /* SceneKit.framework */; };
 		780000010000000000000001 /* PTVehicleHealthTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 780000020000000000000001 /* PTVehicleHealthTimeline.swift */; };
 		780000010000000000000002 /* PTVehicleHealthViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 780000020000000000000002 /* PTVehicleHealthViewController.swift */; };
@@ -465,6 +465,8 @@
 		840000010000000000000005 /* PTPitWallBuild84Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 840000020000000000000005 /* PTPitWallBuild84Tests.swift */; };
 		850000010000000000000001 /* PTVehicleIntelligence.swift in Sources */ = {isa = PBXBuildFile; fileRef = 850000020000000000000001 /* PTVehicleIntelligence.swift */; };
 		850000010000000000000002 /* PTVehicleIntelligenceBuild85Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 850000020000000000000002 /* PTVehicleIntelligenceBuild85Tests.swift */; };
+		A11000000000000000000001 /* CDCapabilityRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11000000000000000000002 /* CDCapabilityRuntime.swift */; };
+		A11000000000000000000004 /* CDCapabilityRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11000000000000000000002 /* CDCapabilityRuntime.swift */; };
 		CD9000000000000000000003 /* CrazyDashboardPToolsCompatibility in Frameworks */ = {isa = PBXBuildFile; productRef = CD9000000000000000000002 /* CrazyDashboardPToolsCompatibility */; };
 		CD9000000000000000000005 /* CrazyDashboardPToolsCompatibility in Frameworks */ = {isa = PBXBuildFile; productRef = CD9000000000000000000004 /* CrazyDashboardPToolsCompatibility */; };
 		CD9100000000000000000011 /* PToolsTheme in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000010 /* PToolsTheme */; };
@@ -481,8 +483,6 @@
 		CD9100000000000000000051 /* PToolsDate in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000050 /* PToolsDate */; };
 		CD9100000000000000000053 /* PToolsModelCore in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000052 /* PToolsModelCore */; };
 		CD9100000000000000000055 /* PooToolsMotion in Frameworks */ = {isa = PBXBuildFile; productRef = CD9100000000000000000054 /* PooToolsMotion */; };
-		A11000000000000000000001 /* CDCapabilityRuntime.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11000000000000000000002 /* CDCapabilityRuntime.swift */; };
-		A11000000000000000000004 /* CDCapabilityRuntime.swift in Widget Sources */ = {isa = PBXBuildFile; fileRef = A11000000000000000000002 /* CDCapabilityRuntime.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -560,6 +560,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		14325402E15E533C897BCB60 /* Pods-PTSpeed.debug-unsigned.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PTSpeed.debug-unsigned.xcconfig"; path = "Target Support Files/Pods-PTSpeed/Pods-PTSpeed.debug-unsigned.xcconfig"; sourceTree = "<group>"; };
 		2567A83A06A2B2498B880D19 /* Pods-CrazyDashboard.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-CrazyDashboard.release.xcconfig"; path = "Target Support Files/Pods-CrazyDashboard/Pods-CrazyDashboard.release.xcconfig"; sourceTree = "<group>"; };
 		33464FDDE31899C7F87FB6EC /* Pods_PTSpeed.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_PTSpeed.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		5512F331302B7F26001AFED4 /* PTOBDCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTOBDCommand.swift; sourceTree = "<group>"; };
@@ -964,7 +965,7 @@
 		6B0000020000000000000001 /* PTBuild68OBDDeepDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTBuild68OBDDeepDiagnostics.swift; sourceTree = "<group>"; };
 		6B0000020000000000000002 /* PTBuild68OBDDeepDiagnosticsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTBuild68OBDDeepDiagnosticsTests.swift; sourceTree = "<group>"; };
 		6C0000020000000000000001 /* PTXP400SemanticEvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTXP400SemanticEvidence.swift; sourceTree = "<group>"; };
-		6C0000020000000000000002 /* ../ELM327/PTBuild69OBDProtocolLayers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../ELM327/PTBuild69OBDProtocolLayers.swift; sourceTree = "<group>"; };
+		6C0000020000000000000002 /* PTBuild69OBDProtocolLayers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ../ELM327/PTBuild69OBDProtocolLayers.swift; sourceTree = "<group>"; };
 		6C0000020000000000000003 /* PTBuild69ProtocolIntelligence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTBuild69ProtocolIntelligence.swift; sourceTree = "<group>"; };
 		6C0000020000000000000004 /* PTBuild69ProtocolSemanticTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTBuild69ProtocolSemanticTests.swift; sourceTree = "<group>"; };
 		6C0000020000000000000005 /* PTBuild69Replay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTBuild69Replay.swift; sourceTree = "<group>"; };
@@ -978,12 +979,12 @@
 		710000020000000000000002 /* PTXP400TwinView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTXP400TwinView.swift; sourceTree = "<group>"; };
 		710000020000000000000003 /* PTVehicleTwinViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTVehicleTwinViewController.swift; sourceTree = "<group>"; };
 		710000020000000000000004 /* PTVehicleTwinTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTVehicleTwinTests.swift; sourceTree = "<group>"; };
-		710000020000000000000005 /* Assets/XP400Twin2DAssets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Assets/XP400Twin2DAssets; sourceTree = "<group>"; };
+		710000020000000000000005 /* XP400Twin2DAssets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Assets/XP400Twin2DAssets; sourceTree = "<group>"; };
 		720000020000000000000001 /* PTVehicleTwinDisplayMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTVehicleTwinDisplayMode.swift; sourceTree = "<group>"; };
 		720000020000000000000002 /* PTVehicleTwin3DAsset.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTVehicleTwin3DAsset.swift; sourceTree = "<group>"; };
 		720000020000000000000003 /* PTVehicleTwin3DView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTVehicleTwin3DView.swift; sourceTree = "<group>"; };
 		720000020000000000000004 /* PTVehicleTwin3DTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTVehicleTwin3DTests.swift; sourceTree = "<group>"; };
-		720000020000000000000005 /* Assets/XP400Twin3DAssets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Assets/XP400Twin3DAssets; sourceTree = "<group>"; };
+		720000020000000000000005 /* XP400Twin3DAssets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Assets/XP400Twin3DAssets; sourceTree = "<group>"; };
 		720000020000000000000010 /* SceneKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SceneKit.framework; path = System/Library/Frameworks/SceneKit.framework; sourceTree = SDKROOT; };
 		780000020000000000000001 /* PTVehicleHealthTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTVehicleHealthTimeline.swift; sourceTree = "<group>"; };
 		780000020000000000000002 /* PTVehicleHealthViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTVehicleHealthViewController.swift; sourceTree = "<group>"; };
@@ -1010,12 +1011,13 @@
 		840000020000000000000005 /* PTPitWallBuild84Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTPitWallBuild84Tests.swift; sourceTree = "<group>"; };
 		850000020000000000000001 /* PTVehicleIntelligence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTVehicleIntelligence.swift; sourceTree = "<group>"; };
 		850000020000000000000002 /* PTVehicleIntelligenceBuild85Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PTVehicleIntelligenceBuild85Tests.swift; sourceTree = "<group>"; };
+		A11000000000000000000002 /* CDCapabilityRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CDCapabilityRuntime.swift; sourceTree = "<group>"; };
+		A11200000000000000000001 /* Debug-Unsigned.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Debug-Unsigned.xcconfig"; sourceTree = "<group>"; };
+		A11200000000000000000002 /* Debug-Free.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = "Debug-Free.xcconfig"; sourceTree = "<group>"; };
 		D09A390A369C6CD52A68264C /* Pods-CrazyDashboard.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-CrazyDashboard.debug.xcconfig"; path = "Target Support Files/Pods-CrazyDashboard/Pods-CrazyDashboard.debug.xcconfig"; sourceTree = "<group>"; };
 		D34B5AEEFEEEB370C9E04AED /* Pods-PTSpeed.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PTSpeed.debug.xcconfig"; path = "Target Support Files/Pods-PTSpeed/Pods-PTSpeed.debug.xcconfig"; sourceTree = "<group>"; };
 		FCB0604515CAED1E21FA36B8 /* Pods-PTSpeed.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PTSpeed.release.xcconfig"; path = "Target Support Files/Pods-PTSpeed/Pods-PTSpeed.release.xcconfig"; sourceTree = "<group>"; };
-		A11000000000000000000002 /* CDCapabilityRuntime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CDCapabilityRuntime.swift; sourceTree = "<group>"; };
-		A11200000000000000000001 /* Debug-Unsigned.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug-Unsigned.xcconfig; sourceTree = "<group>"; };
-		A11200000000000000000002 /* Debug-Free.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Debug-Free.xcconfig; sourceTree = "<group>"; };
+		FD8D593ABDD9C56565569C4E /* Pods-PTSpeed.debug-free.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-PTSpeed.debug-free.xcconfig"; path = "Target Support Files/Pods-PTSpeed/Pods-PTSpeed.debug-free.xcconfig"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -1039,6 +1041,8 @@
 		};
 		555DC840303820E3002B003B /* xp400watch Watch App */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
 			path = "xp400watch Watch App";
 			sourceTree = "<group>";
 		};
@@ -1884,7 +1888,7 @@
 				55F52C71303D4025007527C2 /* PTOBDiagnosticAddress.swift */,
 				55F1E2F43026D2020032EAD5 /* PTUDSDiagnosticService.swift */,
 				6B0000020000000000000001 /* PTBuild68OBDDeepDiagnostics.swift */,
-				6C0000020000000000000002 /* ../ELM327/PTBuild69OBDProtocolLayers.swift */,
+				6C0000020000000000000002 /* PTBuild69OBDProtocolLayers.swift */,
 				600000020000000000000351 /* PTOBDBusLease.swift */,
 				600000020000000000000352 /* PTOBDCommandClassifier.swift */,
 				600000020000000000000354 /* PTOBDCompatibilityGateway.swift */,
@@ -2051,6 +2055,8 @@
 				2567A83A06A2B2498B880D19 /* Pods-CrazyDashboard.release.xcconfig */,
 				D34B5AEEFEEEB370C9E04AED /* Pods-PTSpeed.debug.xcconfig */,
 				FCB0604515CAED1E21FA36B8 /* Pods-PTSpeed.release.xcconfig */,
+				14325402E15E533C897BCB60 /* Pods-PTSpeed.debug-unsigned.xcconfig */,
+				FD8D593ABDD9C56565569C4E /* Pods-PTSpeed.debug-free.xcconfig */,
 			);
 			path = Pods;
 			sourceTree = "<group>";
@@ -2283,11 +2289,11 @@
 				710000020000000000000001 /* PTVehicleTwin.swift */,
 				710000020000000000000002 /* PTXP400TwinView.swift */,
 				710000020000000000000003 /* PTVehicleTwinViewController.swift */,
-				710000020000000000000005 /* Assets/XP400Twin2DAssets */,
+				710000020000000000000005 /* XP400Twin2DAssets */,
 				720000020000000000000001 /* PTVehicleTwinDisplayMode.swift */,
 				720000020000000000000002 /* PTVehicleTwin3DAsset.swift */,
 				720000020000000000000003 /* PTVehicleTwin3DView.swift */,
-				720000020000000000000005 /* Assets/XP400Twin3DAssets */,
+				720000020000000000000005 /* XP400Twin3DAssets */,
 			);
 			path = VehicleTwin;
 			sourceTree = "<group>";
@@ -2303,6 +2309,14 @@
 			path = PTPitWall;
 			sourceTree = "<group>";
 		};
+		A11000000000000000000003 /* Capabilities */ = {
+			isa = PBXGroup;
+			children = (
+				A11000000000000000000002 /* CDCapabilityRuntime.swift */,
+			);
+			path = Capabilities;
+			sourceTree = "<group>";
+		};
 		C8AF0651275D1EA16545F01B /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
@@ -2316,14 +2330,6 @@
 				600000020000000000000410 /* Security.framework */,
 			);
 			name = Frameworks;
-			sourceTree = "<group>";
-		};
-		A11000000000000000000003 /* Capabilities */ = {
-			isa = PBXGroup;
-			children = (
-				A11000000000000000000002 /* CDCapabilityRuntime.swift */,
-			);
-			path = Capabilities;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -2500,7 +2506,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				55E61690301B45B50075F883 /* XCRemoteSwiftPackageReference "qweather-ios-sdk" */,
-				CD9000000000000000000001 /* XCLocalSwiftPackageReference "Packages/PToolsCompatibility" */,
+				CD9000000000000000000001 /* XCLocalSwiftPackageReference "PToolsCompatibility" */,
 				CD9100000000000000000001 /* XCRemoteSwiftPackageReference "PTools" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -2541,8 +2547,8 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				710000010000000000000005 /* Assets/XP400Twin2DAssets in Resources */,
-				720000010000000000000005 /* Assets/XP400Twin3DAssets in Resources */,
+				710000010000000000000005 /* XP400Twin2DAssets in Resources */,
+				720000010000000000000005 /* XP400Twin3DAssets in Resources */,
 				55F503AC300FBDCE00C5D085 /* GlobalAssets.xcassets in Resources */,
 				5598676E3011C9720049684D /* Settings.bundle in Resources */,
 				55F52C4D303D4025007527C2 /* Assets.xcassets in Resources */,
@@ -2601,13 +2607,9 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-PTSpeed/Pods-PTSpeed-frameworks-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Embed Pods Frameworks";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-PTSpeed/Pods-PTSpeed-frameworks-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -2644,13 +2646,9 @@
 			inputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-PTSpeed/Pods-PTSpeed-resources-${CONFIGURATION}-input-files.xcfilelist",
 			);
-			inputPaths = (
-			);
 			name = "[CP] Copy Pods Resources";
 			outputFileListPaths = (
 				"${PODS_ROOT}/Target Support Files/Pods-PTSpeed/Pods-PTSpeed-resources-${CONFIGURATION}-output-files.xcfilelist",
-			);
-			outputPaths = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -2664,7 +2662,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A11000000000000000000004 /* CDCapabilityRuntime.swift in Widget Sources */,
+				A11000000000000000000004 /* CDCapabilityRuntime.swift in Sources */,
 				600000010000000000000211 /* PTMotoAlarmModels.swift in Sources */,
 				600000010000000000000216 /* PTMotoAlarmControlIntents.swift in Sources */,
 				600000010000000000000021 /* PTWidgetSharedStatus.swift in Sources */,
@@ -2944,7 +2942,7 @@
 				557D027A30335603008BA492 /* PTCANRecorder.swift in Sources */,
 				55F1E2F53026D2020032EAD5 /* PTUDSDiagnosticService.swift in Sources */,
 				6B0000010000000000000001 /* PTBuild68OBDDeepDiagnostics.swift in Sources */,
-				6C0000010000000000000002 /* ../ELM327/PTBuild69OBDProtocolLayers.swift in Sources */,
+				6C0000010000000000000002 /* PTBuild69OBDProtocolLayers.swift in Sources */,
 				600000010000000000000155 /* PTDiagnosticCenterViewController.swift in Sources */,
 				600000010000000000000156 /* PTCANLabViewController.swift in Sources */,
 				55F52C70303D4025007527C2 /* PTOBDiagnosticAddress.swift in Sources */,
@@ -3339,7 +3337,7 @@
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "CD_RELEASE";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = CD_RELEASE;
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
 			name = Debug;
@@ -3708,15 +3706,6 @@
 		A11100000000000000000001 /* Debug-Unsigned */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				REGISTER_APP_GROUPS = NO;
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
-				CODE_SIGN_STYLE = Manual;
-				CODE_SIGN_ENTITLEMENTS = "";
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
@@ -3748,6 +3737,12 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
@@ -3773,25 +3768,19 @@
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = NO;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_LOCAL_ONLY";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
-			name = Debug-Unsigned;
+			name = "Debug-Unsigned";
 		};
 		A11100000000000000000002 /* Debug-Free */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				REGISTER_APP_GROUPS = NO;
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
-				CODE_SIGN_STYLE = Manual;
-				CODE_SIGN_ENTITLEMENTS = "";
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
 				CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED = YES;
@@ -3823,6 +3812,12 @@
 				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = "";
@@ -3848,26 +3843,26 @@
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = NO;
 				SDKROOT = iphoneos;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_FREE_DEVELOPMENT";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
 			};
-			name = Debug-Free;
+			name = "Debug-Free";
 		};
 		A11100000000000000000003 /* Debug-Unsigned */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_LOCAL_ONLY";
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = "";
@@ -3884,30 +3879,30 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cxl.xp400.xp400Widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = NO;
 				SKIP_INSTALL = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_LOCAL_ONLY";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
-			name = Debug-Unsigned;
+			name = "Debug-Unsigned";
 		};
 		A11100000000000000000004 /* Debug-Free */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_FREE_DEVELOPMENT";
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_WIDGET_BACKGROUND_COLOR_NAME = WidgetBackground;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = "";
@@ -3924,31 +3919,30 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cxl.xp400.xp400Widget;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = NO;
 				SKIP_INSTALL = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_FREE_DEVELOPMENT";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
-			name = Debug-Free;
+			name = "Debug-Free";
 		};
 		A11100000000000000000005 /* Debug-Unsigned */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_LOCAL_ONLY";
-				REGISTER_APP_GROUPS = NO;
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = "";
@@ -3965,9 +3959,13 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cxl.xp400.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = NO;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_LOCAL_ONLY";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -3976,22 +3974,18 @@
 				TARGETED_DEVICE_FAMILY = 4;
 				WATCHOS_DEPLOYMENT_TARGET = 10.6;
 			};
-			name = Debug-Unsigned;
+			name = "Debug-Unsigned";
 		};
 		A11100000000000000000006 /* Debug-Free */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_FREE_DEVELOPMENT";
-				REGISTER_APP_GROUPS = NO;
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = "";
@@ -4008,9 +4002,13 @@
 				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cxl.xp400.watchkitapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = NO;
 				SDKROOT = watchos;
 				SKIP_INSTALL = YES;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_FREE_DEVELOPMENT";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -4019,22 +4017,19 @@
 				TARGETED_DEVICE_FAMILY = 4;
 				WATCHOS_DEPLOYMENT_TARGET = 10.6;
 			};
-			name = Debug-Free;
+			name = "Debug-Free";
 		};
 		A11100000000000000000007 /* Debug-Unsigned */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = A11200000000000000000001 /* Debug-Unsigned.xcconfig */;
 			buildSettings = {
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_LOCAL_ONLY";
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				CURRENT_PROJECT_VERSION = 85;
 				DEVELOPMENT_TEAM = "";
@@ -4120,12 +4115,15 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.cxl.xp400;
 				PRODUCT_NAME = XP400Ride;
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = NO;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_LOCAL_ONLY";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -4135,25 +4133,22 @@
 				WATCHOS_DEPLOYMENT_TARGET = 10.6;
 				XROS_DEPLOYMENT_TARGET = 2.6;
 			};
-			name = Debug-Unsigned;
+			name = "Debug-Unsigned";
 		};
 		A11100000000000000000008 /* Debug-Free */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = A11200000000000000000002 /* Debug-Free.xcconfig */;
 			buildSettings = {
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_FREE_DEVELOPMENT";
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_ENTITLEMENTS = "";
-				CODE_SIGN_STYLE = Manual;
+				CODE_SIGN_IDENTITY = "Apple Development";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 85;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = 9RF6V24RNJ;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = PTSpeed/Info.plist;
@@ -4234,14 +4229,17 @@
 					"-weak_framework",
 					"\"SwiftUI\"",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.cxl.xp400;
+				PRODUCT_BUNDLE_IDENTIFIER = com.jax.free;
 				PRODUCT_NAME = XP400Ride;
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
 				REGISTER_APP_GROUPS = NO;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = YES;
 				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_FREE_DEVELOPMENT";
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -4251,23 +4249,19 @@
 				WATCHOS_DEPLOYMENT_TARGET = 10.6;
 				XROS_DEPLOYMENT_TARGET = 2.6;
 			};
-			name = Debug-Free;
+			name = "Debug-Free";
 		};
 		A11100000000000000000009 /* Debug-Unsigned */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = A11200000000000000000001 /* Debug-Unsigned.xcconfig */;
 			buildSettings = {
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_LOCAL_ONLY";
-				REGISTER_APP_GROUPS = NO;
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
-				CODE_SIGN_ENTITLEMENTS = "";
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				CURRENT_PROJECT_VERSION = 69;
 				DEVELOPMENT_TEAM = "";
@@ -4280,28 +4274,28 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.cxl.xp400Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_LOCAL_ONLY";
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/XP400Ride.app/XP400Ride";
 			};
-			name = Debug-Unsigned;
+			name = "Debug-Unsigned";
 		};
 		A11100000000000000000010 /* Debug-Free */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = A11200000000000000000002 /* Debug-Free.xcconfig */;
 			buildSettings = {
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_FREE_DEVELOPMENT";
-				REGISTER_APP_GROUPS = NO;
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
-				CODE_SIGN_ENTITLEMENTS = "";
-				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_ENTITLEMENTS = "";
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				CURRENT_PROJECT_VERSION = 69;
 				DEVELOPMENT_TEAM = "";
@@ -4314,26 +4308,26 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.cxl.xp400Tests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_FREE_DEVELOPMENT";
 				SWIFT_STRICT_CONCURRENCY = complete;
 				SWIFT_VERSION = 6.0;
 				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/XP400Ride.app/XP400Ride";
 			};
-			name = Debug-Free;
+			name = "Debug-Free";
 		};
 		A11100000000000000000011 /* Debug-Unsigned */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_LOCAL_ONLY";
-				REGISTER_APP_GROUPS = NO;
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
-				ALWAYS_SEARCH_USER_PATHS = NO;
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				CURRENT_PROJECT_VERSION = 69;
 				DEVELOPMENT_TEAM = "";
@@ -4341,25 +4335,25 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cxl.xp400UITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_LOCAL_ONLY";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 				TEST_TARGET_NAME = PTSpeed;
 			};
-			name = Debug-Unsigned;
+			name = "Debug-Unsigned";
 		};
 		A11100000000000000000012 /* Debug-Free */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
-				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_FREE_DEVELOPMENT";
-				REGISTER_APP_GROUPS = NO;
-				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
-				PROVISIONING_PROFILE_SPECIFIER = "";
-				PROVISIONING_PROFILE = "";
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
 				CODE_SIGN_ENTITLEMENTS = "";
 				CODE_SIGN_IDENTITY = "";
-				CODE_SIGNING_REQUIRED = NO;
-				CODE_SIGNING_ALLOWED = NO;
-				ALWAYS_SEARCH_USER_PATHS = NO;
+				CODE_SIGN_INJECT_BASE_ENTITLEMENTS = NO;
 				CODE_SIGN_STYLE = Manual;
 				CURRENT_PROJECT_VERSION = 69;
 				DEVELOPMENT_TEAM = "";
@@ -4367,11 +4361,15 @@
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.cxl.xp400UITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE = "";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				REGISTER_APP_GROUPS = NO;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG CD_FREE_DEVELOPMENT";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
 				TEST_TARGET_NAME = PTSpeed;
 			};
-			name = Debug-Free;
+			name = "Debug-Free";
 		};
 /* End XCBuildConfiguration section */
 
@@ -4445,7 +4443,7 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
-		CD9000000000000000000001 /* XCLocalSwiftPackageReference "Packages/PToolsCompatibility" */ = {
+		CD9000000000000000000001 /* XCLocalSwiftPackageReference "PToolsCompatibility" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/PToolsCompatibility;
 		};
@@ -4478,12 +4476,12 @@
 		};
 		CD9000000000000000000002 /* CrazyDashboardPToolsCompatibility */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = CD9000000000000000000001 /* XCLocalSwiftPackageReference "Packages/PToolsCompatibility" */;
+			package = CD9000000000000000000001 /* XCLocalSwiftPackageReference "PToolsCompatibility" */;
 			productName = CrazyDashboardPToolsCompatibility;
 		};
 		CD9000000000000000000004 /* CrazyDashboardPToolsCompatibility */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = CD9000000000000000000001 /* XCLocalSwiftPackageReference "Packages/PToolsCompatibility" */;
+			package = CD9000000000000000000001 /* XCLocalSwiftPackageReference "PToolsCompatibility" */;
 			productName = CrazyDashboardPToolsCompatibility;
 		};
 		CD9100000000000000000010 /* PToolsTheme */ = {
