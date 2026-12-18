@@ -76,6 +76,30 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
     private let settingsContentStack = UIStackView()
     private let settingsRowsStack = UIStackView()
 
+    private lazy var developmentProfileValueLabel: UILabel = {
+        let label = UILabel()
+        label.numberOfLines = 0
+        label.font = .appfont(size: 12)
+        label.textColor = .lightGray
+        label.textAlignment = .right
+        return label
+    }()
+
+    private lazy var developmentProfileStatusRow: UIView = {
+        let row = UIStackView()
+        row.axis = .vertical
+        row.alignment = .fill
+        row.spacing = 4
+
+        let title = UILabel()
+        title.text = PTDashboardConfig.languageFunc(text: "cd_build_profile")
+        title.font = .appfont(size: 14)
+        title.textColor = .white
+        row.addArrangedSubview(title)
+        row.addArrangedSubview(developmentProfileValueLabel)
+        return row
+    }()
+
     lazy var appLogo:UIImageView = {
         let view = UIImageView()
         view.image = UIImage(named: "app_inside_logo")
@@ -370,6 +394,18 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
         setCustomRightButtons(buttons: [feedbackButton,globalButton],buttonSpacing:CGFloat.GlobalItemSpacing)
         refreshOrdinaryPreferences()
         refreshOrdinaryAppearanceMenu()
+        refreshDevelopmentProfileStatus()
+    }
+
+    private func refreshDevelopmentProfileStatus() {
+        guard !CDBuildProfile.current.isRelease else { return }
+        let profileName = PTDashboardConfig.languageFunc(
+            text: CDBuildProfile.current.localizationKey
+        )
+        let cloudStatus = PTDashboardConfig.languageFunc(
+            text: CDCapabilityPolicy.availability(for: .cloudKit).localizationKey
+        )
+        developmentProfileValueLabel.text = "\(profileName) · \(cloudStatus)"
     }
 
     private func refreshOrdinaryPreferences() {
@@ -473,6 +509,10 @@ class PTMotoSettingViewController: PTMotoBaseViewController {
             PTSettingsPresentation.makeSettingRow(title: pitWallTitle, control: pitWallSwitch)
         )
         settingsRowsStack.addArrangedSubview(PTSettingsPresentation.makeTrailingButtonRow(pitWallPairingButton))
+        if !CDBuildProfile.current.isRelease {
+            settingsRowsStack.addArrangedSubview(developmentProfileStatusRow)
+            refreshDevelopmentProfileStatus()
+        }
         settingsContainer.addSubview(settingsRowsStack)
         settingsRowsStack.snp.makeConstraints { make in
             make.edges.equalToSuperview().inset(16)

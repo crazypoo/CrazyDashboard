@@ -1,0 +1,33 @@
+name: Dual profile unsigned checks
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  local-profiles:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Install locked CocoaPods tool
+        run: sudo gem install cocoapods --no-document --version 1.16.2
+
+      - name: Resolve repository dependencies
+        run: pod install --deployment
+
+      - name: Check profile, entitlement, service, and secret boundaries
+        run: |
+          python3 Scripts/verify_dual_profiles.py
+          python3 Scripts/verify_release_entitlements.py
+          python3 Scripts/verify_no_paid_service_access.py
+          python3 Scripts/verify_secret_hygiene.py
+
+      - name: Build unsigned local profiles
+        run: |
+          Scripts/build_local_unsigned.sh unsigned
+          Scripts/build_local_unsigned.sh free

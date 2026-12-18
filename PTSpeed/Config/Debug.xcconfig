@@ -1,17 +1,10 @@
-// 调试配置：先加载 CocoaPods，再加载本机未提交的密钥文件。
+// Debug configuration: CocoaPods settings and public build defaults only.
 // Configuración de depuración: carga CocoaPods y después los secretos locales no versionados.
 #include "../../Pods/Target Support Files/Pods-PTSpeed/Pods-PTSpeed.debug.xcconfig"
 // EN: `$()` prevents xcconfig from treating the URL's `//` as a comment; Xcode expands it to an empty string.
 // ES: `$()` evita que xcconfig trate `//` de la URL como comentario; Xcode lo expande a una cadena vacía.
 // 中文：`$()` 用来避免 xcconfig 把 URL 中的 `//` 识别成注释；Xcode 展开后会还原为空字符串。
 YMOBD_FIRMWARE_API_BASE_URL = https:/$()/ymobd.com
-#include? "Secrets.xcconfig"
 
 // Build intent only; Apple service access still requires explicit reviewed authorization.
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = CD_FULL_DEVELOPMENT
-
-// Secret values are injected only from the ignored local Secrets.xcconfig.
-INFOPLIST_KEY_QWeatherPrivateKey = $(QWEATHER_PRIVATE_KEY)
-INFOPLIST_KEY_QWeatherProjectID = $(QWEATHER_PROJECT_ID)
-INFOPLIST_KEY_QWeatherKeyID = $(QWEATHER_KEY_ID)
-INFOPLIST_KEY_QWeatherHost = $(QWEATHER_HOST)

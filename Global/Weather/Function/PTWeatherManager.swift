@@ -26,9 +26,9 @@ final class PTWeatherManager {
     private var qWeatherService: QWeather?
     
     // MARK: - 🌟 节流(Throttling) 核心属性
-    private let kLastFetchTime = "PTWeather_LastFetchTime"
-    private let kLastFetchLat = "PTWeather_LastFetchLat"
-    private let kLastFetchLon = "PTWeather_LastFetchLon"
+    private let kLastFetchTime = CDLocalDataScope.current.namespacedKey("PTWeather_LastFetchTime")
+    private let kLastFetchLat = CDLocalDataScope.current.namespacedKey("PTWeather_LastFetchLat")
+    private let kLastFetchLon = CDLocalDataScope.current.namespacedKey("PTWeather_LastFetchLon")
     private let kLastWeatherEffect = "PTWeather_LastEffectCode" // 缓存上一次播放的特效代码
 
     /// 时间阈值：15分钟 (15 * 60 秒)。15分钟内不再重复请求。

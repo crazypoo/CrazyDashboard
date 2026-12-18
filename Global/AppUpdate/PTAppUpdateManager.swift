@@ -50,6 +50,11 @@ final class PTAppUpdateManager {
     private init() {}
 
     func checkIfNeeded(force: Bool = false) async -> PTAppUpdateResult {
+        // The manifest is derived from TestFlight/ASC state. Do not fetch it until
+        // this build is explicitly cleared to use the update service.
+        guard CDCapabilityPolicy.isAvailable(.appUpdateManifest) else {
+            return .unavailable
+        }
         guard !Task.isCancelled else { return .unavailable }
         if inFlight == nil, !force, let lastCheckDate {
             let elapsed = Date().timeIntervalSince(lastCheckDate)

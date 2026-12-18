@@ -69,12 +69,18 @@ nonisolated struct PTLocalAppFlag: Sendable {
         self.definition = PTFeatureFlagDefinition(name: key, defaultState: defaultValue ? .enabled : .disabled)
     }
 
+    private var scopedKey: String {
+        CDLocalDataScope.current.namespacedKey(configurationKey.name)
+    }
+
     func isEnabled(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: configurationKey.name) == nil ? definition.defaultState == .enabled : defaults.bool(forKey: configurationKey.name)
+        defaults.object(forKey: scopedKey) == nil
+            ? definition.defaultState == .enabled
+            : defaults.bool(forKey: scopedKey)
     }
 
     func set(_ enabled: Bool, in defaults: UserDefaults = .standard) {
-        defaults.set(enabled, forKey: configurationKey.name)
+        defaults.set(enabled, forKey: scopedKey)
     }
 }
 
@@ -107,13 +113,17 @@ nonisolated struct PTLocalRawStringPreference<Value: RawRepresentable & Sendable
         self.defaultValue = defaultValue
     }
 
+    private var scopedKey: String {
+        CDLocalDataScope.current.namespacedKey(configurationKey.name)
+    }
+
     func value(in defaults: UserDefaults) -> Value {
-        guard let raw = defaults.string(forKey: configurationKey.name),
+        guard let raw = defaults.string(forKey: scopedKey),
               let result = Value(rawValue: raw) else { return defaultValue }
         return result
     }
 
     func set(_ value: Value, in defaults: UserDefaults) {
-        defaults.set(value.rawValue, forKey: configurationKey.name)
+        defaults.set(value.rawValue, forKey: scopedKey)
     }
 }

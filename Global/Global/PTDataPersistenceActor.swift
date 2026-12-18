@@ -103,17 +103,33 @@ public actor PTDataPersistenceActor {
     private var localMutationGeneration: [String: UInt64] = [:]
     private var committedRevisionByFileName: [String: Int64] = [:]
 
-    /// EN: Production uses Documents and the configured ubiquity container; tests may inject directories.
-    /// ES: En producción se usan Documents y el contenedor ubiquo configurado; las pruebas pueden inyectar directorios.
-    /// 中文：生产环境使用 Documents 和配置的 iCloud 容器；测试可以注入本地目录和云目录。
+    /// EN: Release retains Documents; development profiles use a separate Application Support scope.
+    /// ES: Release conserva Documents; los perfiles de desarrollo usan un ámbito separado de Application Support.
+    /// 中文：Release 保留 Documents；所有开发配置使用独立的 Application Support 目录。
     public init(localDirectoryURL: URL? = nil,
                 cloudDirectoryURL: URL? = nil,
                 fileManager: FileManager = .default) {
         self.fileManager = fileManager
-        self.localDirectoryURL = localDirectoryURL
-            ?? fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? fileManager.temporaryDirectory
+        self.localDirectoryURL = localDirectoryURL ?? Self.defaultLocalDirectoryURL(fileManager: fileManager)
         self.cloudDirectoryOverride = cloudDirectoryURL
+    }
+
+    private nonisolated static func defaultLocalDirectoryURL(fileManager: FileManager) -> URL {
+        let scope = CDLocalDataScope.current
+        guard scope == .production else {
+            if let scopedDirectory = try? scope.storageDirectory(fileManager: fileManager) {
+                return scopedDirectory
+            }
+            let applicationSupport = fileManager.urls(
+                for: .applicationSupportDirectory,
+                in: .userDomainMask
+            ).first ?? fileManager.temporaryDirectory
+            return applicationSupport
+                .appendingPathComponent("CrazyDashboard", isDirectory: true)
+                .appendingPathComponent(scope.rawValue, isDirectory: true)
+        }
+        return fileManager.urls(for: .documentDirectory, in: .userDomainMask).first
+            ?? fileManager.temporaryDirectory
     }
 
     /// EN: Removes only orphaned local atomic-write files left by a terminated process.
@@ -694,7 +710,8 @@ public actor PTDataPersistenceActor {
             return cloudDirectoryOverride
         }
 
-        guard fileManager.ubiquityIdentityToken != nil,
+        guard CDCapabilityPolicy.isAvailable(.iCloudDocuments),
+              fileManager.ubiquityIdentityToken != nil,
               let containerURL = fileManager.url(forUbiquityContainerIdentifier: nil) else {
             return nil
         }

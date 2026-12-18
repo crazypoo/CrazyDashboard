@@ -28,9 +28,30 @@
     "CrazyDashboard-Telemetry CloudKit automation": "not modified in this repository; remains paused per user instruction"
   },
   "authorization": {
-    "appleCases": ["103043918319", "103043959098"],
+    "appleCases": [
+      "103043918319",
+      "103043959098"
+    ],
     "status": "unresolved at plan capture",
     "signingAllowedByThisPlan": false,
     "productionAppleServicesEnabledByDefault": false
+  },
+  "approvedSecurityHardening": {
+    "PTSpeed/Info.plist": {
+      "removedKeys": [
+        "QWeatherHost",
+        "QWeatherKeyID",
+        "QWeatherPrivateKey",
+        "QWeatherProjectID"
+      ],
+      "reason": "Remove provider JWT signing inputs from the app bundle. QWeather signing must move to a trusted token service before the fallback can be re-enabled."
+    }
+  },
+  "profileHardeningParent": "adab23ba5a3c8ecf864d0414b17af88adcc7c104",
+  "currentProtectedFiles": {
+    "PTSpeed/PTSpeed.entitlements": "1a2b3b72a0e4379b615a60f85a2bc55020cb235a",
+    "xp400WidgetExtension.entitlements": "635ab450e44014971f120d0f8dc8610ac121209d",
+    "xp400watch Watch App/xp400watch Watch App.entitlements": "0c67376ebacb410fd873cac1d8d8dd431b262c02",
+    "PTSpeed/Info.plist": "1be6caf435c5c4efa2cb1dad09040fab5ea10d9b"
   }
 }

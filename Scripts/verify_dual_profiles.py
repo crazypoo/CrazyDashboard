@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Manual static guard for CrazyDashboard local build profiles; this script is not run by CI."""
+"""Static configuration guard for CrazyDashboard local build profiles."""
 
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ for profile, compile_flag in PROFILES.items():
         require("CODE_SIGN_ENTITLEMENTS =" in config_text, f"{profile}: entitlement injection must be empty")
         require("DEVELOPMENT_TEAM =" in config_text, f"{profile}: Team ID must be empty")
         for key in ("QWeatherPrivateKey", "QWeatherProjectID", "QWeatherKeyID", "QWeatherHost"):
-            require(f"INFOPLIST_KEY_{key} =" in config_text, f"{profile}: {key} must be omitted")
+            require(f"INFOPLIST_KEY_{key}" not in config_text, f"{profile}: {key} must not be injected")
 
     scheme_path = ROOT / "CrazyDashboard.xcodeproj/xcshareddata/xcschemes" / f"PTSpeed-{'Unsigned' if profile == 'Debug-Unsigned' else 'Free'}.xcscheme"
     require(scheme_path.exists(), f"Missing {scheme_path.relative_to(ROOT)}")
@@ -98,6 +98,26 @@ for profile, compile_flag in PROFILES.items():
         require("<ArchiveAction" not in scheme_text, f"{profile}: local scheme must not expose Archive")
 
 podfile_text = PODFILE.read_text(encoding="utf-8") if PODFILE.exists() else ""
+
+for configuration, compile_flag in (
+    ("Debug", "CD_FULL_DEVELOPMENT"),
+    ("Release", "CD_RELEASE"),
+):
+    xcconfig = ROOT / "PTSpeed/Config" / f"{configuration}.xcconfig"
+    require(xcconfig.exists(), f"Missing {xcconfig.relative_to(ROOT)}")
+    if xcconfig.exists():
+        config_text = xcconfig.read_text(encoding="utf-8")
+        require(compile_flag in config_text, f"{configuration}: missing {compile_flag}")
+        require(
+            "INFOPLIST_KEY_QWeatherPrivateKey" not in config_text,
+            f"{configuration}: provider signing key must not enter the app bundle",
+        )
+
+team_values = re.findall(r"^\s*DEVELOPMENT_TEAM\s*=\s*([^;]*);", project_text, re.MULTILINE)
+require(
+    all(value.strip() in ('""', "$(DEVELOPMENT_TEAM)") for value in team_values),
+    "Project must not hard-code a Team ID",
+)
 require("'Debug-Unsigned' => :debug" in podfile_text, "Podfile does not map Debug-Unsigned")
 require("'Debug-Free' => :debug" in podfile_text, "Podfile does not map Debug-Free")
 

@@ -47,6 +47,15 @@ nonisolated public enum CDBuildProfile: String, Sendable, CaseIterable {
         #endif
     }()
 
+    public var localizationKey: String {
+        switch self {
+        case .localOnly: return "cd_profile_local_only"
+        case .freeDevelopment: return "cd_profile_free_development"
+        case .fullDevelopment: return "cd_profile_full_development"
+        case .release: return "cd_profile_release"
+        }
+    }
+
     public var isLocalOnly: Bool { self == .localOnly }
     public var isFreeDevelopment: Bool { self == .freeDevelopment }
     public var isFullDevelopment: Bool { self == .fullDevelopment }
@@ -63,6 +72,7 @@ nonisolated public enum CDCapability: String, Sendable, CaseIterable {
     case remoteNotifications
     case groupActivities
     case appGroups
+    case appUpdateManifest
     case widget
     case liveActivities
     case watchConnectivity
@@ -142,13 +152,15 @@ nonisolated public enum CDServiceRegistry {
 nonisolated public enum CDLocalDataScope: String, Sendable {
     case unsignedLocal
     case freeDevelopment
+    case fullDevelopment
     case production
 
     public static var current: CDLocalDataScope {
         switch CDBuildProfile.current {
         case .localOnly: return .unsignedLocal
         case .freeDevelopment: return .freeDevelopment
-        case .fullDevelopment, .release: return .production
+        case .fullDevelopment: return .fullDevelopment
+        case .release: return .production
         }
     }
 

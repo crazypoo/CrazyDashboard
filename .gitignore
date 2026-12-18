@@ -92,3 +92,12 @@ Pods/
 
 # 本地天气服务密钥 / Claves locales del servicio meteorológico
 PTSpeed/Config/Secrets.xcconfig
+
+
+# Credentials and signing materials are never source files.
+**/Secrets.xcconfig
+*.p8
+*.p12
+*.mobileprovision
+*.pem
+*.key
