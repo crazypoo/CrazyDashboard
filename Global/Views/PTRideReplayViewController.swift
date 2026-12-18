@@ -121,11 +121,6 @@ final class PTRideReplayViewController: PTMotoBaseViewController,
         activityIndicator.stopAnimating()
     }
 
-    deinit {
-        loadTask?.cancel()
-        eventPageTask?.cancel()
-    }
-
     private func configureLabels() {
         summaryLabel.textColor = .lightGray
         summaryLabel.font = UIFont.monospacedSystemFont(ofSize: 12, weight: .medium)
