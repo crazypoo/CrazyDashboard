@@ -928,7 +928,7 @@ private final class PTTraceSummaryViewController: PTMotoBaseViewController, UITa
     private let table = UITableView(frame: .zero, style: .plain)
     private let stateLabel = UILabel()
     private let previous = UIButton(type: .system)
-    private let next = UIButton(type: .system)
+    private let nextButton = UIButton(type: .system)
     private let retry = UIButton(type: .system)
     private let activity = UIActivityIndicatorView(style: .medium)
 
@@ -955,7 +955,7 @@ private final class PTTraceSummaryViewController: PTMotoBaseViewController, UITa
         activity.color = .white
         for (button, title, action) in [
             (previous, PTTraceInspectionCopy.text("上一页", "上一頁", "Previous", "Anterior"), #selector(previousPage)),
-            (next, PTTraceInspectionCopy.text("下一页", "下一頁", "Next", "Siguiente"), #selector(nextPage)),
+            (nextButton, PTTraceInspectionCopy.text("下一页", "下一頁", "Next", "Siguiente"), #selector(nextPage)),
             (retry, PTTraceInspectionCopy.text("重试", "重試", "Retry", "Reintentar"), #selector(retryPage))
         ] {
             button.setTitle(title, for: .normal)
@@ -965,7 +965,7 @@ private final class PTTraceSummaryViewController: PTMotoBaseViewController, UITa
             button.addTarget(self, action: action, for: .touchUpInside)
             button.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
         }
-        let controls = UIStackView(arrangedSubviews: [previous, next, retry])
+        let controls = UIStackView(arrangedSubviews: [previous, nextButton, retry])
         controls.axis = .horizontal
         controls.distribution = .fillEqually
         controls.spacing = 8
@@ -1078,7 +1078,7 @@ private final class PTTraceSummaryViewController: PTMotoBaseViewController, UITa
         if busy { activity.startAnimating() } else { activity.stopAnimating() }
         activity.isHidden = !busy
         previous.isEnabled = !busy && !failed && (page?.offset ?? 0) > 0
-        next.isEnabled = !busy && !failed && page?.nextOffset != nil
+        nextButton.isEnabled = !busy && !failed && page?.nextOffset != nil
         retry.isHidden = !failed
         retry.isEnabled = !busy
         if busy {
