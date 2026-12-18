@@ -1,6 +1,6 @@
 // Unsigned local-only compile overlay. It intentionally does not include Secrets.xcconfig.
 // Apple service authorization remains blocked in source regardless of build settings.
-#include "../../Pods/Target Support Files/Pods-PTSpeed/Pods-PTSpeed.debug.xcconfig"
+#include "../../Pods/Target Support Files/Pods-PTSpeed/Pods-PTSpeed.debug-unsigned.xcconfig"
 
 YMOBD_FIRMWARE_API_BASE_URL = https:/$()/ymobd.com
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = CD_LOCAL_ONLY

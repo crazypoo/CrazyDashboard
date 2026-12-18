@@ -1,6 +1,6 @@
 // Free-development profile: Xcode-managed Apple Development signing for local device runs.
 // Entitlements remain empty so this profile does not request paid Apple capabilities.
-#include "../../Pods/Target Support Files/Pods-PTSpeed/Pods-PTSpeed.debug.xcconfig"
+#include "../../Pods/Target Support Files/Pods-PTSpeed/Pods-PTSpeed.debug-free.xcconfig"
 
 YMOBD_FIRMWARE_API_BASE_URL = https:/$()/ymobd.com
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = CD_FREE_DEVELOPMENT
